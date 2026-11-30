@@ -2,7 +2,7 @@ import type { VersoError } from '@shared/api'
 import { toVersoError } from '@shared/errors'
 import { tx } from '../../db/client'
 import type { MainDeps } from '../../deps'
-import { extractArticleFullText } from './fulltext'
+import { coverAfterFullText, extractArticleFullText } from './fulltext'
 import { fetchText, httpStatusToFailure } from './http'
 import { parseFeedContent } from './parser'
 import { findSiteIcon } from './siteicon'
@@ -19,6 +19,8 @@ interface InsertedArticleInfo {
   id: number
   url: string | null
   contentHtml: string
+  coverUrl: string | null
+  hasAudio: boolean
 }
 
 /** 播客只保留最新 PODCAST_KEEP 集带音频的条目（星标的保留）；对没有音频的源不起作用 */
@@ -132,7 +134,9 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
           addedItems.push({
             id: Number(result.lastInsertRowid),
             url: item.url,
-            contentHtml: item.contentHtml
+            contentHtml: item.contentHtml,
+            coverUrl: item.audio?.coverUrl ?? item.imageUrl ?? null,
+            hasAudio: !!item.audio
           })
         }
       }
@@ -146,12 +150,13 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
 
     if (feed.always_full_text === 1 && inserted.length > 0) {
       const updateFullTextStmt = deps.db.prepare(
-        'UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ? WHERE id = ?'
+        'UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ?, cover_url = ? WHERE id = ?'
       )
       for (const art of inserted) {
         try {
           const full = await extractArticleFullText(deps, art.url, art.contentHtml)
-          updateFullTextStmt.run(full.contentHtml, full.wordCount, art.id)
+          const cover = art.hasAudio ? art.coverUrl : coverAfterFullText(art.coverUrl, art.contentHtml, full.contentHtml)
+          updateFullTextStmt.run(full.contentHtml, full.wordCount, cover, art.id)
         } catch {
           // always_full_text 抓全文失败时保留原内容，不报错
         }
