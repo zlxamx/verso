@@ -103,16 +103,77 @@ function hashOf(s: string): string {
   return createHash('sha256').update(s).digest('hex').slice(0, 16)
 }
 
+const LOOSE_CONTAINERS = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE'])
+
+function isBr(n: N | null): boolean {
+  return !!n && isElement(n) && n.tagName === 'BR'
+}
+
+function nextSignificant(n: N): N | null {
+  let x = n.nextSibling
+  while (x && x.nodeType === 3 && !(x.textContent ?? '').trim()) x = x.nextSibling
+  return x
+}
+
+/**
+ * 处理「散装文字」：容器里直接放文字、用 <br><br> 分段、中间夹着 div/blockquote 的写法（MacRumors 等 WordPress 站常见）。
+ * 把每一段连续的行内内容包进 <span data-verso-lead>，在双 <br> 和块级元素处断开。
+ */
+function wrapLooseRuns(container: El, doc: Document): void {
+  const children = Array.from(container.childNodes)
+  const hasBlockChild = children.some((c) => isElement(c) && CONTAINER_TAGS.has(c.tagName))
+  const hasDoubleBr = children.some((c) => isBr(c) && isBr(nextSignificant(c)))
+  if (!hasBlockChild && !hasDoubleBr) return
+
+  let run: N[] = []
+  const flush = (): void => {
+    const text = normalizeSpace(run.map((n) => n.textContent ?? '').join(''))
+    if (text) {
+      const span = doc.createElement('span')
+      span.setAttribute('data-verso-lead', '')
+      container.insertBefore(span, run[0]!)
+      for (const n of run) span.appendChild(n)
+    }
+    run = []
+  }
+  for (const c of children) {
+    if (isElement(c) && CONTAINER_TAGS.has(c.tagName)) {
+      flush()
+    } else if (isBr(c) && (isBr(nextSignificant(c)) || isBr(run.length ? c.previousSibling : null))) {
+      flush()
+    } else if (isBr(c) && run.length === 0) {
+      // 段首的单个 <br>，不并入段落
+    } else {
+      run.push(c)
+    }
+  }
+  flush()
+}
+
 export function segment(html: string): Segmented {
   const { document } = parseHTML(`<!doctype html><html><body><div id="verso-root">${html}</div></body></html>`)
   const root = document.getElementById('verso-root') as El
   for (const el of qa(root, 'script,style,noscript,template')) el.remove()
+
+  // 0. 散装文字分段（根节点和通用容器，不处理段落类标签内部）
+  for (const el of [root, ...qa(root, '*')]) {
+    if ((el === root || LOOSE_CONTAINERS.has(el.tagName)) && !hasAncestor(el, new Set([...BLOCK_TAGS, 'PRE']), root)) {
+      wrapLooseRuns(el, document)
+    }
+  }
 
   // 1. 找出所有「叶子块」及特殊情况
   const targets: Array<{ el: El; nodes: N[]; skip: boolean; kind: SegBlock['kind'] }> = []
 
   for (const el of qa(root, '*')) {
     const tag = el.tagName
+
+    if (el.hasAttribute('data-verso-lead')) {
+      if (!hasAncestor(el, new Set([...BLOCK_TAGS, 'PRE']), root)) {
+        targets.push({ el, nodes: Array.from(el.childNodes), skip: false, kind: 'text' })
+      }
+      continue
+    }
 
     if (tag === 'PRE') {
       if (!hasAncestor(el, new Set(['PRE']), root)) targets.push({ el, nodes: [], skip: true, kind: 'text' })
@@ -144,7 +205,7 @@ export function segment(html: string): Segmented {
     }
 
     // 老博客：没有 <p>、用 <div> + <br> 分段
-    if (tag === 'DIV' && !hasDescendant(el, CONTAINER_TAGS) && normalizeSpace(el.textContent ?? '').length >= 20) {
+    if (tag === 'DIV' && !hasDescendant(el, CONTAINER_TAGS) && !el.querySelector('[data-verso-lead]') && normalizeSpace(el.textContent ?? '').length >= 20) {
       targets.push({ el, nodes: Array.from(el.childNodes), skip: false, kind: 'text' })
     }
   }

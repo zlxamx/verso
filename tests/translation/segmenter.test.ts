@@ -32,10 +32,28 @@ describe('切段（AC-M2-05）', () => {
     expect(lead.nextElementSibling?.tagName).toBe('UL')
   })
 
-  it('样本 4：老博客 div + br 分段', () => {
-    expect(translatable('<div>This blog uses divs instead of paragraphs.<br><br>Still one block.</div>')).toEqual([
-      'This blog uses divs instead of paragraphs. Still one block.'
+  it('样本 4：老博客 div + br 分段——双 br 处断开，单 br 不断', () => {
+    expect(translatable('<div>First paragraph of an old blog.<br>Same paragraph.<br><br>Second paragraph here.</div>')).toEqual([
+      'First paragraph of an old blog. Same paragraph.',
+      'Second paragraph here.'
     ])
+    expect(translatable('<div>A div without double breaks is one block.</div>')).toEqual(['A div without double breaks is one block.'])
+  })
+
+  it('样本 4b：根节点散装文字 + br 分段 + 夹着 div/blockquote（MacRumors 写法）', () => {
+    const html = [
+      'Lead paragraph about a new project.\n<br/>\n\n<br/>\n<img src="a.jpg" />\n<br/>\n',
+      'Second paragraph with a <a href="https://x.com/a">link</a> inside.<br/>\n\n<br/>\n',
+      '<div class="center-wrap"><blockquote class="twitter-tweet"><a href="https://twitter.com/x"></a></blockquote></div>\n<br/>\n\n<br/>\n',
+      'Third paragraph after the embed.<br/>\n'
+    ].join('')
+    const r = segment(html)
+    expect(r.blocks.filter((b) => !b.skipped).map((b) => b.text)).toEqual([
+      'Lead paragraph about a new project.',
+      'Second paragraph with a link inside.',
+      'Third paragraph after the embed.'
+    ])
+    expect(r.blocks.find((b) => b.text.startsWith('Second'))!.links).toEqual(['https://x.com/a'])
   })
 
   it('样本 5：代码块整体跳过，行内 code 保留在段落里', () => {
@@ -84,7 +102,9 @@ describe('切段（AC-M2-05）', () => {
 
 describe('原文结构不变（AC-M2-06）', () => {
   it('去掉标记属性和包裹 span 后，与原文 DOM 一致', () => {
-    const html = '<h2>T</h2><p>A <a href="https://x.com">b</a></p><ul><li>Lead text<ul><li>Child</li></ul></li></ul><pre><code>x</code></pre>'
+    const html =
+      '<h2>T</h2><p>A <a href="https://x.com">b</a></p><ul><li>Lead text<ul><li>Child</li></ul></li></ul><pre><code>x</code></pre>' +
+      'Loose text one.<br><br>Loose <b>two</b>.<div><p>In div</p></div>'
     const { segmentedHtml } = segment(html)
     const { document } = parseHTML(`<html><body><div id="r">${segmentedHtml}</div></body></html>`)
     const r = document.getElementById('r')!
