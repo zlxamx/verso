@@ -57,10 +57,32 @@ app.whenReady().then(() => {
   const dataDir = app.getPath('userData')
   const db = openDb(join(dataDir, 'rss.db'))
 
+  const setBadgeCount = (count: number): void => {
+    try {
+      app.setBadgeCount(Math.max(0, count))
+    } catch {
+      // 非支持平台忽略
+    }
+  }
+
+  const setLaunchAtLogin = (openAtLogin: boolean): void => {
+    if (!app.isPackaged) return
+    try {
+      app.setLoginItemSettings({ openAtLogin })
+    } catch {
+      // 开发态或受限环境忽略
+    }
+  }
+
   const deps: MainDeps = {
     db,
     fetch: (input, init) => net.fetch(input as string, init),
-    emit,
+    emit: (channel, payload) => {
+      emit(channel, payload)
+      if (channel === 'feeds:refresh-done') {
+        void Promise.resolve(handlers['counts.get']()).catch(() => {})
+      }
+    },
     dialogs: {
       async openFile(filters) {
         const r = await dialog.showOpenDialog({ properties: ['openFile'], filters })
@@ -83,8 +105,15 @@ app.whenReady().then(() => {
   const handlers = createHandlers(deps, settings, {
     openExternal: (url) => void shell.openExternal(url),
     openDataDir: () => void shell.openPath(dataDir),
-    version: () => app.getVersion()
+    version: () => app.getVersion(),
+    setLaunchAtLogin,
+    setBadgeCount
   })
+
+  // 启动时同步一次开机自启与 Dock 未读角标
+  const initialSettings = settings.get()
+  setLaunchAtLogin(initialSettings.launchAtLogin)
+  void Promise.resolve(handlers['counts.get']()).catch(() => {})
 
   // 定时刷新（AC-M3-03）：按设置的间隔刷新全部订阅；改了间隔立即生效。刷新不会触发翻译。
   let timer: NodeJS.Timeout | undefined

@@ -13,6 +13,7 @@ interface Props {
   blocks: Record<string, BlockView> | null
   running: boolean
   showZh: boolean
+  lang?: string
   onRetry(blockId: string): void
 }
 
@@ -46,7 +47,7 @@ function render(node: HTMLElement, b: BlockView, running: boolean, heading: bool
   }
 }
 
-export function BilingualBody({ html, blocks, running, showZh, onRetry }: Props): React.JSX.Element {
+export function BilingualBody({ html, blocks, running, showZh, lang, onRetry }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const inserted = useRef(new Map<string, { node: HTMLElement; key: string }>())
 
@@ -85,7 +86,7 @@ export function BilingualBody({ html, blocks, running, showZh, onRetry }: Props)
   return (
     <div
       ref={ref}
-      lang="en"
+      lang={lang}
       className={cx('verso-article', !showZh && 'verso-hide-zh')}
       onClick={(e) => {
         const btn = (e.target as HTMLElement).closest('[data-verso-retry]')

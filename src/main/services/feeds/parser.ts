@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { parseHTML } from 'linkedom'
 import Parser from 'rss-parser'
 import { VersoFailure } from '@shared/errors'
 import { countWords, makeSnippet, plainTextToHtml, resolveRelativeUrls } from './html'
@@ -13,6 +14,21 @@ interface RawXmlEnclosure {
     url?: string
     type?: string
     length?: string | number
+  }
+}
+
+interface RawMediaNode {
+  url?: string
+  type?: string
+  medium?: string
+  width?: string | number
+  height?: string | number
+  $?: {
+    url?: string
+    type?: string
+    medium?: string
+    width?: string | number
+    height?: string | number
   }
 }
 
@@ -46,6 +62,8 @@ interface CustomItemFields {
   contentEncoded?: string
   dcCreator?: string
   enclosures?: RawXmlEnclosure[]
+  mediaContents?: RawMediaNode[]
+  mediaThumbnails?: RawMediaNode[]
   atomLinks?: RawAtomLink[]
   rawItunesDuration?: string | { _?: string }
   rawItunesImage?: string | RawItunesImage
@@ -103,6 +121,8 @@ const xmlFeedParser = new Parser<CustomFeedFields, CustomItemFields>({
       ['content:encoded', 'contentEncoded'],
       ['dc:creator', 'dcCreator'],
       ['enclosure', 'enclosures', { keepArray: true }],
+      ['media:content', 'mediaContents', { keepArray: true }],
+      ['media:thumbnail', 'mediaThumbnails', { keepArray: true }],
       ['link', 'atomLinks', { keepArray: true }],
       ['itunes:duration', 'rawItunesDuration'],
       ['itunes:image', 'rawItunesImage']
@@ -175,6 +195,115 @@ function computeFallbackGuid(title: string, rawDate: string): string {
 function looksLikeHtmlDocument(body: string): boolean {
   const head = body.trimStart().slice(0, 512).toLowerCase()
   return head.startsWith('<!doctype html') || head.startsWith('<html')
+}
+
+function isTinyDimension(raw: string | number | null | undefined): boolean {
+  if (raw === null || raw === undefined) return false
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw <= 1
+  const trimmed = raw.trim().toLowerCase()
+  if (!trimmed) return false
+  const m = trimmed.match(/^(\d+(?:\.\d+)?)(?:px)?$/)
+  if (!m) return false
+  return Number(m[1]) <= 1
+}
+
+function hasTinyInlineStyle(style: string | null): boolean {
+  if (!style) return false
+  return /(?:^|;)\s*(?:width|height)\s*:\s*(?:0|1)(?:\.0+)?px\b/i.test(style)
+}
+
+function isAcceptableImageUrl(url: string | null): url is string {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    if (parsed.pathname.toLowerCase().endsWith('.gif')) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+function extractFirstHtmlImage(html: string, baseUrl: string | null): string | null {
+  if (!html) return null
+  const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_img__">${html}</div></body></html>`)
+  const root = document.getElementById('__verso_img__')
+  if (!root) return null
+
+  for (const img of root.querySelectorAll('img')) {
+    if (
+      isTinyDimension(img.getAttribute('width')) ||
+      isTinyDimension(img.getAttribute('height')) ||
+      hasTinyInlineStyle(img.getAttribute('style'))
+    ) {
+      continue
+    }
+    const resolved = resolveAbsoluteUrl(nonEmptyString(img.getAttribute('src')), baseUrl)
+    if (isAcceptableImageUrl(resolved)) return resolved
+  }
+  return null
+}
+
+function extractXmlItemImageUrl(
+  item: Parser.Item & CustomItemFields,
+  contentHtml: string,
+  baseUrl: string | null
+): string | null {
+  // 1. media:content / media:thumbnail
+  if (Array.isArray(item.mediaContents)) {
+    for (const node of item.mediaContents) {
+      const attrs = node.$ ?? node
+      const medium = nonEmptyString(attrs.medium)?.toLowerCase()
+      const type = nonEmptyString(attrs.type)?.toLowerCase()
+      if (medium && medium !== 'image') continue
+      if (type && !type.startsWith('image/')) continue
+      if (type === 'image/gif') continue
+      if (isTinyDimension(attrs.width) || isTinyDimension(attrs.height)) continue
+      const resolved = resolveAbsoluteUrl(nonEmptyString(attrs.url), baseUrl)
+      if (isAcceptableImageUrl(resolved)) return resolved
+    }
+  }
+
+  if (Array.isArray(item.mediaThumbnails)) {
+    for (const node of item.mediaThumbnails) {
+      const attrs = node.$ ?? node
+      if (isTinyDimension(attrs.width) || isTinyDimension(attrs.height)) continue
+      const resolved = resolveAbsoluteUrl(nonEmptyString(attrs.url), baseUrl)
+      if (isAcceptableImageUrl(resolved)) return resolved
+    }
+  }
+
+  // 2. enclosure 里的 image/*
+  if (Array.isArray(item.enclosures)) {
+    for (const enc of item.enclosures) {
+      const attrs = enc.$ ?? enc
+      const type = nonEmptyString(attrs.type)?.toLowerCase()
+      if (!type || !type.startsWith('image/') || type === 'image/gif') continue
+      const resolved = resolveAbsoluteUrl(nonEmptyString(attrs.url), baseUrl)
+      if (isAcceptableImageUrl(resolved)) return resolved
+    }
+  }
+
+  if (item.enclosure) {
+    const type = nonEmptyString(item.enclosure.type)?.toLowerCase()
+    if (type && type.startsWith('image/') && type !== 'image/gif') {
+      const resolved = resolveAbsoluteUrl(nonEmptyString(item.enclosure.url), baseUrl)
+      if (isAcceptableImageUrl(resolved)) return resolved
+    }
+  }
+
+  if (Array.isArray(item.atomLinks)) {
+    for (const link of item.atomLinks) {
+      const rel = nonEmptyString(link.$?.rel)?.toLowerCase()
+      const type = nonEmptyString(link.$?.type)?.toLowerCase()
+      if (rel !== 'enclosure' || !type || !type.startsWith('image/') || type === 'image/gif') continue
+      const resolved = resolveAbsoluteUrl(nonEmptyString(link.$?.href), baseUrl)
+      if (isAcceptableImageUrl(resolved)) return resolved
+    }
+  }
+
+  // 3. 正文 HTML 第一个有效 <img>
+  return extractFirstHtmlImage(contentHtml, baseUrl)
 }
 
 function extractFirstAudioEnclosure(
@@ -320,6 +449,29 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
       }
     }
 
+    let imageUrl: string | null = null
+    for (const candidate of [nonEmptyString(item.image), nonEmptyString(item.banner_image)]) {
+      const resolved = resolveAbsoluteUrl(candidate, baseUrl)
+      if (isAcceptableImageUrl(resolved)) {
+        imageUrl = resolved
+        break
+      }
+    }
+    if (!imageUrl && Array.isArray(item.attachments)) {
+      for (const att of item.attachments) {
+        const mime = nonEmptyString(att?.mime_type)?.toLowerCase()
+        if (!mime || !mime.startsWith('image/') || mime === 'image/gif') continue
+        const resolved = resolveAbsoluteUrl(nonEmptyString(att?.url), baseUrl)
+        if (isAcceptableImageUrl(resolved)) {
+          imageUrl = resolved
+          break
+        }
+      }
+    }
+    if (!imageUrl) {
+      imageUrl = extractFirstHtmlImage(contentHtml, baseUrl)
+    }
+
     items.push({
       guid,
       title: articleTitle,
@@ -330,6 +482,7 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
       wordCount,
       publishedAt: parsedTs ?? fallbackNow,
       hasPublishedDate: parsedTs !== null,
+      imageUrl,
       audio
     })
   }
@@ -407,6 +560,7 @@ async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number):
     const snippet = makeSnippet(snippetSource)
     const wordCount = countWords(contentHtml)
     const audio = extractFirstAudioEnclosure(item, baseUrl, channelCoverUrl)
+    const imageUrl = extractXmlItemImageUrl(item, contentHtml, baseUrl)
 
     items.push({
       guid,
@@ -418,6 +572,7 @@ async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number):
       wordCount,
       publishedAt: parsedTs ?? fallbackNow,
       hasPublishedDate: parsedTs !== null,
+      imageUrl,
       audio
     })
   }

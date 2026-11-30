@@ -1,13 +1,13 @@
-import { Pause, Play, RotateCcw, RotateCw, X } from 'lucide-react'
+import { ArrowUpRight, Pause, Play, RotateCcw, RotateCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { cx, IconButton, Spinner } from '../../components/ui'
 import { clock } from '../../lib/format'
 import { useUi } from '../../stores/ui'
-import { CoverArtwork, ProgressSlider, SpeedMenu, VolumeGlyph } from './controls'
+import { CoverArtwork, ProgressSlider, SpeedMenu, VolumeControl } from './controls'
 import { sanitizeTime } from './storage'
 import { usePlayer, usePlayerMeta } from './store'
 
-/** 侧栏底部的角落播放器；没有正在播放的节目时不渲染 */
+/** 侧栏底部的通栏角落播放器（对齐 Folo corner-player：平时极简，悬停浮现控制条与倒计时） */
 export function CornerPlayer(): React.JSX.Element | null {
   const episode = usePlayer((s) => s.episode)
   const status = usePlayer((s) => s.status)
@@ -20,6 +20,7 @@ export function CornerPlayer(): React.JSX.Element | null {
   const seek = usePlayer((s) => s.seek)
   const skip = usePlayer((s) => s.skip)
   const setRate = usePlayer((s) => s.setRate)
+  const setVolume = usePlayer((s) => s.setVolume)
   const toggleMute = usePlayer((s) => s.toggleMute)
   const close = usePlayer((s) => s.close)
   const errorMessage = usePlayerMeta((s) => s.errorMessage)
@@ -34,23 +35,23 @@ export function CornerPlayer(): React.JSX.Element | null {
   const isPlaying = status === 'playing'
   const isLoading = status === 'loading'
   const isError = status === 'error'
-  const showControls = hovered || focused || speedOpen
+  const showControls = hovered || focused || speedOpen || previewTime !== null
 
   const effectiveDuration = duration > 0 ? duration : (episode.audio.durationSec ?? 0)
   const displayTime = sanitizeTime(previewTime ?? currentTime)
+  const remaining = effectiveDuration > 0 ? Math.max(0, effectiveDuration - displayTime) : 0
   const playLabel = isPlaying || isLoading ? '暂停' : isError ? '重试播放' : '播放'
-  const muteLabel = muted || volume <= 0 ? '取消静音' : '静音'
 
   const subtitle =
-    status === 'paused'
-      ? `${episode.feedTitle} · 已暂停`
-      : status === 'loading'
-        ? `${episode.feedTitle} · 加载中…`
+    status === 'loading'
+      ? `${episode.feedTitle} · 加载中…`
+      : status === 'paused'
+        ? `${episode.feedTitle} · 已暂停`
         : episode.feedTitle
 
   return (
     <div
-      className="relative mx-2 mb-2 mt-2 shrink-0 rounded-xl border border-line bg-bg"
+      className="verso-slide-up relative z-10 shrink-0 border-t border-line bg-side/95"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -60,16 +61,16 @@ export function CornerPlayer(): React.JSX.Element | null {
         }
       }}
     >
-      {/* 悬停或键盘聚焦时浮在卡片上方的控制栏，不撑高卡片 */}
+      {/* 悬停或聚焦时从顶部滑出的控制条（不撑高卡片） */}
       <div
         role="toolbar"
         aria-label="播放控制"
         className={cx(
-          'absolute -left-px -right-px bottom-full z-20 pb-1 transition-[opacity,transform] duration-150',
-          showControls ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0'
+          'absolute inset-x-0 bottom-full z-20 flex h-9 items-center justify-between border-t border-line bg-bg/95 px-2 backdrop-blur-md transition-[opacity,transform] duration-150',
+          showControls ? 'pointer-events-auto translate-y-0 opacity-100' : 'pointer-events-none translate-y-1.5 opacity-0'
         )}
       >
-        <div className="flex h-9 items-center justify-between rounded-[10px] border border-line bg-bg px-1.5 shadow-[0_6px_20px_rgba(0,0,0,.10)]">
+        <div className="flex items-center gap-0.5">
           <IconButton
             label="停止播放并关闭"
             title="停止播放并关闭（会记住进度）"
@@ -78,37 +79,45 @@ export function CornerPlayer(): React.JSX.Element | null {
           >
             <X size={14} aria-hidden />
           </IconButton>
+          <IconButton
+            label="定位到正在播放的节目"
+            onClick={() => useUi.getState().selectArticle(episode.articleId)}
+            className="size-7 rounded-md"
+          >
+            <ArrowUpRight size={14} aria-hidden />
+          </IconButton>
+        </div>
 
-          <div className="flex items-center gap-0.5">
-            <SpeedMenu rate={rate} onSelect={setRate} compact side="top" onOpenChange={setSpeedOpen} />
-            <IconButton label={muteLabel} onClick={toggleMute} className="size-7 rounded-md">
-              <VolumeGlyph volume={volume} muted={muted} size={14} />
-            </IconButton>
-            <IconButton label="后退 10 秒" onClick={() => skip(-10)} className="size-7 rounded-md">
-              <RotateCcw size={14} aria-hidden />
-            </IconButton>
-            <IconButton label="前进 10 秒" onClick={() => skip(10)} className="size-7 rounded-md">
-              <RotateCw size={14} aria-hidden />
-            </IconButton>
-          </div>
+        <div className="flex items-center gap-0.5">
+          <SpeedMenu rate={rate} onSelect={setRate} compact side="top" onOpenChange={setSpeedOpen} />
+          <VolumeControl compact volume={volume} muted={muted} onToggleMute={toggleMute} onChangeVolume={setVolume} />
+          <IconButton label="后退 10 秒" onClick={() => skip(-10)} className="size-7 rounded-md">
+            <RotateCcw size={14} aria-hidden />
+          </IconButton>
+          <IconButton label="前进 10 秒" onClick={() => skip(10)} className="size-7 rounded-md">
+            <RotateCw size={14} aria-hidden />
+          </IconButton>
         </div>
       </div>
 
-      {/* 封面 + 标题 / 播客名 */}
-      <div className="flex items-center gap-2.5 p-2.5">
+      {/* 封面 + 标题 + 悬停原地切换时间 / 剩余时长 */}
+      <div className="flex items-center gap-2.5 px-3 pt-2.5 pb-1">
         <button
           type="button"
           aria-label={playLabel}
           title={playLabel}
           onClick={() => toggle(episode)}
-          className="group/cover relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-lg border-0 p-0"
+          className="group/cover relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border-0 p-0"
         >
           <CoverArtwork coverUrl={episode.audio.coverUrl} feedTitle={episode.feedTitle} size="sm" />
           <span
             aria-hidden
-            className="absolute inset-0 flex items-center justify-center bg-backdrop/40 transition-colors group-hover/cover:bg-backdrop/55"
+            className={cx(
+              'absolute inset-0 flex items-center justify-center bg-backdrop/35 transition-opacity',
+              isPlaying || isLoading || isError ? 'opacity-100' : 'opacity-85 group-hover/cover:opacity-100'
+            )}
           >
-            <span className="flex size-6 items-center justify-center rounded-full bg-bg/92 text-ink shadow-xs transition-transform group-hover/cover:scale-105">
+            <span className="flex size-6 items-center justify-center rounded-full bg-bg/92 text-ink shadow-xs transition-colors group-hover/cover:bg-accent group-hover/cover:text-on-accent">
               {isLoading ? (
                 <Spinner size={12} />
               ) : isPlaying ? (
@@ -120,22 +129,44 @@ export function CornerPlayer(): React.JSX.Element | null {
           </span>
         </button>
 
-        <button
-          type="button"
-          title="回到正在播放的节目"
-          onClick={() => useUi.getState().selectArticle(episode.articleId)}
-          className="min-w-0 flex-1 cursor-pointer rounded border-0 bg-transparent p-0 text-left hover:opacity-85"
-        >
-          <div className="truncate text-[13px] font-medium leading-[18px] text-ink">{episode.title}</div>
-          <div className="mt-0.5 truncate text-xs leading-4 text-faint">{subtitle}</div>
-        </button>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            title={episode.title}
+            onClick={() => useUi.getState().selectArticle(episode.articleId)}
+            className="block w-full truncate rounded border-0 bg-transparent p-0 text-left text-xs font-medium leading-4 text-ink hover:text-accent"
+          >
+            {episode.title}
+          </button>
+
+          <div className="relative mt-0.5 h-4 text-[11px] leading-4">
+            <div
+              className={cx(
+                'truncate text-faint transition-opacity duration-150',
+                showControls ? 'opacity-0' : 'opacity-100'
+              )}
+            >
+              {subtitle}
+            </div>
+            <div
+              aria-hidden={!showControls}
+              className={cx(
+                'pointer-events-none absolute inset-0 flex items-center justify-between tabular-nums text-faint transition-opacity duration-150',
+                showControls ? 'opacity-100' : 'opacity-0'
+              )}
+            >
+              <span>{clock(displayTime)}</span>
+              <span>{effectiveDuration > 0 ? `-${clock(remaining)}` : '--:--'}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* 加载错误提示 */}
       {isError && (
         <div
           role="alert"
-          className="mx-2.5 mb-1.5 flex items-center justify-between gap-2 rounded-md bg-danger-soft px-2 py-1 text-[11px] leading-4 text-danger"
+          className="mx-3 mb-1 flex items-center justify-between gap-2 rounded-md bg-danger-soft px-2 py-1 text-[11px] leading-4 text-danger"
         >
           <span className="min-w-0 truncate">{errorMessage ?? '音频加载失败'}</span>
           <button
@@ -148,8 +179,8 @@ export function CornerPlayer(): React.JSX.Element | null {
         </div>
       )}
 
-      {/* 进度条与时间 */}
-      <div className="px-2.5 pb-2.5">
+      {/* 底部紧凑进度条 */}
+      <div className="px-3 pb-2">
         <ProgressSlider
           compact
           currentTime={currentTime}
@@ -157,10 +188,6 @@ export function CornerPlayer(): React.JSX.Element | null {
           onSeek={seek}
           onPreviewTime={setPreviewTime}
         />
-        <div className="mt-0.5 flex justify-between text-[11px] leading-none tabular-nums text-faint">
-          <span>{clock(displayTime)}</span>
-          <span>{effectiveDuration > 0 ? clock(effectiveDuration) : '--:--'}</span>
-        </div>
       </div>
     </div>
   )

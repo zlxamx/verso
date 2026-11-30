@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiscoverCandidate, Folder, VersoError } from '@shared/api'
-import { Button, Dialog, Field, TextInput, cx } from '../../components/ui'
+import { Button, Dialog, Field, Switch, TextInput, cx } from '../../components/ui'
 import { ApiError, call, errorMessage, verso } from '../../lib/api'
 import { relativeTime } from '../../lib/format'
 import { toast, useUi } from '../../stores/ui'
@@ -379,28 +379,27 @@ export function AddFeedDialog(): React.JSX.Element {
                     </Field>
                   </div>
 
-                  <label
+                  <div
                     className={cx(
-                      'flex cursor-pointer items-start gap-3 rounded-[10px] px-3.5 py-3',
+                      'flex items-center justify-between gap-4 rounded-[10px] px-3.5 py-3',
                       selectedCandidate.summaryOnly ? 'bg-accent-soft' : 'border border-line bg-list'
                     )}
                   >
-                    <input
-                      type="checkbox"
+                    <label htmlFor="add-feed-fulltext" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-5">
+                      <span className="block font-semibold text-ink">总是抓取全文</span>
+                      <span className="text-xs text-muted">
+                        {selectedCandidate.summaryOnly
+                          ? '这个源只提供简短摘要。开启后，Verso 会从原网页抓取正文，方便完整阅读和翻译。'
+                          : '开启后，Verso 会从原网页抓取正文，方便完整阅读和翻译。以后也可以在订阅设置里修改。'}
+                      </span>
+                    </label>
+                    <Switch
+                      id="add-feed-fulltext"
                       checked={alwaysFullText}
                       disabled={isStale || adding}
-                      onChange={(e) => setAlwaysFullText(e.target.checked)}
-                      className="mt-0.5 size-4 shrink-0 accent-accent"
+                      onCheckedChange={setAlwaysFullText}
                     />
-                    <span className="text-[13px] leading-5">
-                      <span className="block font-semibold text-ink">总是抓取全文</span>
-                      <span className="text-muted">
-                        {selectedCandidate.summaryOnly
-                          ? '这个源只提供简短摘要。勾选后，Verso 会从原网页抓取正文，方便完整阅读和翻译。以后也可以在订阅设置里修改。'
-                          : '勾选后，Verso 会从原网页抓取正文，方便完整阅读和翻译。以后也可以在订阅设置里修改。'}
-                      </span>
-                    </span>
-                  </label>
+                  </div>
                 </>
               )}
             </div>

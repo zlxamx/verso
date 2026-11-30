@@ -15,6 +15,15 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'apiKey'> = {
   translationStyle: 'fluent',
   refreshIntervalMin: 30,
   theme: 'system',
+  accentColor: 'blue',
+  readerFont: 'sans',
+  readerFontSize: 16,
+  readerLineHeight: 'normal',
+  sidebarShowUnreadCount: true,
+  hideReadFeeds: false,
+  showDockBadge: true,
+  launchAtLogin: false,
+  reduceMotion: false,
   price: { inputPerM: null, outputPerM: null }
 }
 
