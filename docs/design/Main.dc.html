@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Verso 阅读与双语翻译</title>
+<script src="./support.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&amp;family=JetBrains+Mono&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&amp;family=JetBrains+Mono&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+@keyframes verso-spin{to{transform:rotate(360deg)}}
+@keyframes verso-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; overflow: hidden; background: {{c.bg}}; color: {{c.text}}; font-family: Inter, 'Noto Sans SC', system-ui, sans-serif">
+
+  <dc-import name="Sidebar" dark="{{dark}}" active="ahead" player="{{ false }}" hint-size="256px,900px"></dc-import>
+
+  <section aria-label="文章列表" style="width: 340px; flex-shrink: 0; height: 900px; display: flex; flex-direction: column; background: {{c.list}}; border-right: 1px solid {{c.border}}">
+    <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 20px">
+      <div>
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Ahead of AI</h2>
+        <div style="font-size: 12px; color: {{c.faint}}; margin-top: 1px">5 篇未读</div>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button type="button" aria-label="只看未读" title="只看未读" aria-pressed="true" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: {{c.sel}}; color: {{c.text}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+        </button>
+        <button type="button" aria-label="全部标为已读" title="全部标为已读（可撤销）" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 7 17l-5-5"></path><path d="m22 10-7.5 7.5L13 16"></path></svg>
+        </button>
+      </div>
+    </header>
+    <div style="flex: 1; min-height: 0; overflow: hidden; padding: 0 8px; display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{entries}}" as="e" hint-placeholder-count="5">
+        <a href="#" aria-current="{{e.current}}" style="{{e.style}}">
+          <div style="display: flex; align-items: flex-start; gap: 8px">
+            <span aria-hidden="true" style="{{e.dotStyle}}"></span>
+            <div style="flex: 1; min-width: 0">
+              <div style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{c.text}}">{{e.title}}</div>
+              <sc-if value="{{e.hasZh}}" hint-placeholder-val="{{ false }}">
+                <div style="font-size: 13px; line-height: 19px; color: {{c.zh}}; margin-top: 2px">{{e.zhTitle}}</div>
+              </sc-if>
+              <div style="font-size: 13px; line-height: 19px; color: {{c.muted}}; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden">{{e.snippet}}</div>
+              <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: {{c.faint}}">
+                <span>{{e.time}}</span>
+                <sc-if value="{{e.hasBadge}}" hint-placeholder-val="{{ false }}">
+                  <span style="display: inline-flex; align-items: center; gap: 3px">
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>
+                    {{e.badge}}
+                  </span>
+                </sc-if>
+              </div>
+            </div>
+          </div>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <main style="flex: 1; min-width: 0; height: 900px; display: flex; flex-direction: column; background: {{c.bg}}">
+    <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 16px 0 24px; border-bottom: 1px solid {{c.border}}; position: relative">
+      <div style="flex: 1; min-width: 0; font-size: 13px; color: {{c.faint}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Ahead of AI · Sebastian Raschka</div>
+      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0">
+
+        <sc-if value="{{showSeg}}" hint-placeholder-val="{{ false }}">
+          <div role="group" aria-label="显示方式" style="display: flex; padding: 2px; border-radius: 9px; background: {{c.sel}}">
+            <button type="button" onClick="{{showBilingual}}" aria-pressed="{{bilingualPressed}}" style="{{segBilingual}}">双语对照</button>
+            <button type="button" onClick="{{showOriginal}}" aria-pressed="{{originalPressed}}" style="{{segOriginal}}">只看原文</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{showFailNote}}" hint-placeholder-val="{{ false }}">
+          <span style="font-size: 12px; color: {{c.danger}}; margin-left: 6px">1 段翻译失败</span>
+          <button type="button" onClick="{{retryFailed}}" style="height: 32px; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 8px; background: transparent; color: {{c.text}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">重试失败的段落</button>
+        </sc-if>
+
+        <sc-if value="{{showTranslateBtn}}" hint-placeholder-val="{{ true }}">
+          <span style="font-size: 12px; color: {{c.faint}}; margin: 0 4px 0 6px; font-variant-numeric: tabular-nums">{{estimate}}</span>
+          <button type="button" onClick="{{translate}}" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 8px; background: {{c.accent}}; color: {{c.accentText}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>
+            {{translateLabel}}
+          </button>
+        </sc-if>
+
+        <sc-if value="{{isTranslating}}" hint-placeholder-val="{{ false }}">
+          <span role="status" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 8px; background: {{c.accentSoft}}; color: {{c.accentStrong}}; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="animation: verso-spin 1s linear infinite"><path d="M21 12a9 9 0 1 1-6.22-8.56"></path></svg>
+            正在翻译 3/6 段
+          </span>
+          <button type="button" onClick="{{stop}}" title="停止后，已翻好的段落会保留" style="height: 32px; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 8px; background: transparent; color: {{c.text}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">停止</button>
+        </sc-if>
+
+        <span aria-hidden="true" style="width: 1px; height: 18px; background: {{c.border}}; margin: 0 4px"></span>
+        <button type="button" aria-label="添加星标" title="添加星标" aria-pressed="false" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+        </button>
+        <button type="button" aria-label="在浏览器中打开原文" title="在浏览器中打开原文" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+        </button>
+        <div style="position: relative">
+          <button type="button" onClick="{{toggleMenu}}" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded="{{menuOpen}}" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: {{menuBtnBg}}; color: {{c.muted}}; cursor: pointer">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle></svg>
+          </button>
+          <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+            <div role="menu" aria-label="更多操作" style="position: absolute; right: 0; top: 38px; z-index: 10; width: 240px; padding: 6px; border-radius: 10px; border: 1px solid {{c.border}}; background: {{c.bg}}; box-shadow: 0 12px 32px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 1px">
+              <sc-for list="{{menu}}" as="m" hint-placeholder-count="5">
+                <button type="button" role="menuitem" onClick="{{m.run}}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: {{c.text}}; font: 13px Inter, 'Noto Sans SC', sans-serif; text-align: left; cursor: pointer">
+                  <span>{{m.label}}</span>
+                  <span style="font-size: 12px; color: {{c.faint}}">{{m.hint}}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+      <sc-if value="{{isTranslating}}" hint-placeholder-val="{{ false }}">
+        <div aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: -1px; height: 2px">
+          <div style="width: 50%; height: 2px; background: {{c.accent}}"></div>
+        </div>
+      </sc-if>
+    </header>
+
+    <sc-if value="{{hasBanner}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="flex-shrink: 0; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 12px 24px; background: {{bannerBg}}; border-bottom: 1px solid {{c.border}}">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="{{bannerIcon}}" stroke-width="2" stroke-linecap="round" style="flex-shrink: 0; margin-top: 1px"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+        <div style="flex: 1; font-size: 13px; line-height: 20px">
+          <div style="font-weight: 600">{{bannerTitle}}</div>
+          <div style="color: {{c.muted}}">{{bannerBody}}</div>
+        </div>
+        <a href="{{bannerHref}}" style="flex-shrink: 0; height: 30px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: {{c.bg}}; border: 1px solid {{c.border}}; font-size: 13px; font-weight: 500; text-decoration: none; color: {{c.text}}">{{bannerAction}}</a>
+        <button type="button" onClick="{{dismiss}}" aria-label="关闭提示" style="flex-shrink: 0; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </div>
+    </sc-if>
+
+    <div style="flex: 1; min-height: 0; overflow: hidden">
+      <article style="max-width: 680px; margin: 0 auto; padding: 36px 40px 80px">
+        <h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.01em">Understanding Positional Embeddings in Modern LLMs</h1>
+        <sc-if value="{{titleZh}}" hint-placeholder-val="{{ false }}">
+          <div lang="zh-CN" style="margin-top: 8px; font-size: 20px; line-height: 30px; font-weight: 500; color: {{c.zh}}">理解现代大语言模型中的位置编码</div>
+        </sc-if>
+        <div style="margin-top: 14px; font-size: 13px; color: {{c.faint}}">Sebastian Raschka · 2026 年 11 月 28 日 · 预计阅读 12 分钟</div>
+
+        <div style="margin-top: 28px; display: flex; flex-direction: column; gap: 18px">
+          <sc-for list="{{paras}}" as="p" hint-placeholder-count="6">
+            <div data-block="{{p.id}}">
+              <sc-if value="{{p.isH}}" hint-placeholder-val="{{ false }}">
+                <h2 style="margin: 12px 0 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 22px; line-height: 30px; font-weight: 600">{{p.en}}</h2>
+              </sc-if>
+              <sc-if value="{{p.isP}}" hint-placeholder-val="{{ true }}">
+                <p lang="en" style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 17px; line-height: 28px">{{p.en}}</p>
+              </sc-if>
+              <sc-if value="{{p.isCode}}" hint-placeholder-val="{{ false }}">
+                <pre style="margin: 0; padding: 14px 16px; border-radius: 10px; background: {{c.code}}; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; line-height: 21px; white-space: pre-wrap">{{p.en}}</pre>
+              </sc-if>
+
+              <sc-if value="{{p.showZh}}" hint-placeholder-val="{{ false }}">
+                <div lang="zh-CN" style="{{p.zhStyle}}">{{p.zh}}</div>
+              </sc-if>
+              <sc-if value="{{p.pending}}" hint-placeholder-val="{{ false }}">
+                <div role="status" aria-label="等待翻译" style="margin-top: 10px; display: flex; flex-direction: column; gap: 7px; animation: verso-pulse 1.4s ease-in-out infinite">
+                  <div style="height: 10px; width: 92%; border-radius: 5px; background: {{c.skel}}"></div>
+                  <div style="height: 10px; width: 64%; border-radius: 5px; background: {{c.skel}}"></div>
+                </div>
+              </sc-if>
+              <sc-if value="{{p.failed}}" hint-placeholder-val="{{ false }}">
+                <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: {{c.danger}}">
+                  <span>此段翻译失败（请求超时）</span>
+                  <button type="button" onClick="{{p.retry}}" style="height: 26px; padding: 0 10px; border: 1px solid {{c.border}}; border-radius: 6px; background: transparent; color: {{c.text}}; font: 500 12px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">重试</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{p.retrying}}" hint-placeholder-val="{{ false }}">
+                <div role="status" style="margin-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: {{c.faint}}">
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="animation: verso-spin 1s linear infinite"><path d="M21 12a9 9 0 1 1-6.22-8.56"></path></svg>
+                  正在重新翻译这一段…
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </article>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"scene":{"editor":"enum","options":["original","translating","partial","withFailures","bilingual","noKey","error401","error402"],"default":"original"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._r); }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { bg: '#1A1A1C', list: '#17171A', border: '#2C2C30', text: '#EEEEF0', muted: '#B0B0B8', faint: '#94949C', accent: '#8FA3FF', accentStrong: '#B4C1FF', accentSoft: '#262C4D', accentText: '#0F1222', zh: '#C4C4CC', sel: '#2A2A2F', danger: '#FF8A7A', dangerSoft: '#3A1F1C', infoSoft: '#262C4D', skel: '#2A2A2E', code: '#222226' }
+      : { bg: '#FFFFFF', list: '#FBFAF9', border: '#E8E6E3', text: '#1C1917', muted: '#57534E', faint: '#6B6560', accent: '#3150C9', accentStrong: '#2A44AD', accentSoft: '#ECEFFB', accentText: '#FFFFFF', zh: '#4A4540', sel: '#E6E3DF', danger: '#B42318', dangerSoft: '#FDECEA', infoSoft: '#ECEFFB', skel: '#ECEAE7', code: '#F4F3F1' };
+    const st = this.state || {};
+    const scene = st.scene ?? this.props.scene ?? 'original';
+    const hideZh = !!st.hideZh;
+    const fix = st.fix || 'none';
+    const isErr = scene === 'noKey' || scene === 'error401' || scene === 'error402';
+
+    const blocks = [
+      { kind: 'p', en: 'A transformer reads every token in a sequence at the same time. That parallelism is what makes it fast, but it also means the model has no built-in sense of order: without extra help, "dog bites man" and "man bites dog" look exactly the same.', zh: 'Transformer 会同时读入序列中的所有 token。正是这种并行处理让它速度很快，但也意味着模型天生没有顺序感：如果不额外处理，“狗咬人”和“人咬狗”在它看来完全一样。' },
+      { kind: 'p', en: 'Positional embeddings are the fix. They inject information about where each token sits, so attention can tell the first word from the fifth.', zh: '位置编码就是为此而生的。它把每个 token 所处的位置告诉模型，让注意力机制分得清第一个词和第五个词。' },
+      { kind: 'h', en: 'From absolute to relative positions', zh: '从绝对位置到相对位置' },
+      { kind: 'p', en: 'The original Transformer added a fixed sinusoidal vector to each token embedding. It worked, but models trained this way struggle with sequences longer than anything they saw during training.', zh: '最初的 Transformer 给每个 token 的嵌入向量加上一个固定的正弦向量。这个办法管用，但这样训练出来的模型，一旦遇到超过训练长度的序列就很难处理。' },
+      { kind: 'p', en: 'Rotary position embeddings (RoPE) take a different route. Instead of adding a vector, they rotate the query and key vectors by an angle that depends on position, so the dot product between two tokens depends only on how far apart they are.', zh: '旋转位置编码（RoPE）换了一条路：它不再叠加向量，而是按位置把查询向量和键向量旋转一个角度。这样，两个 token 之间的点积只取决于它们相隔多远。' },
+      { kind: 'code', en: 'q_rot = rotate(q, theta * pos_q)\nk_rot = rotate(k, theta * pos_k)\nscore = dot(q_rot, k_rot)  # depends on pos_q - pos_k', zh: '' },
+      { kind: 'p', en: 'That single property is why RoPE became the default in most open-weight models, and why tricks for stretching the context window usually start by rescaling its angles.', zh: '正是这一点让 RoPE 成为大多数开放权重模型的默认方案，也解释了为什么扩展上下文窗口的技巧，通常都从重新缩放旋转角度入手。' }
+    ];
+    const statusFor = (i, kind) => {
+      if (kind === 'code') return 'skip';
+      if (scene === 'bilingual') return 'done';
+      if (scene === 'partial' || scene === 'error402') return i <= 2 ? 'done' : 'none';
+      if (scene === 'translating') {
+        if (i <= 2) return 'done';
+        if (i === 3) return 'failed';
+        return 'pending';
+      }
+      if (scene === 'withFailures') {
+        if (i === 3) return fix === 'none' ? 'failed' : fix === 'retrying' ? 'retrying' : 'done';
+        return 'done';
+      }
+      return 'none';
+    };
+    const zhBase = 'margin-top: 6px; font-size: 15px; line-height: 26px; color: ' + c.zh + "; font-family: 'Noto Sans SC', Inter, sans-serif";
+    const startRetry = () => {
+      clearTimeout(this._r);
+      this.setState({ fix: 'retrying' });
+      this._r = setTimeout(() => this.setState({ fix: 'done', scene: 'bilingual' }), 1200);
+    };
+    const paras = blocks.map((b, i) => {
+      const s = statusFor(i, b.kind);
+      return {
+        id: 'b' + i, en: b.en, zh: b.zh,
+        isP: b.kind === 'p', isH: b.kind === 'h', isCode: b.kind === 'code',
+        showZh: s === 'done' && !hideZh,
+        zhStyle: b.kind === 'h' ? zhBase + '; font-size: 17px; font-weight: 500' : zhBase,
+        pending: s === 'pending',
+        failed: s === 'failed' && !hideZh,
+        retrying: s === 'retrying',
+        retry: startRetry
+      };
+    });
+
+    const hasSome = scene === 'bilingual' || scene === 'partial' || scene === 'withFailures' || scene === 'error402';
+    const seg = (on) => 'height: 28px; padding: 0 10px; border: 0; border-radius: 7px; font: 500 12px Inter, \'Noto Sans SC\', sans-serif; cursor: pointer; background: ' + (on ? c.bg : 'transparent') + '; color: ' + (on ? c.text : c.muted) + (on ? '; box-shadow: 0 1px 2px rgba(0,0,0,.12)' : '');
+
+    const banners = {
+      noKey: { title: '还没有设置 API Key', body: 'Verso 用你自己的 DeepSeek API Key 翻译。在设置里填好后，回到这里点「翻译」即可。', action: '去设置', href: 'Settings.dc.html', bg: c.infoSoft, icon: c.accent },
+      error401: { title: '无法翻译：API Key 未通过验证', body: '服务返回 401。请到设置里检查 API Key 和接口地址。本次没有产生费用。', action: '打开设置', href: 'Settings.dc.html', bg: c.dangerSoft, icon: c.danger },
+      error402: { title: '翻译已停止：账户余额不足', body: '服务返回 402。充值后点「继续翻译」，已翻好的 3 段会保留。', action: '去 DeepSeek 充值', href: 'https://platform.deepseek.com', bg: c.dangerSoft, icon: c.danger }
+    };
+    const b = isErr && !st.dismissed ? banners[scene] : null;
+
+    const translate = () => {
+      clearTimeout(this._t);
+      this.setState({ scene: 'translating', hideZh: false, fix: 'none', menu: false, dismissed: false });
+      this._t = setTimeout(() => this.setState({ scene: 'withFailures' }), 2600);
+    };
+    const close = () => this.setState({ menu: false });
+    const menu = [
+      { label: '标为未读', hint: '', run: close },
+      { label: '抓取全文', hint: '只有摘要时用', run: close },
+      { label: '重新翻译', hint: hasSome ? '约 3,100 tokens' : '还没有译文', run: hasSome ? translate : close },
+      { label: '清除译文', hint: '', run: () => this.setState({ menu: false, scene: 'original', hideZh: false }) },
+      { label: '复制链接', hint: '', run: close }
+    ];
+
+    const entryBase = 'display: block; padding: 12px; border-radius: 10px; text-decoration: none; ';
+    const dot = (unread) => 'width: 7px; height: 7px; border-radius: 4px; margin-top: 7px; flex-shrink: 0; background: ' + (unread ? c.accent : 'transparent');
+    const badge = scene === 'partial' || scene === 'error402' ? '部分已译' : (scene === 'bilingual' || scene === 'withFailures') ? '已翻译' : '';
+    const entries = [
+      { title: 'Understanding Positional Embeddings in Modern LLMs', zhTitle: '理解现代大语言模型中的位置编码', snippet: 'Why transformers need to be told where each token sits, and how RoPE became the default answer.', time: '2 天前', unread: false, active: true },
+      { title: 'Building Reasoning Models from the Ground Up: A Full Video Course', snippet: 'A free course that walks through building a small reasoning model step by step.', time: '5 天前', unread: true },
+      { title: 'Language Models for Text Classification: From Bag-of-Words to Jev', snippet: 'Comparing classic baselines with fine-tuned LLMs on the same classification task.', time: '1 周前', unread: true },
+      { title: 'GPT-6 Astra, Looped Transformers, and Hidden Reasoning', snippet: 'Notes on the latest model releases and what looped architectures change.', time: '2 周前', unread: true },
+      { title: 'How Claude Watermarks AI-Generated Text', snippet: 'A look at how text watermarking works and where it falls short.', time: '2 周前', unread: true }
+    ].map((e) => ({
+      ...e,
+      zhTitle: e.zhTitle || '',
+      current: e.active ? 'page' : 'false',
+      hasZh: !!e.active && badge !== '' && !hideZh,
+      hasBadge: !!e.active && badge !== '',
+      badge,
+      style: entryBase + 'background: ' + (e.active ? c.sel : 'transparent'),
+      dotStyle: dot(e.unread)
+    }));
+
+    const showTranslateBtn = scene === 'original' || isErr || scene === 'partial';
+    const resumable = scene === 'partial' || scene === 'error402';
+    return {
+      c, dark, entries, paras, menu,
+      showSeg: hasSome,
+      showFailNote: scene === 'withFailures' && fix === 'none',
+      showTranslateBtn,
+      translateLabel: resumable ? '继续翻译' : '翻译',
+      estimate: resumable ? '剩 3 段 · 约 1,500 tokens' : '约 3,100 tokens',
+      isTranslating: scene === 'translating',
+      titleZh: (hasSome || scene === 'translating') && !hideZh,
+      bilingualPressed: hideZh ? 'false' : 'true',
+      originalPressed: hideZh ? 'true' : 'false',
+      segBilingual: seg(!hideZh),
+      segOriginal: seg(hideZh),
+      showBilingual: () => this.setState({ hideZh: false }),
+      showOriginal: () => this.setState({ hideZh: true }),
+      hasBanner: !!b,
+      bannerTitle: b ? b.title : '',
+      bannerBody: b ? b.body : '',
+      bannerAction: b ? b.action : '',
+      bannerHref: b ? b.href : '#',
+      bannerBg: b ? b.bg : 'transparent',
+      bannerIcon: b ? b.icon : c.danger,
+      dismiss: () => this.setState({ dismissed: true }),
+      menuOpen: !!st.menu,
+      menuBtnBg: st.menu ? c.sel : 'transparent',
+      toggleMenu: () => this.setState({ menu: !st.menu }),
+      retryFailed: startRetry,
+      translate,
+      stop: () => { clearTimeout(this._t); this.setState({ scene: 'partial' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

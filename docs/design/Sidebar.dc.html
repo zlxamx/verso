@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Verso 侧栏</title>
+<script src="./support.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<nav aria-label="订阅" style="width: 256px; height: 900px; box-sizing: border-box; display: flex; flex-direction: column; background: {{c.side}}; border-right: 1px solid {{c.border}}; font-family: Inter, 'Noto Sans SC', system-ui, sans-serif; color: {{c.text}}">
+  <div style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 18px">
+    <div aria-hidden="true" style="display: flex; gap: 8px">
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #FF5F57"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #FEBC2E"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #28C840"></span>
+    </div>
+    <div style="display: flex; gap: 2px">
+      <button type="button" aria-label="刷新全部订阅" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
+      </button>
+      <a href="AddFeed.dc.html" aria-label="添加订阅" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: {{c.muted}}">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+      </a>
+    </div>
+  </div>
+
+  <div style="padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 1px">
+    <sc-for list="{{smart}}" as="s" hint-placeholder-count="3">
+      <a href="#" style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 500; color: {{c.text}}">
+        <span aria-hidden="true" style="width: 16px; display: flex; justify-content: center; color: {{c.muted}}; font-size: 13px">{{s.glyph}}</span>
+        <span style="flex: 1">{{s.name}}</span>
+        <span style="font-size: 12px; color: {{c.faint}}; font-variant-numeric: tabular-nums">{{s.count}}</span>
+      </a>
+    </sc-for>
+  </div>
+
+  <div style="flex: 1; min-height: 0; overflow: hidden; padding: 4px 8px; display: flex; flex-direction: column; gap: 10px">
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+      <div style="display: flex; flex-direction: column; gap: 1px">
+        <div style="display: flex; align-items: center; height: 28px; padding: 0 10px 0 4px; font-size: 12px; font-weight: 600; color: {{c.faint}}">
+          <button type="button" aria-label="折叠 {{g.name}}" aria-expanded="true" style="width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: {{c.faint}}; cursor: pointer">
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+          </button>
+          <a href="#" style="flex: 1; display: flex; justify-content: space-between; text-decoration: none; color: {{c.faint}}; padding-left: 2px">
+            <span>{{g.name}}</span>
+          </a>
+        </div>
+        <sc-for list="{{g.feeds}}" as="f" hint-placeholder-count="3">
+          <a href="#" style="{{f.rowStyle}}">
+            <span aria-hidden="true" style="{{f.iconStyle}}">{{f.initial}}</span>
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+            <span style="font-size: 12px; color: {{c.faint}}; font-variant-numeric: tabular-nums">{{f.unread}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{player}}" hint-placeholder-val="{{ false }}">
+    <div style="position: relative; margin: 44px 8px 8px; border-radius: 12px; border: 1px solid {{c.border}}; background: {{c.bg}}">
+      <div aria-label="播放控制（鼠标悬停或键盘聚焦时出现）" style="position: absolute; left: -1px; right: -1px; top: -38px; height: 36px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; border: 1px solid {{c.border}}; border-radius: 10px; background: {{c.bg}}">
+        <button type="button" aria-label="停止播放并关闭" title="停止播放并关闭（会记住进度）" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+        <div style="display: flex; align-items: center; gap: 2px">
+          <button type="button" aria-label="播放速度：1.0 倍" title="播放速度" style="height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: {{c.muted}}; font: 600 11px Inter, sans-serif; cursor: pointer">1.0×</button>
+          <button type="button" aria-label="静音" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: {{c.muted}}; cursor: pointer">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"></path><path d="M16 9a5 5 0 0 1 0 6"></path></svg>
+          </button>
+          <button type="button" aria-label="后退 10 秒" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: {{c.muted}}; cursor: pointer">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+          </button>
+          <button type="button" aria-label="前进 10 秒" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: {{c.muted}}; cursor: pointer">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 10px">
+        <button type="button" onClick="{{togglePlay}}" aria-label="{{playLabel}}" style="position: relative; width: 40px; height: 40px; flex-shrink: 0; border: 0; border-radius: 8px; background: #1F3A5F; color: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <sc-if value="{{playing}}" hint-placeholder-val="{{ true }}">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></svg>
+          </sc-if>
+          <sc-if value="{{paused}}" hint-placeholder-val="{{ false }}">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+          </sc-if>
+        </button>
+        <a href="Podcast.dc.html" title="回到正在播放的节目" style="flex: 1; min-width: 0; text-decoration: none; color: {{c.text}}">
+          <div style="font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">The Week in Review</div>
+          <div style="font-size: 12px; color: {{c.faint}}; margin-top: 2px">The Daily</div>
+        </a>
+      </div>
+      <div style="padding: 0 10px 10px">
+        <div role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="1935" aria-valuenow="760" aria-valuetext="12 分 40 秒，共 32 分 15 秒" style="padding: 6px 0; cursor: pointer">
+          <div style="position: relative; height: 3px; border-radius: 2px; background: {{c.skel}}">
+            <div style="width: 38%; height: 3px; border-radius: 2px; background: {{c.accent}}"></div>
+            <div aria-hidden="true" style="position: absolute; left: 38%; top: -4px; width: 11px; height: 11px; margin-left: -5px; border-radius: 6px; background: {{c.accent}}"></div>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 11px; color: {{c.faint}}; font-variant-numeric: tabular-nums">
+          <span>12:40</span><span>32:15</span>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <div style="height: 48px; flex-shrink: 0; display: flex; align-items: center; padding: 0 8px; border-top: 1px solid {{c.border}}">
+    <a href="Settings.dc.html" style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px; text-decoration: none; font-size: 13px; color: {{c.muted}}">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>
+      <span>设置</span>
+    </a>
+  </div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"active":{"editor":"enum","options":["ahead","verge","daily"],"default":"ahead"},"player":{"editor":"boolean","default":false},"$preview":{"width":256,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { bg: '#1A1A1C', side: '#131315', border: '#2C2C30', text: '#EEEEF0', muted: '#B0B0B8', faint: '#94949C', accent: '#8FA3FF', sel: '#2A2A2F', skel: '#2A2A2E' }
+      : { bg: '#FFFFFF', side: '#F6F5F3', border: '#E8E6E3', text: '#1C1917', muted: '#57534E', faint: '#6B6560', accent: '#3150C9', sel: '#E6E3DF', skel: '#ECEAE7' };
+    const active = this.props.active ?? 'ahead';
+    const raw = [
+      { name: '科技', feeds: [
+        ['verge', 'The Verge', 'V', '#5B3FD1', 12],
+        ['mac', 'MacRumors', 'M', '#C2410C', 23],
+        ['gh', 'The GitHub Blog', 'G', '#24292F', 2],
+        ['trend', 'Trending repositories on GitHub', 'T', '#24292F', 25],
+        ['ps', 'PlayStation Plus Monthly Games', 'P', '#0B57B8', 1]
+      ]},
+      { name: 'AI', feeds: [
+        ['ahead', 'Ahead of AI', 'A', '#B4232C', 5],
+        ['lwai', 'Last Week in AI', 'L', '#374151', 3],
+        ['a16z', 'The a16z Show', 'a', '#7C2D12', 2]
+      ]},
+      { name: '杂读', feeds: [
+        ['vox', 'Vox', 'V', '#A16207', 10],
+        ['nature', 'Nature', 'n', '#111827', 31],
+        ['selfhst', 'selfh.st', 's', '#334155', 1]
+      ]},
+      { name: '播客', feeds: [
+        ['daily', 'The Daily', 'D', '#1F3A5F', 4],
+        ['ted', 'TED Talks Daily', 'T', '#B91C1C', 6]
+      ]}
+    ];
+    const groups = raw.map((g) => ({
+      name: g.name,
+      feeds: g.feeds.map(([id, name, initial, color, unread]) => ({
+        name, initial, unread,
+        rowStyle: 'display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px 0 14px; border-radius: 8px; text-decoration: none; font-size: 13px; color: ' + c.text + '; background: ' + (id === active ? c.sel : 'transparent') + '; font-weight: ' + (id === active ? '600' : '400'),
+        iconStyle: 'width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; background: ' + color + '; color: #FFFFFF; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; font-family: Inter, sans-serif'
+      }))
+    }));
+    const playing = (this.state && this.state.playing !== undefined) ? this.state.playing : true;
+    return {
+      c,
+      groups,
+      smart: [
+        { glyph: '▤', name: '全部', count: '' },
+        { glyph: '●', name: '未读', count: 125 },
+        { glyph: '★', name: '星标', count: 7 }
+      ],
+      player: this.props.player ?? false,
+      playing,
+      paused: !playing,
+      playLabel: playing ? '暂停' : '播放',
+      togglePlay: () => this.setState({ playing: !playing })
+    };
+  }
+}
+</script>
+</body>
+</html>

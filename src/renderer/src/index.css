@@ -3,31 +3,54 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* 颜色取自设计稿（docs/方案.md §8） */
+/* 颜色取自设计稿（docs/design/*.dc.html）。组件里只用这些语义色，不写死色值。 */
 @theme {
   --color-bg: #ffffff;
   --color-side: #f6f5f3;
   --color-list: #fbfaf9;
+  --color-field: #ffffff;
   --color-line: #e8e6e3;
   --color-ink: #1c1917;
   --color-muted: #57534e;
   --color-faint: #6b6560;
+  --color-zh: #4a4540;
   --color-accent: #3150c9;
+  --color-accent-strong: #2a44ad;
+  --color-accent-soft: #eceffb;
+  --color-on-accent: #ffffff;
   --color-sel: #e6e3df;
+  --color-skel: #eceae7;
+  --color-code: #f4f3f1;
+  --color-danger: #b42318;
+  --color-danger-soft: #fdecea;
+  --color-ok: #15803d;
+  --color-backdrop: rgb(28 25 23 / 0.45);
   --font-sans: Inter, 'PingFang SC', system-ui, sans-serif;
-  --font-serif: 'Source Serif 4', Georgia, 'Songti SC', serif;
+  --font-serif: 'Source Serif 4', 'Iowan Old Style', Georgia, 'Songti SC', serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
 }
 
 .dark {
   --color-bg: #1a1a1c;
   --color-side: #131315;
   --color-list: #17171a;
+  --color-field: #131315;
   --color-line: #2c2c30;
   --color-ink: #eeeef0;
   --color-muted: #b0b0b8;
   --color-faint: #94949c;
+  --color-zh: #c4c4cc;
   --color-accent: #8fa3ff;
+  --color-accent-strong: #b4c1ff;
+  --color-accent-soft: #262c4d;
+  --color-on-accent: #0f1222;
   --color-sel: #2a2a2f;
+  --color-skel: #2a2a2e;
+  --color-code: #222226;
+  --color-danger: #ff8a7a;
+  --color-danger-soft: #3a1f1c;
+  --color-ok: #6ee7a8;
+  --color-backdrop: rgb(0 0 0 / 0.6);
 }
 
 html,
@@ -42,12 +65,41 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* 正文区允许选择文字 */
+article,
+input,
+textarea {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 /* 顶部可拖动区域（hiddenInset 标题栏） */
 .drag {
   -webkit-app-region: drag;
 }
-.no-drag {
+.no-drag,
+.drag button,
+.drag a,
+.drag input {
   -webkit-app-region: no-drag;
+}
+
+@keyframes verso-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.animate-verso-pulse {
+  animation: verso-pulse 1.4s ease-in-out infinite;
 }

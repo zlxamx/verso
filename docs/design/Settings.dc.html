@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Verso 设置 · 翻译</title>
+<script src="./support.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=JetBrains+Mono&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+@keyframes verso-spin{to{transform:rotate(360deg)}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; position: relative; overflow: hidden; background: {{c.backdrop}}; color: {{c.text}}; font-family: Inter, 'Noto Sans SC', system-ui, sans-serif; display: flex; align-items: center; justify-content: center">
+
+  <div role="dialog" aria-modal="true" aria-labelledby="settings-title" style="width: 880px; height: 700px; display: flex; border-radius: 14px; overflow: hidden; background: {{c.bg}}; box-shadow: 0 24px 64px rgba(0,0,0,.28)">
+    <nav aria-label="设置分类" style="width: 200px; flex-shrink: 0; padding: 20px 10px; background: {{c.side}}; border-right: 1px solid {{c.border}}; display: flex; flex-direction: column; gap: 2px">
+      <div id="settings-title" style="font-size: 15px; font-weight: 600; padding: 0 10px 14px">设置</div>
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+        <a href="#" aria-current="{{t.current}}" style="{{t.style}}">{{t.name}}</a>
+      </sc-for>
+    </nav>
+
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+      <header style="height: 56px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 32px; border-bottom: 1px solid {{c.border}}">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 600">翻译</h2>
+        <a href="Main.dc.html" aria-label="关闭设置" title="关闭（Esc）" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: {{c.muted}}">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </a>
+      </header>
+
+      <div style="flex: 1; min-height: 0; overflow: hidden; padding: 24px 32px; display: flex; flex-direction: column; gap: 22px">
+
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <label for="api-key" style="font-size: 13px; font-weight: 600">API Key</label>
+          <sc-if value="{{keySaved}}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; gap: 8px">
+              <input id="api-key" type="text" value="sk-••••••••••••8f2a" readonly style="flex: 1; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.side}}; color: {{c.muted}}; font: 14px 'JetBrains Mono', monospace">
+              <button type="button" onClick="{{editKey}}" style="height: 36px; padding: 0 14px; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.bg}}; color: {{c.text}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">更换</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{keyEditing}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; gap: 8px">
+              <input id="api-key" type="password" placeholder="sk-…" autocomplete="off" style="flex: 1; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.accent}}; border-radius: 8px; background: {{c.field}}; color: {{c.text}}; font: 14px 'JetBrains Mono', monospace">
+              <button type="button" onClick="{{saveKey}}" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: {{c.accent}}; color: {{c.accentText}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">保存</button>
+              <sc-if value="{{canCancelKey}}" hint-placeholder-val="{{ true }}">
+                <button type="button" onClick="{{cancelKey}}" style="height: 36px; padding: 0 14px; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.bg}}; color: {{c.text}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">取消</button>
+              </sc-if>
+            </div>
+          </sc-if>
+          <div style="font-size: 12px; line-height: 18px; color: {{c.faint}}">加密保存在 macOS 钥匙串中，只在翻译和测试连接时发送。还没有 Key？<a href="https://platform.deepseek.com" style="color: {{c.accent}}">去 DeepSeek 开放平台申请</a></div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="base-url" style="font-size: 13px; font-weight: 600">接口地址</label>
+            <input id="base-url" type="url" value="https://api.deepseek.com" style="height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.field}}; color: {{c.text}}; font: 14px Inter, sans-serif">
+            <div style="font-size: 12px; line-height: 18px; color: {{c.faint}}">保持默认即可；使用其他兼容 OpenAI 接口的服务时再修改。</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="model" style="font-size: 13px; font-weight: 600">模型</label>
+            <div style="display: flex; gap: 6px">
+              <input id="model" type="text" list="model-options" value="deepseek-chat" style="flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.field}}; color: {{c.text}}; font: 14px Inter, sans-serif">
+              <datalist id="model-options">
+                <option value="deepseek-chat"></option>
+                <option value="deepseek-reasoner"></option>
+              </datalist>
+              <button type="button" aria-label="从接口刷新模型列表" title="从接口刷新模型列表" style="width: 36px; height: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: 1px solid {{c.border}}; border-radius: 8px; background: {{c.bg}}; color: {{c.muted}}; cursor: pointer">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
+              </button>
+            </div>
+            <div style="font-size: 12px; line-height: 18px; color: {{c.faint}}">可以从列表选，也可以手动输入。建议用对话模型；推理模型更慢、更贵，翻译通常用不上。</div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px">
+          <button type="button" onClick="{{test}}" disabled="{{testing}}" style="{{testBtnStyle}}">
+            <sc-if value="{{testing}}" hint-placeholder-val="{{ false }}">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="animation: verso-spin 1s linear infinite"><path d="M21 12a9 9 0 1 1-6.22-8.56"></path></svg>
+            </sc-if>
+            测试连接
+          </button>
+          <span role="status" style="{{resultStyle}}">{{resultText}}</span>
+        </div>
+
+        <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+          <legend style="font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 8px">译文风格</legend>
+          <label style="display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 20px">
+            <input type="radio" name="style" checked style="margin-top: 3px; accent-color: {{c.accent}}">
+            <span><span style="font-weight: 500">流畅自然</span><span style="color: {{c.faint}}"> · 读起来像中文写的，适合博客和新闻</span></span>
+          </label>
+          <label style="display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 20px">
+            <input type="radio" name="style" style="margin-top: 3px; accent-color: {{c.accent}}">
+            <span><span style="font-weight: 500">严谨直译</span><span style="color: {{c.faint}}"> · 贴近原文，术语保留英文，适合技术文档</span></span>
+          </label>
+        </fieldset>
+
+        <div style="border-top: 1px solid {{c.border}}; padding-top: 20px">
+          <div style="display: flex; align-items: baseline; justify-content: space-between">
+            <div style="font-size: 13px; font-weight: 600">本月用量</div>
+            <div style="font-size: 12px; color: {{c.faint}}">11 月 1 日起</div>
+          </div>
+          <div style="margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+            <div style="padding: 12px 14px; border-radius: 10px; background: {{c.side}}">
+              <div style="font-size: 12px; color: {{c.faint}}">翻译篇数</div>
+              <div style="margin-top: 4px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums">23</div>
+            </div>
+            <div style="padding: 12px 14px; border-radius: 10px; background: {{c.side}}">
+              <div style="font-size: 12px; color: {{c.faint}}">消耗 tokens（输入 / 输出）</div>
+              <div style="margin-top: 4px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums">17.6 万 / 23.6 万</div>
+            </div>
+            <div style="padding: 12px 14px; border-radius: 10px; background: {{c.side}}">
+              <div style="font-size: 12px; color: {{c.faint}}">估算费用</div>
+              <div style="margin-top: 4px; font-size: 20px; font-weight: 600">—</div>
+              <div style="font-size: 11px; color: {{c.faint}}; margin-top: 2px">填入下方单价后显示</div>
+            </div>
+          </div>
+          <div style="margin-top: 12px; display: flex; align-items: center; gap: 16px; font-size: 12px; color: {{c.muted}}">
+            <label style="display: flex; align-items: center; gap: 6px">输入单价
+              <input type="number" min="0" step="0.01" placeholder="如 2" style="width: 72px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid {{c.border}}; border-radius: 6px; background: {{c.field}}; color: {{c.text}}; font: 12px Inter, sans-serif">
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px">输出单价
+              <input type="number" min="0" step="0.01" placeholder="如 3" style="width: 72px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid {{c.border}}; border-radius: 6px; background: {{c.field}}; color: {{c.text}}; font: 12px Inter, sans-serif">
+            </label>
+            <span style="color: {{c.faint}}">单位：元 / 百万 tokens。按官网价目填写，仅用于估算，不含缓存折扣。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"hasKey":{"editor":"boolean","default":true},"testResult":{"editor":"enum","options":["ok","fail"],"default":"ok"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._t); }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { backdrop: '#0B0B0C', bg: '#1A1A1C', side: '#17171A', field: '#131315', border: '#2C2C30', text: '#EEEEF0', muted: '#B0B0B8', faint: '#94949C', accent: '#8FA3FF', accentText: '#0F1222', sel: '#2A2A2F', ok: '#6EE7A8', danger: '#FF8A7A' }
+      : { backdrop: '#8A8784', bg: '#FFFFFF', side: '#F6F5F3', field: '#FFFFFF', border: '#E0DDD9', text: '#1C1917', muted: '#57534E', faint: '#6B6560', accent: '#3150C9', accentText: '#FFFFFF', sel: '#E6E3DF', ok: '#15803D', danger: '#B42318' };
+    const st = this.state || {};
+    const hasKey = st.hasKey ?? this.props.hasKey ?? true;
+    const editing = !!st.editing || !hasKey;
+    const test = st.test || 'idle';
+    const failMode = (this.props.testResult ?? 'ok') === 'fail';
+    const tabs = ['通用', '外观', '订阅', '翻译', '关于'].map((name) => ({
+      name,
+      current: name === '翻译' ? 'page' : 'false',
+      style: 'display: block; height: 32px; line-height: 32px; padding: 0 10px; border-radius: 8px; text-decoration: none; font-size: 13px; color: ' + c.text + '; background: ' + (name === '翻译' ? c.sel : 'transparent') + '; font-weight: ' + (name === '翻译' ? '600' : '400')
+    }));
+    const texts = {
+      idle: '',
+      testing: '正在测试连接…',
+      ok: '连接正常，模型可用（0.8 秒）',
+      fail: '连接失败：API Key 未通过验证（401）。请检查 Key 和接口地址。'
+    };
+    const color = test === 'ok' ? c.ok : test === 'fail' ? c.danger : c.faint;
+    return {
+      c, tabs,
+      keySaved: !editing,
+      keyEditing: editing,
+      canCancelKey: hasKey,
+      editKey: () => this.setState({ editing: true }),
+      saveKey: () => this.setState({ editing: false, hasKey: true }),
+      cancelKey: () => this.setState({ editing: false }),
+      testing: test === 'testing',
+      testBtnStyle: 'height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid ' + c.border + '; border-radius: 8px; background: ' + c.bg + '; color: ' + c.text + "; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: " + (test === 'testing' ? 'default; opacity: .6' : 'pointer'),
+      resultText: texts[test],
+      resultStyle: 'font-size: 13px; color: ' + color,
+      test: () => {
+        clearTimeout(this._t);
+        this.setState({ test: 'testing' });
+        this._t = setTimeout(() => this.setState({ test: failMode ? 'fail' : 'ok' }), 1200);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

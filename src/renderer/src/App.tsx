@@ -1,14 +1,29 @@
 import { useEffect, useState } from 'react'
 import type { Settings } from '@shared/api'
+import { ToastViewport } from './components/ui'
+import { AddFeedDialog } from './features/feeds/AddFeedDialog'
+import { EditFeedDialog } from './features/feeds/EditFeedDialog'
+import { ArticleList } from './features/list/ArticleList'
+import { PlayerHost } from './features/player'
+import { Reader } from './features/reader/Reader'
+import { SettingsDialog } from './features/settings/SettingsDialog'
+import { Sidebar } from './features/sidebar/Sidebar'
+import { call, verso } from './lib/api'
+import { useUi } from './stores/ui'
 
-// M0：三栏骨架 + 主题跟随设置。各栏内容在 M1 起逐步填充。
+/** 主题跟随设置；设置改了之后会调用 invalidate()，这里随 dataVersion 重新读取 */
+function useTheme(): void {
+  const version = useUi((s) => s.dataVersion)
+  const [theme, setTheme] = useState<Settings['theme']>('system')
 
-function useTheme(theme: Settings['theme'] | undefined): void {
+  useEffect(() => {
+    void call(verso.settings.get()).then((s) => setTheme(s.theme))
+  }, [version])
+
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = (): void => {
-      const dark = theme === 'dark' || (theme !== 'light' && media.matches)
-      document.documentElement.classList.toggle('dark', dark)
+      document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && media.matches))
     }
     apply()
     media.addEventListener('change', apply)
@@ -17,32 +32,17 @@ function useTheme(theme: Settings['theme'] | undefined): void {
 }
 
 export function App(): React.JSX.Element {
-  const [settings, setSettings] = useState<Settings | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    void window.verso.settings.get().then((r) => (r.ok ? setSettings(r.data) : setError(r.error.message)))
-  }, [])
-
-  useTheme(settings?.theme)
-
+  useTheme()
   return (
-    <div className="flex h-full overflow-hidden">
-      <nav aria-label="订阅" className="flex w-64 shrink-0 flex-col border-r border-line bg-side">
-        <div className="drag h-[52px] shrink-0" />
-        <div className="px-4 text-[13px] text-faint">还没有订阅</div>
-      </nav>
-
-      <section aria-label="文章列表" className="flex w-[340px] shrink-0 flex-col border-r border-line bg-list">
-        <div className="drag h-[52px] shrink-0" />
-      </section>
-
-      <main className="flex min-w-0 flex-1 flex-col bg-bg">
-        <div className="drag h-[52px] shrink-0 border-b border-line" />
-        <div className="flex flex-1 items-center justify-center p-6 text-center text-[13px] text-faint">
-          {error ?? (settings ? `Verso 已就绪 · 主题：${settings.theme}` : '加载中…')}
-        </div>
-      </main>
+    <div className="flex h-full overflow-hidden bg-bg text-ink">
+      <Sidebar />
+      <ArticleList />
+      <Reader />
+      <SettingsDialog />
+      <AddFeedDialog />
+      <EditFeedDialog />
+      <PlayerHost />
+      <ToastViewport />
     </div>
   )
 }

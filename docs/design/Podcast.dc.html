@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Verso 播客</title>
+<script src="./support.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600&amp;family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; overflow: hidden; background: {{c.bg}}; color: {{c.text}}; font-family: Inter, 'Noto Sans SC', system-ui, sans-serif">
+
+  <dc-import name="Sidebar" dark="{{dark}}" active="daily" player="{{ true }}" hint-size="256px,900px"></dc-import>
+
+  <section aria-label="节目列表" style="width: 340px; flex-shrink: 0; height: 900px; display: flex; flex-direction: column; background: {{c.list}}; border-right: 1px solid {{c.border}}">
+    <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 20px">
+      <div>
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">The Daily</h2>
+        <div style="font-size: 12px; color: {{c.faint}}; margin-top: 1px">4 集未听</div>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button type="button" aria-label="只看未听" title="只看未听" aria-pressed="false" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+        </button>
+        <button type="button" aria-label="全部标为已听" title="全部标为已听（可撤销）" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 7 17l-5-5"></path><path d="m22 10-7.5 7.5L13 16"></path></svg>
+        </button>
+      </div>
+    </header>
+    <div style="flex: 1; min-height: 0; overflow: hidden; padding: 0 8px; display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{episodes}}" as="e" hint-placeholder-count="5">
+        <div style="{{e.style}}">
+          <button type="button" onClick="{{e.toggle}}" aria-label="{{e.label}}" style="position: relative; width: 64px; height: 64px; flex-shrink: 0; border: 0; border-radius: 10px; background: #1F3A5F; color: #FFFFFF; cursor: pointer; display: flex; align-items: center; justify-content: center">
+            <span aria-hidden="true" style="position: absolute; left: 8px; top: 7px; font: 700 10px Inter, sans-serif; letter-spacing: .04em; opacity: .75">THE DAILY</span>
+            <span style="width: 28px; height: 28px; border-radius: 14px; background: rgba(255,255,255,.92); color: #1F3A5F; display: flex; align-items: center; justify-content: center">
+              <sc-if value="{{e.playing}}" hint-placeholder-val="{{ false }}">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></svg>
+              </sc-if>
+              <sc-if value="{{e.notPlaying}}" hint-placeholder-val="{{ true }}">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+              </sc-if>
+            </span>
+          </button>
+          <a href="#" style="flex: 1; min-width: 0; text-decoration: none">
+            <div style="display: flex; align-items: flex-start; gap: 6px">
+              <span aria-hidden="true" style="{{e.dotStyle}}"></span>
+              <div style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{c.text}}">{{e.title}}</div>
+            </div>
+            <div style="display: flex; gap: 8px; margin-top: 6px; font-size: 12px; color: {{c.faint}}; font-variant-numeric: tabular-nums">
+              <span>{{e.time}}</span><span aria-hidden="true">·</span><span>{{e.duration}}</span>
+            </div>
+            <sc-if value="{{e.hasProgress}}" hint-placeholder-val="{{ false }}">
+              <div aria-hidden="true" style="margin-top: 6px; height: 2px; border-radius: 1px; background: {{c.skel}}">
+                <div style="width: 38%; height: 2px; border-radius: 1px; background: {{c.accent}}"></div>
+              </div>
+            </sc-if>
+          </a>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <main style="flex: 1; min-width: 0; height: 900px; display: flex; flex-direction: column">
+    <header style="height: 52px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 16px 0 24px; border-bottom: 1px solid {{c.border}}">
+      <div style="font-size: 13px; color: {{c.faint}}">The Daily · The New York Times</div>
+      <div style="display: flex; align-items: center; gap: 6px">
+        <span style="font-size: 12px; color: {{c.faint}}; margin-right: 4px">约 600 tokens</span>
+        <button type="button" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 8px; background: {{c.accent}}; color: {{c.accentText}}; font: 500 13px Inter, 'Noto Sans SC', sans-serif; cursor: pointer">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path><path d="M2 5h12"></path><path d="M7 2h1"></path><path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path></svg>
+          翻译简介
+        </button>
+        <span aria-hidden="true" style="width: 1px; height: 18px; background: {{c.border}}; margin: 0 4px"></span>
+        <button type="button" aria-label="添加星标" title="添加星标" aria-pressed="false" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+        </button>
+        <button type="button" aria-label="在浏览器中打开节目页面" title="在浏览器中打开节目页面" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+        </button>
+        <button type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; cursor: pointer">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle></svg>
+        </button>
+      </div>
+    </header>
+    <div style="flex: 1; min-height: 0; overflow: hidden">
+      <article style="max-width: 680px; margin: 0 auto; padding: 36px 40px 80px">
+        <h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 32px; line-height: 40px; font-weight: 700">The Week in Review</h1>
+        <div style="margin-top: 14px; font-size: 13px; color: {{c.faint}}">2026 年 11 月 29 日 · 32 分钟</div>
+
+        <div style="margin-top: 24px; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px; border: 1px solid {{c.border}}; background: {{c.list}}">
+          <button type="button" onClick="{{toggleMain}}" aria-label="{{mainLabel}}" style="width: 44px; height: 44px; flex-shrink: 0; border: 0; border-radius: 22px; background: {{c.accent}}; color: {{c.accentText}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <sc-if value="{{mainPlaying}}" hint-placeholder-val="{{ true }}">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></svg>
+            </sc-if>
+            <sc-if value="{{mainPaused}}" hint-placeholder-val="{{ false }}">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+            </sc-if>
+          </button>
+          <div style="flex: 1; min-width: 0">
+            <div role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="1935" aria-valuenow="760" aria-valuetext="12 分 40 秒，共 32 分 15 秒" style="padding: 7px 0; cursor: pointer">
+              <div style="position: relative; height: 4px; border-radius: 2px; background: {{c.skel}}">
+                <div style="width: 38%; height: 4px; border-radius: 2px; background: {{c.accent}}"></div>
+                <div aria-hidden="true" style="position: absolute; left: 38%; top: -4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 6px; background: {{c.accent}}"></div>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 12px; color: {{c.faint}}; font-variant-numeric: tabular-nums">
+              <span>12:40</span><span>32:15</span>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 2px; flex-shrink: 0">
+            <button type="button" aria-label="后退 10 秒" title="后退 10 秒" style="width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; font: 600 10px Inter, sans-serif; cursor: pointer; position: relative">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+              <span aria-hidden="true" style="position: absolute; font-size: 8px">10</span>
+            </button>
+            <button type="button" aria-label="前进 10 秒" title="前进 10 秒" style="width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: {{c.muted}}; font: 600 10px Inter, sans-serif; cursor: pointer; position: relative">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+              <span aria-hidden="true" style="position: absolute; font-size: 8px">10</span>
+            </button>
+            <button type="button" aria-label="播放速度：1.0 倍" title="播放速度" style="height: 30px; padding: 0 8px; border: 1px solid {{c.border}}; border-radius: 8px; background: transparent; color: {{c.muted}}; font: 600 12px Inter, sans-serif; cursor: pointer">1.0×</button>
+          </div>
+        </div>
+
+        <div style="margin-top: 28px; display: flex; flex-direction: column; gap: 16px; font-family: 'Source Serif 4', Georgia, serif; font-size: 17px; line-height: 28px">
+          <p style="margin: 0">This episode is a sample used in the Verso design mockup. Show notes from podcast feeds appear here, below the player, and can be translated paragraph by paragraph just like an article.</p>
+          <p style="margin: 0">Playback keeps going when you open another article. The corner player at the bottom of the sidebar shows what is playing and lets you pause, skip 10 seconds, change speed or close it.</p>
+        </div>
+      </article>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const c = dark
+      ? { bg: '#1A1A1C', list: '#17171A', border: '#2C2C30', text: '#EEEEF0', muted: '#B0B0B8', faint: '#94949C', accent: '#8FA3FF', accentText: '#0F1222', sel: '#2A2A2F', skel: '#2A2A2E' }
+      : { bg: '#FFFFFF', list: '#FBFAF9', border: '#E8E6E3', text: '#1C1917', muted: '#57534E', faint: '#6B6560', accent: '#3150C9', accentText: '#FFFFFF', sel: '#E6E3DF', skel: '#ECEAE7' };
+    const st = this.state || {};
+    const playingId = st.playingId === undefined ? 0 : st.playingId;
+    const list = [
+      { title: 'The Week in Review', time: '1 天前', duration: '剩 19 分钟', unheard: false, progress: true },
+      { title: 'Inside the Holiday Shopping Rush', time: '2 天前', duration: '27 分钟', unheard: true },
+      { title: 'A Conversation About Sleep', time: '3 天前', duration: '41 分钟', unheard: true },
+      { title: 'What Comes After the Election', time: '4 天前', duration: '35 分钟', unheard: true },
+      { title: 'The Return of the Train', time: '1 周前', duration: '29 分钟', unheard: true }
+    ];
+    const episodes = list.map((e, i) => ({
+      ...e,
+      hasProgress: !!e.progress,
+      dotStyle: 'width: 7px; height: 7px; border-radius: 4px; margin-top: 7px; flex-shrink: 0; background: ' + (e.unheard ? c.accent : 'transparent'),
+      playing: playingId === i,
+      notPlaying: playingId !== i,
+      label: (playingId === i ? '暂停 ' : '播放 ') + e.title,
+      toggle: () => this.setState({ playingId: playingId === i ? null : i }),
+      style: 'display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: ' + (i === 0 ? c.sel : 'transparent')
+    }));
+    const mainPlaying = playingId === 0;
+    return {
+      c, dark, episodes,
+      mainPlaying,
+      mainPaused: !mainPlaying,
+      mainLabel: mainPlaying ? '暂停' : '播放',
+      toggleMain: () => this.setState({ playingId: mainPlaying ? null : 0 })
+    };
+  }
+}
+</script>
+</body>
+</html>
