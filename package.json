@@ -20,7 +20,6 @@
     "dompurify": "^3.5.0",
     "fast-xml-parser": "^5.12.1",
     "linkedom": "^0.18.15",
-    "openai": "^7.65.0",
     "rss-parser": "^3.13.0"
   },
   "devDependencies": {

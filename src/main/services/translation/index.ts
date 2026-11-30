@@ -1,26 +1,26 @@
-// 翻译与用量（由 Claude 实现）。现在是占位实现。
+// 翻译与用量（Claude 实现）
 
-import { VersoFailure } from '@shared/errors'
 import type { HandlersFor, MainDeps } from '../../deps'
 import type { SettingsService } from '../settings'
+import { TranslationService, type TranslatorOptions } from './translator'
 
-const todo = (): never => {
-  throw new VersoFailure('INTERNAL', '这个功能还没做好。', 'not implemented')
-}
+export { TranslationService }
 
 export function createTranslationHandlers(
-  _deps: MainDeps,
-  _settings: SettingsService
+  deps: MainDeps,
+  settings: SettingsService,
+  opts?: TranslatorOptions
 ): HandlersFor<'translation' | 'usage'> & Pick<HandlersFor<'settings'>, 'settings.testConnection' | 'settings.listModels'> {
+  const t = new TranslationService(deps, settings, opts)
   return {
-    'translation.get': todo,
-    'translation.estimate': todo,
-    'translation.start': todo,
-    'translation.retryBlock': todo,
-    'translation.stop': todo,
-    'translation.clear': todo,
-    'settings.testConnection': todo,
-    'settings.listModels': todo,
-    'usage.month': () => ({ articles: 0, inputTokens: 0, outputTokens: 0, estimatedCost: null })
+    'translation.get': (id) => t.get(id),
+    'translation.estimate': (id) => t.estimate(id),
+    'translation.start': (id, mode) => t.start(id, mode),
+    'translation.retryBlock': (id, blockId) => t.retryBlock(id, blockId),
+    'translation.stop': (id) => t.stop(id),
+    'translation.clear': (id) => t.clear(id),
+    'settings.testConnection': () => t.testConnection(),
+    'settings.listModels': () => t.listModels(),
+    'usage.month': () => t.usageMonth()
   }
 }
