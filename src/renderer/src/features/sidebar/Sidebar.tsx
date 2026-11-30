@@ -1,7 +1,7 @@
 // 侧栏：智能视图、文件夹与订阅树、刷新、角落播放器、设置入口（设计稿 docs/design/Sidebar.dc.html）
 
 import * as CM from '@radix-ui/react-context-menu'
-import { ChevronDown, ChevronRight, CircleDot, FolderPlus, Inbox, Plus, RefreshCw, SlidersHorizontal, Star } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleDot, FolderPlus, Inbox, Plus, RefreshCw, SlidersHorizontal, Star, XCircle } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Feed, Folder, Scope } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
@@ -163,18 +163,23 @@ export function Sidebar(): React.JSX.Element {
             aria-current={active ? 'page' : undefined}
             title={f.lastError ? `刷新失败：${f.lastError.message}` : f.title}
             className={cx(
-              'flex h-[30px] w-full items-center gap-2.5 rounded-lg pr-2.5 text-left text-[13px]',
+              'flex h-[26px] w-full items-center gap-2.5 rounded-lg pr-2.5 text-left text-[13px] font-medium',
               indent ? 'pl-[30px]' : 'pl-2.5',
-              active ? 'bg-sel font-semibold' : 'hover:bg-sel/50'
+              active ? 'bg-sel' : 'hover:bg-sel/50'
             )}
           >
             <FeedIcon title={f.title} iconUrl={f.iconUrl} />
-            <span className={cx('min-w-0 flex-1 truncate', f.lastError && 'text-danger')}>{f.title}</span>
-            {f.lastError ? (
-              <span className="size-1.5 shrink-0 rounded-full bg-danger" aria-label="刷新失败" />
-            ) : unread > 0 ? (
-              <span className="text-xs tabular-nums text-faint">{unread}</span>
-            ) : null}
+            <span className="flex min-w-0 flex-1 items-center">
+              <span className={cx('truncate', f.lastError && 'text-danger')}>{f.title}</span>
+              {f.lastError && (
+                <XCircle
+                  size={14}
+                  aria-label="刷新失败"
+                  className="ml-1 shrink-0 fill-current text-danger [&_path]:stroke-side"
+                />
+              )}
+            </span>
+            {unread > 0 && <span className="text-[10px] tabular-nums text-faint">{unread}</span>}
           </button>
         </CM.Trigger>
         <CM.Portal>
@@ -200,7 +205,7 @@ export function Sidebar(): React.JSX.Element {
           <CM.Trigger asChild>
             <div
               {...dropProps(folder.id)}
-              className={cx('flex h-7 items-center rounded-lg pl-1 pr-2.5', active && 'bg-sel', dropTarget === folder.id && 'ring-2 ring-accent')}
+              className={cx('flex h-[26px] items-center rounded-lg pl-1 pr-2.5', active && 'bg-sel', dropTarget === folder.id && 'ring-2 ring-accent')}
             >
               <button
                 type="button"
@@ -218,10 +223,10 @@ export function Sidebar(): React.JSX.Element {
                   type="button"
                   onClick={() => setScope({ type: 'folder', id: folder.id })}
                   aria-current={active ? 'page' : undefined}
-                  className="flex min-w-0 flex-1 items-center justify-between pl-0.5 text-left text-xs font-semibold text-faint"
+                  className="flex min-w-0 flex-1 items-center justify-between pl-0.5 text-left text-[13px] font-medium text-ink"
                 >
                   <span className="truncate">{folder.name}</span>
-                  {isCollapsed && unread > 0 && <span className="font-normal tabular-nums">{unread}</span>}
+                  {isCollapsed && unread > 0 && <span className="text-[10px] font-normal tabular-nums text-faint">{unread}</span>}
                 </button>
               )}
             </div>
@@ -269,7 +274,7 @@ export function Sidebar(): React.JSX.Element {
                 {s.icon}
               </span>
               <span className="flex-1">{s.label}</span>
-              {!!s.count && <span className="text-xs tabular-nums text-faint">{s.count}</span>}
+              {!!s.count && <span className="text-[10px] tabular-nums text-faint">{s.count}</span>}
             </button>
           )
         })}

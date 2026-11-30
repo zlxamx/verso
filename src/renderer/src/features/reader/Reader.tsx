@@ -64,7 +64,7 @@ export function Reader(): React.JSX.Element {
   if (articleId === null || (!article && !error)) {
     return (
       <main className="flex min-w-0 flex-1 flex-col bg-bg">
-        <div className="drag h-[52px] shrink-0 border-b border-line" />
+        <div className="drag h-[52px] shrink-0" />
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-[13px] text-faint">
           {articleId === null ? (
             <>
@@ -82,7 +82,7 @@ export function Reader(): React.JSX.Element {
   if (!article) {
     return (
       <main className="flex min-w-0 flex-1 flex-col bg-bg">
-        <div className="drag h-[52px] shrink-0 border-b border-line" />
+        <div className="drag h-[52px] shrink-0" />
         <div className="p-8 text-center text-[13px] text-danger">{error}</div>
       </main>
     )
@@ -129,11 +129,8 @@ export function Reader(): React.JSX.Element {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="drag relative flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line pl-6 pr-4">
-        <div className="min-w-0 flex-1 truncate text-[13px] text-faint">
-          {feed?.title}
-          {article.author ? ` · ${article.author}` : ''}
-        </div>
+      <header className="drag relative flex h-[52px] shrink-0 items-center justify-between gap-4 pl-6 pr-4">
+        <div className="min-w-0 flex-1" />
         <div className="flex shrink-0 items-center gap-1.5">
           {hasSome && (
             <div role="group" aria-label="显示方式" className="flex rounded-[9px] bg-sel p-0.5">
@@ -173,7 +170,8 @@ export function Reader(): React.JSX.Element {
             </>
           ) : (
             (status === 'none' || status === 'partial' || t.banner) &&
-            status !== 'done_with_failures' && (
+            status !== 'done_with_failures' &&
+            (!v || translatable) && (
               <>
                 {translatable && remaining > 0 && (
                   <span className="mx-1 text-xs tabular-nums text-faint">
@@ -193,7 +191,9 @@ export function Reader(): React.JSX.Element {
             )
           )}
 
-          <span aria-hidden className="mx-1 h-[18px] w-px bg-line" />
+          {(!v || translatable || hasSome || status === 'running' || status === 'done_with_failures') && (
+            <span aria-hidden className="mx-1 h-[18px] w-px bg-line" />
+          )}
           <IconButton label={article.isStarred ? '取消星标' : '添加星标'} aria-pressed={article.isStarred} onClick={() => {
             const next = !article.isStarred
             void verso.articles.star(article.id, next)

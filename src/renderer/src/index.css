@@ -6,25 +6,25 @@
 /* 颜色取自设计稿（docs/design/*.dc.html）。组件里只用这些语义色，不写死色值。 */
 @theme {
   --color-bg: #ffffff;
-  --color-side: #f6f5f3;
-  --color-list: #fbfaf9;
+  --color-side: #f4f4f5;
+  --color-list: #ffffff;
   --color-field: #ffffff;
-  --color-line: #e8e6e3;
-  --color-ink: #1c1917;
-  --color-muted: #57534e;
-  --color-faint: #6b6560;
-  --color-zh: #4a4540;
+  --color-line: #e4e4e7;
+  --color-ink: #1a1a1a;
+  --color-muted: #525252;
+  --color-faint: #737373;
+  --color-zh: #404040;
   --color-accent: #3150c9;
   --color-accent-strong: #2a44ad;
   --color-accent-soft: #eceffb;
   --color-on-accent: #ffffff;
-  --color-sel: #e6e3df;
-  --color-skel: #eceae7;
-  --color-code: #f4f3f1;
+  --color-sel: #e4e4e7;
+  --color-skel: #ececee;
+  --color-code: #f4f4f5;
   --color-danger: #b42318;
   --color-danger-soft: #fdecea;
   --color-ok: #15803d;
-  --color-backdrop: rgb(28 25 23 / 0.45);
+  --color-backdrop: rgb(0 0 0 / 0.4);
   --font-sans: Inter, 'PingFang SC', system-ui, sans-serif;
   --font-serif: 'Source Serif 4', 'Iowan Old Style', Georgia, 'Songti SC', serif;
   --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
@@ -38,7 +38,7 @@
   color-scheme: dark; /* 滚动条、表单控件跟着变深色 */
   --color-bg: #1a1a1c;
   --color-side: #131315;
-  --color-list: #17171a;
+  --color-list: #1a1a1c;
   --color-field: #131315;
   --color-line: #2c2c30;
   --color-ink: #eeeef0;
