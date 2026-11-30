@@ -134,7 +134,7 @@ describe('feeds.discover（AC-M1-01 / AC-M3-04）', () => {
     )
   })
 
-  it('请求超过 15 秒返回 TIMEOUT，网络异常返回 NETWORK', async () => {
+  it('发现时首页请求超过 30 秒返回 TIMEOUT，网络异常返回 NETWORK', async () => {
     vi.useFakeTimers()
 
     const timeoutDeps = makeDeps({
@@ -151,7 +151,7 @@ describe('feeds.discover（AC-M1-01 / AC-M3-04）', () => {
 
     const pending = timeoutHandlers['feeds.discover']('https://slow.example.com/feed.xml')
     const rejection = expect(pending).rejects.toMatchObject({ code: 'TIMEOUT' })
-    await vi.advanceTimersByTimeAsync(15_001)
+    await vi.advanceTimersByTimeAsync(30_001)
     await rejection
 
     vi.useRealTimers()
