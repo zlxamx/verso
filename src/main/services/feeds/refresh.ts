@@ -5,7 +5,7 @@ import type { MainDeps } from '../../deps'
 import { extractArticleFullText } from './fulltext'
 import { fetchText, httpStatusToFailure } from './http'
 import { parseFeedContent } from './parser'
-import { REFRESH_CONCURRENCY, type FeedRow } from './types'
+import { PODCAST_KEEP, REFRESH_CONCURRENCY, type FeedRow } from './types'
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8'
 
@@ -18,6 +18,17 @@ interface InsertedArticleInfo {
   id: number
   url: string | null
   contentHtml: string
+}
+
+/** 播客只保留最新 PODCAST_KEEP 集带音频的条目（星标的保留）；对没有音频的源不起作用 */
+function prunePodcast(deps: MainDeps, feedId: number): void {
+  deps.db
+    .prepare(
+      `DELETE FROM articles WHERE feed_id = ? AND audio_url IS NOT NULL AND is_starred = 0 AND id NOT IN (
+         SELECT id FROM articles WHERE feed_id = ? AND audio_url IS NOT NULL ORDER BY published_at DESC, id DESC LIMIT ?
+       )`
+    )
+    .run(feedId, feedId, PODCAST_KEEP)
 }
 
 /** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
@@ -35,6 +46,7 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
       deps.db
         .prepare('UPDATE feeds SET last_fetched_at = ?, last_error = NULL WHERE id = ?')
         .run(now, feed.id)
+      prunePodcast(deps, feed.id)
       return { added: 0, error: null }
     }
 
@@ -78,7 +90,11 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
       )
 
       const addedItems: InsertedArticleInfo[] = []
-      for (const item of parsed.items) {
+      // 播客（多数条目带音频）只取最新 PODCAST_KEEP 集，免得把几千集历史节目全部入库
+      const isPodcast = parsed.items.filter((i) => i.audio).length > parsed.items.length / 2
+      const items = isPodcast ? [...parsed.items].sort((x, y) => y.publishedAt - x.publishedAt).slice(0, PODCAST_KEEP) : parsed.items
+
+      for (const item of items) {
         const result = insertStmt.run(
           feed.id,
           item.guid,
@@ -102,6 +118,7 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
           })
         }
       }
+      prunePodcast(deps, feed.id)
       return addedItems
     })
 

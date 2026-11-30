@@ -32,8 +32,25 @@ function useTheme(): void {
   }, [theme])
 }
 
+/** 滚动时给滚动的元素加上 verso-scrolling，滚动条短暂浮现，停下 0.8 秒后隐去 */
+function useScrollingClass(): void {
+  useEffect(() => {
+    const timers = new WeakMap<Element, number>()
+    const onScroll = (e: Event): void => {
+      const el = e.target instanceof Element ? e.target : document.scrollingElement
+      if (!el) return
+      el.classList.add('verso-scrolling')
+      window.clearTimeout(timers.get(el))
+      timers.set(el, window.setTimeout(() => el.classList.remove('verso-scrolling'), 800))
+    }
+    document.addEventListener('scroll', onScroll, true)
+    return () => document.removeEventListener('scroll', onScroll, true)
+  }, [])
+}
+
 export function App(): React.JSX.Element {
   useTheme()
+  useScrollingClass()
   useFeedsSync()
   return (
     <div className="flex h-full overflow-hidden bg-bg text-ink">

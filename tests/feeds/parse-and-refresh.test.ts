@@ -416,3 +416,38 @@ describe('刷新去重', () => {
     expect(deps.events.filter((e) => e.channel === 'feeds:refresh-done')).toHaveLength(1)
   })
 })
+
+describe('播客只保留最新 50 集', () => {
+  it('入库时只取最新 50 集；已有的旧节目被清理，星标的保留', async () => {
+    const item = (i: number): string =>
+      `<item><title>Ep ${i}</title><guid>ep-${i}</guid><pubDate>${new Date(Date.UTC(2026, 0, 1) + i * 86400000).toUTCString()}</pubDate><enclosure url="https://a.test/${i}.mp3" type="audio/mpeg" length="1"/></item>`
+    const xml = `<rss version="2.0"><channel><title>Pod</title>${Array.from({ length: 120 }, (_, i) => item(i)).join('')}</channel></rss>`
+    const deps = makeDeps({
+      fetch: (async () => new Response(xml, { headers: { 'content-type': 'application/rss+xml' } })) as unknown as typeof fetch
+    })
+    deps.db.prepare("INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'Pod', 'https://p.test/rss', 0)").run()
+    // 之前已经存过的一集很老的节目：一集星标、一集没星标
+    deps.db.prepare("INSERT INTO articles (feed_id, guid, title, published_at, fetched_at, is_starred, audio_url) VALUES (1, 'old-a', 'Old A', 1, 0, 1, 'x'), (1, 'old-b', 'Old B', 1, 0, 0, 'x')").run()
+    const h = createFeedHandlers(deps)
+    await h['feeds.refresh'](1)
+    await new Promise((r) => setTimeout(r, 30))
+    const rows = deps.db.prepare('SELECT guid FROM articles WHERE feed_id = 1 ORDER BY published_at DESC').all() as Array<{ guid: string }>
+    expect(rows).toHaveLength(51)
+    expect(rows[0]!.guid).toBe('ep-119')
+    expect(rows.map((r) => r.guid)).toContain('old-a')
+    expect(rows.map((r) => r.guid)).not.toContain('old-b')
+  })
+})
+
+describe('播客清理在 304 时也生效', () => {
+  it('源没变化（304）时也会把超出 50 集的旧节目清掉', async () => {
+    const deps = makeDeps({ fetch: (async () => new Response(null, { status: 304 })) as unknown as typeof fetch })
+    deps.db.prepare("INSERT INTO feeds (id, title, feed_url, etag, created_at) VALUES (1, 'Pod', 'https://p.test/rss', 'x', 0)").run()
+    const ins = deps.db.prepare("INSERT INTO articles (feed_id, guid, title, published_at, fetched_at, audio_url) VALUES (1, ?, 't', ?, 0, 'a')")
+    for (let i = 0; i < 80; i++) ins.run(`g${i}`, i)
+    const h = createFeedHandlers(deps)
+    await h['feeds.refresh'](1)
+    await new Promise((r) => setTimeout(r, 30))
+    expect((deps.db.prepare('SELECT COUNT(*) AS n FROM articles').get() as { n: number }).n).toBe(50)
+  })
+})

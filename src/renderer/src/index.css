@@ -277,3 +277,37 @@ textarea {
 .verso-hide-zh .verso-zh {
   display: none !important;
 }
+
+/* ---------- 沉浸式滚动条：平时隐藏，滚动或鼠标停在可滚动区域时才浮现细条 ---------- */
+:root {
+  --scrollbar-thumb: rgb(28 25 23 / 0.22);
+  --scrollbar-thumb-active: rgb(28 25 23 / 0.38);
+}
+.dark {
+  --scrollbar-thumb: rgb(238 238 240 / 0.2);
+  --scrollbar-thumb-active: rgb(238 238 240 / 0.36);
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background-clip: padding-box;
+  background-color: transparent;
+  transition: background-color 0.2s;
+}
+*:hover::-webkit-scrollbar-thumb,
+.verso-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
+}

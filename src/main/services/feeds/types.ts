@@ -5,6 +5,8 @@ export const REFRESH_CONCURRENCY = 4
 export const UNDO_TTL_MS = 10_000
 export const DEFAULT_PAGE_LIMIT = 50
 export const SUMMARY_ONLY_WORD_THRESHOLD = 80
+/** 播客只保留最新的这么多集（星标的不删） */
+export const PODCAST_KEEP = 50
 
 export interface ParsedAudio {
   url: string

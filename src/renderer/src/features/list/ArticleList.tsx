@@ -89,6 +89,8 @@ export function ArticleList(): React.JSX.Element {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const reqId = useRef(0)
+  /** 上一次加载用的范围 + 筛选；没变时重新加载不会把已读的文章清出列表 */
+  const loadedKey = useRef('')
   const parentRef = useRef<HTMLDivElement>(null)
 
   const effectiveUnreadOnly = unreadOnly && scope.type !== 'unread' && scope.type !== 'starred'
@@ -98,9 +100,19 @@ export function ArticleList(): React.JSX.Element {
       const id = ++reqId.current
       setLoading(true)
       try {
+        const key = JSON.stringify([scope, effectiveUnreadOnly])
         const page = await call(verso.articles.list({ scope, unreadOnly: effectiveUnreadOnly, cursor: after ?? undefined }))
         if (id !== reqId.current) return
-        setItems((prev) => (after ? [...prev, ...page.items] : page.items))
+        const sameView = key === loadedKey.current
+        loadedKey.current = key
+        setItems((prev) => {
+          if (after) return [...prev, ...page.items]
+          if (!sameView || !effectiveUnreadOnly) return page.items
+          // 同一个视图里刷新：刚标为已读的文章不在新结果里，但继续留在原位（变成已读样式），切换视图时才移除
+          const fresh = new Set(page.items.map((it) => it.id))
+          const kept = prev.filter((it) => !fresh.has(it.id)).map((it) => ({ ...it, isRead: true }))
+          return [...page.items, ...kept].sort((a, b) => b.publishedAt - a.publishedAt || b.id - a.id)
+        })
         setCursor(page.nextCursor)
         setError(null)
       } catch (e) {
@@ -140,14 +152,21 @@ export function ArticleList(): React.JSX.Element {
   const open = (it: ArticleListItem): void => useUi.getState().selectArticle(it.id)
 
   const markAll = (): void => {
+    const ids = rows.filter((it) => !it.isRead).map((it) => it.id)
+    const setRead = (read: boolean): void => {
+      const ui = useUi.getState()
+      for (const id of ids) ui.patchArticle(id, { isRead: read })
+      ui.bumpCounts()
+    }
     void call(verso.articles.markAllRead(scope)).then(
       (r) => {
-        useUi.getState().invalidate()
+        // 只把列表里的文章就地变成已读，不重新加载，文章留在原位
+        setRead(true)
         toast(r.count ? `已标为已读（${r.count} 篇）` : '没有未读的文章', {
           action: r.count
             ? {
                 label: '撤销',
-                run: () => void call(verso.articles.undo(r.undoToken)).then(() => useUi.getState().invalidate())
+                run: () => void call(verso.articles.undo(r.undoToken)).then(() => setRead(false))
               }
             : undefined,
           duration: 10000
