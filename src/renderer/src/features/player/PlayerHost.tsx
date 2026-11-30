@@ -58,8 +58,9 @@ export function PlayerHost(): React.JSX.Element {
         usePlayer.getState().seek(details.seekTime)
       }
     })
+    // 系统发来的「停止」只暂停，不关闭播放器（会话被打断时 macOS 也会发 stop）
     registerMediaAction('stop', () => {
-      usePlayer.getState().close()
+      usePlayer.getState().pause()
     })
 
     return () => {
