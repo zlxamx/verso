@@ -11,6 +11,12 @@ export interface Toast {
   duration?: number
 }
 
+interface UiPrefs {
+  sidebarShowUnreadCount: boolean
+  hideReadFeeds: boolean
+  reduceMotion: boolean
+}
+
 interface UiState {
   scope: Scope
   unreadOnly: boolean
@@ -25,6 +31,12 @@ interface UiState {
   countsVersion: number
   /** 列表里对单篇文章的就地修改（已读、星标、翻译状态），切换范围时清空 */
   patches: Record<number, Partial<ArticleListItem>>
+  /** 侧栏折叠状态 */
+  sidebarCollapsed: boolean
+  /** 全局订阅刷新进度（供顶栏刷新图标和快捷键共用） */
+  refreshing: { done: number; total: number } | null
+  /** 界面偏好镜像（随设置实时同步） */
+  prefs: UiPrefs
 
   bumpCounts(): void
   patchArticle(id: number, patch: Partial<ArticleListItem>): void
@@ -36,11 +48,22 @@ interface UiState {
   closeSettings(): void
   setAddFeedOpen(open: boolean): void
   setEditFeedId(id: number | null): void
+  toggleSidebar(): void
+  setRefreshing(r: { done: number; total: number } | null): void
+  setPrefs(p: Partial<UiPrefs>): void
   toast(t: Omit<Toast, 'id'>): void
   dismissToast(id: number): void
 }
 
 let toastSeq = 0
+
+function readInitialCollapsed(): boolean {
+  try {
+    return localStorage.getItem('verso.sidebarCollapsed') === '1'
+  } catch {
+    return false
+  }
+}
 
 export const useUi = create<UiState>((set) => ({
   scope: { type: 'all' },
@@ -53,6 +76,13 @@ export const useUi = create<UiState>((set) => ({
   toasts: [],
   countsVersion: 0,
   patches: {},
+  sidebarCollapsed: readInitialCollapsed(),
+  refreshing: null,
+  prefs: {
+    sidebarShowUnreadCount: true,
+    hideReadFeeds: false,
+    reduceMotion: false
+  },
 
   bumpCounts: () => set((s) => ({ countsVersion: s.countsVersion + 1 })),
   patchArticle: (id, patch) => set((s) => ({ patches: { ...s.patches, [id]: { ...s.patches[id], ...patch } } })),
@@ -64,6 +94,18 @@ export const useUi = create<UiState>((set) => ({
   closeSettings: () => set((s) => ({ settings: { ...s.settings, open: false } })),
   setAddFeedOpen: (addFeedOpen) => set({ addFeedOpen }),
   setEditFeedId: (editFeedId) => set({ editFeedId }),
+  toggleSidebar: () =>
+    set((s) => {
+      const next = !s.sidebarCollapsed
+      try {
+        localStorage.setItem('verso.sidebarCollapsed', next ? '1' : '0')
+      } catch {
+        /* 忽略 */
+      }
+      return { sidebarCollapsed: next }
+    }),
+  setRefreshing: (refreshing) => set({ refreshing }),
+  setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } })),
   toast: (t) => set((s) => ({ toasts: [...s.toasts, { ...t, id: ++toastSeq }] })),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }))
 }))

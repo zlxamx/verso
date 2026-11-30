@@ -59,42 +59,11 @@ export function InlinePlayer({ episode }: { episode: Episode }): React.JSX.Eleme
     <div
       role="region"
       aria-label="播客播放器"
-      className="mt-6 rounded-xl border border-line bg-list px-4 py-3.5"
+      className="@container rounded-2xl border border-accent/15 bg-accent-soft/60 px-4 py-3"
     >
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
-        {/* 播放 / 暂停主按钮 */}
-        <button
-          type="button"
-          aria-label={playLabel}
-          title={playLabel}
-          onClick={() => toggle(episode)}
-          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-accent text-on-accent transition-opacity hover:opacity-90"
-        >
-          {isLoading ? (
-            <Spinner size={18} />
-          ) : isPlaying ? (
-            <Pause size={16} fill="currentColor" aria-hidden />
-          ) : (
-            <Play size={16} fill="currentColor" className="translate-x-[1px]" aria-hidden />
-          )}
-        </button>
-
-        {/* 进度条 + 当前时间 / 总时长 */}
-        <div className="min-w-[160px] flex-1">
-          <ProgressSlider
-            currentTime={activeTime}
-            duration={effectiveDuration}
-            onSeek={handleSeek}
-            onPreviewTime={setPreviewTime}
-          />
-          <div className="mt-0.5 flex justify-between text-xs leading-none tabular-nums text-faint">
-            <span>{clock(displayTime)}</span>
-            <span>{effectiveDuration > 0 ? clock(effectiveDuration) : '--:--'}</span>
-          </div>
-        </div>
-
-        {/* 快退/快进 10 秒 + 倍速 + 静音/音量 */}
-        <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex items-center gap-2.5">
+        {/* 后退 10 秒 · 播放 / 暂停主按钮 · 前进 10 秒 */}
+        <div className="flex shrink-0 items-center gap-1">
           <IconButton label="后退 10 秒" onClick={() => handleSkip(-10)} className="relative size-[34px]">
             <RotateCcw size={20} strokeWidth={1.8} aria-hidden />
             <span aria-hidden className="pointer-events-none absolute text-[8px] font-semibold leading-none">
@@ -102,17 +71,48 @@ export function InlinePlayer({ episode }: { episode: Episode }): React.JSX.Eleme
             </span>
           </IconButton>
 
+          <button
+            type="button"
+            aria-label={playLabel}
+            title={playLabel}
+            onClick={() => toggle(episode)}
+            className="flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-accent text-on-accent transition-opacity hover:opacity-90"
+          >
+            {isLoading ? (
+              <Spinner size={20} />
+            ) : isPlaying ? (
+              <Pause size={18} fill="currentColor" aria-hidden />
+            ) : (
+              <Play size={18} fill="currentColor" className="translate-x-[1px]" aria-hidden />
+            )}
+          </button>
+
           <IconButton label="前进 10 秒" onClick={() => handleSkip(10)} className="relative size-[34px]">
             <RotateCw size={20} strokeWidth={1.8} aria-hidden />
             <span aria-hidden className="pointer-events-none absolute text-[8px] font-semibold leading-none">
               10
             </span>
           </IconButton>
+        </div>
 
-          <div className="mx-0.5">
-            <SpeedMenu rate={rate} onSelect={setRate} side="bottom" />
-          </div>
+        {/* 进度条 */}
+        <div className="min-w-[60px] flex-1">
+          <ProgressSlider
+            currentTime={activeTime}
+            duration={effectiveDuration}
+            onSeek={handleSeek}
+            onPreviewTime={setPreviewTime}
+          />
+        </div>
 
+        {/* 合并时间（窄窗口自动隐藏避免换行错位） */}
+        <span className="hidden shrink-0 whitespace-nowrap text-xs tabular-nums text-muted @[440px]:inline">
+          {clock(displayTime)} / {effectiveDuration > 0 ? clock(effectiveDuration) : '--:--'}
+        </span>
+
+        {/* 倍速 + 音量 */}
+        <div className="flex shrink-0 items-center gap-0.5">
+          <SpeedMenu rate={rate} onSelect={setRate} side="bottom" />
           <VolumeControl volume={volume} muted={muted} onToggleMute={toggleMute} onChangeVolume={setVolume} />
         </div>
       </div>

@@ -68,6 +68,7 @@ export interface ArticleListItem {
   isRead: boolean
   isStarred: boolean
   translationState: TranslationState
+  imageUrl: string | null
   audio: AudioInfo | null
 }
 
@@ -173,6 +174,10 @@ export type TranslateMode = 'continue' | 'retry_failed' | 'retranslate'
 
 // ---------- 设置 ----------
 
+export type AccentColor = 'blue' | 'orange' | 'teal' | 'purple' | 'pink' | 'amber' | 'slate'
+export type ReaderFontSize = 15 | 16 | 17 | 18
+export type ReaderLineHeight = 'compact' | 'normal' | 'relaxed'
+
 export interface Settings {
   apiKey: { configured: boolean; masked: string | null }
   baseUrl: string
@@ -181,6 +186,15 @@ export interface Settings {
   /** 0 = 只手动刷新 */
   refreshIntervalMin: number
   theme: 'system' | 'light' | 'dark'
+  accentColor: AccentColor
+  readerFont: 'sans' | 'serif'
+  readerFontSize: ReaderFontSize
+  readerLineHeight: ReaderLineHeight
+  sidebarShowUnreadCount: boolean
+  hideReadFeeds: boolean
+  showDockBadge: boolean
+  launchAtLogin: boolean
+  reduceMotion: boolean
   /** 元 / 百万 tokens */
   price: { inputPerM: number | null; outputPerM: number | null }
 }

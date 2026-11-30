@@ -108,7 +108,7 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
           now,
           item.audio?.url ?? null,
           item.audio?.durationSec ?? null,
-          item.audio?.coverUrl ?? null
+          item.audio?.coverUrl ?? item.imageUrl ?? null
         )
         if (result.changes > 0) {
           addedItems.push({

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { VersoEvents } from '@shared/api'
 import { VersoFailure } from '@shared/errors'
 import { createFeedHandlers } from '../../src/main/services/feeds'
+import { parseFeedContent } from '../../src/main/services/feeds/parser'
 import { makeDeps } from '../helpers'
 import { createMockFetch, makeResponse, readFixture, waitForEvent } from './mock-fetch'
 
@@ -449,5 +450,136 @@ describe('播客清理在 304 时也生效', () => {
     await h['feeds.refresh'](1)
     await new Promise((r) => setTimeout(r, 30))
     expect((deps.db.prepare('SELECT COUNT(*) AS n FROM articles').get() as { n: number }).n).toBe(50)
+  })
+})
+
+describe('文章首图提取（imageUrl）', () => {
+  it('按优先级提取 media:content / media:thumbnail → image/* enclosure → 正文首图，并转绝对地址', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+          <title>Image Priority</title>
+          <link>https://img.example.com/</link>
+          <item>
+            <title>From media:content</title>
+            <guid>img-1</guid>
+            <link>https://img.example.com/posts/1</link>
+            <media:content url="/media/hero.jpg" medium="image" width="800" height="600" />
+            <enclosure url="/enc/fallback.jpg" type="image/jpeg" length="100" />
+            <description><![CDATA[<p><img src="/html/body.png" /></p>]]></description>
+          </item>
+          <item>
+            <title>From media:thumbnail</title>
+            <guid>img-2</guid>
+            <link>https://img.example.com/posts/2</link>
+            <media:thumbnail url="thumb/cover.webp" width="400" height="300" />
+            <enclosure url="/enc/fallback2.jpg" type="image/jpeg" length="100" />
+          </item>
+          <item>
+            <title>From image enclosure</title>
+            <guid>img-3</guid>
+            <link>https://img.example.com/posts/3</link>
+            <enclosure url="/audio/clip.mp3" type="audio/mpeg" length="100" />
+            <enclosure url="/enc/photo.png" type="image/png" length="100" />
+            <description><![CDATA[<p><img src="/html/later.jpg" /></p>]]></description>
+          </item>
+          <item>
+            <title>From HTML img</title>
+            <guid>img-4</guid>
+            <link>https://img.example.com/posts/4</link>
+            <description><![CDATA[<p>Intro <img src="assets/first.jpg" /> and <img src="assets/second.jpg" /></p>]]></description>
+          </item>
+        </channel>
+      </rss>`
+
+    const parsed = await parseFeedContent(xml, 'https://img.example.com/rss.xml', 'application/rss+xml', 1000)
+    expect(parsed.items.map((i) => i.imageUrl)).toEqual([
+      'https://img.example.com/media/hero.jpg',
+      'https://img.example.com/posts/thumb/cover.webp',
+      'https://img.example.com/enc/photo.png',
+      'https://img.example.com/posts/assets/first.jpg'
+    ])
+  })
+
+  it('过滤 1x1 追踪图和 .gif，回退到下一张有效图片或 null', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+          <title>Tracking Filter</title>
+          <link>https://track.example.com/</link>
+          <item>
+            <title>Skip gif and 1x1 pixels</title>
+            <guid>t-1</guid>
+            <link>https://track.example.com/p/1</link>
+            <media:content url="/animated.GIF?v=1" medium="image" />
+            <media:thumbnail url="/pixel.png" width="1" height="1" />
+            <enclosure url="/banner.gif" type="image/gif" length="100" />
+            <description><![CDATA[
+              <img src="https://track.example.com/p1.png" width="1" height="1" />
+              <img src="https://track.example.com/p2.png" style="width: 1px; height: 1px" />
+              <img src="https://track.example.com/anim.gif" />
+              <img src="/real-photo.jpg" width="600" height="400" />
+            ]]></description>
+          </item>
+          <item>
+            <title>Only trackers</title>
+            <guid>t-2</guid>
+            <link>https://track.example.com/p/2</link>
+            <description><![CDATA[
+              <img src="https://track.example.com/open.png" width="1" />
+              <img src="https://track.example.com/spinner.gif" />
+            ]]></description>
+          </item>
+        </channel>
+      </rss>`
+
+    const parsed = await parseFeedContent(xml, 'https://track.example.com/rss.xml', 'application/rss+xml', 1000)
+    expect(parsed.items[0]?.imageUrl).toBe('https://track.example.com/real-photo.jpg')
+    expect(parsed.items[1]?.imageUrl).toBeNull()
+  })
+
+  it('入库后非播客文章返回 imageUrl，播客文章 imageUrl 为 null 且封面仍在 audio.coverUrl', async () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+        <channel>
+          <title>Mixed Feed</title>
+          <link>https://mix.example.com/</link>
+          <item>
+            <title>Article with Image</title>
+            <guid>m-1</guid>
+            <pubDate>Tue, 24 Nov 2026 10:00:00 GMT</pubDate>
+            <enclosure url="/cover.jpg" type="image/jpeg" length="100" />
+          </item>
+          <item>
+            <title>Podcast Episode</title>
+            <guid>m-2</guid>
+            <pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate>
+            <enclosure url="/ep.mp3" type="audio/mpeg" length="100" />
+            <itunes:image href="https://mix.example.com/pod-cover.jpg" />
+          </item>
+        </channel>
+      </rss>`
+
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://mix.example.com/rss.xml': () =>
+          makeResponse(xml, { url: 'https://mix.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://mix.example.com/rss.xml',
+      title: 'Mixed Feed',
+      folderId: null,
+      alwaysFullText: false
+    })
+
+    const list = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    const art = list.items.find((it) => it.title === 'Article with Image')
+    const pod = list.items.find((it) => it.title === 'Podcast Episode')
+    expect(art?.imageUrl).toBe('https://mix.example.com/cover.jpg')
+    expect(art?.audio).toBeNull()
+    expect(pod?.imageUrl).toBeNull()
+    expect(pod?.audio?.coverUrl).toBe('https://mix.example.com/pod-cover.jpg')
   })
 })

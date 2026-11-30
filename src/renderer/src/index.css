@@ -32,6 +32,46 @@
 
 :root {
   color-scheme: light;
+  --reader-font-size: 16px;
+  --reader-line-height: 1.75;
+}
+
+/* 强调色色盘（浅色） */
+:root[data-accent='orange'] {
+  --color-accent: #ff5c00;
+  --color-accent-strong: #e04f00;
+  --color-accent-soft: #fff1eb;
+  --color-on-accent: #ffffff;
+}
+:root[data-accent='teal'] {
+  --color-accent: #0d9488;
+  --color-accent-strong: #0f766e;
+  --color-accent-soft: #e6f7f5;
+  --color-on-accent: #ffffff;
+}
+:root[data-accent='purple'] {
+  --color-accent: #7c3aed;
+  --color-accent-strong: #6d28d9;
+  --color-accent-soft: #f3edff;
+  --color-on-accent: #ffffff;
+}
+:root[data-accent='pink'] {
+  --color-accent: #db2777;
+  --color-accent-strong: #be185d;
+  --color-accent-soft: #fdf0f6;
+  --color-on-accent: #ffffff;
+}
+:root[data-accent='amber'] {
+  --color-accent: #d97706;
+  --color-accent-strong: #b45309;
+  --color-accent-soft: #fef6e6;
+  --color-on-accent: #ffffff;
+}
+:root[data-accent='slate'] {
+  --color-accent: #475569;
+  --color-accent-strong: #334155;
+  --color-accent-soft: #f1f5f9;
+  --color-on-accent: #ffffff;
 }
 
 .dark {
@@ -56,6 +96,44 @@
   --color-danger-soft: #3a1f1c;
   --color-ok: #6ee7a8;
   --color-backdrop: rgb(0 0 0 / 0.6);
+}
+
+/* 强调色色盘（深色） */
+.dark[data-accent='orange'] {
+  --color-accent: #ff7a2e;
+  --color-accent-strong: #ff9c63;
+  --color-accent-soft: #3d2214;
+  --color-on-accent: #1c0c04;
+}
+.dark[data-accent='teal'] {
+  --color-accent: #2dd4bf;
+  --color-accent-strong: #5eead4;
+  --color-accent-soft: #133633;
+  --color-on-accent: #041f1c;
+}
+.dark[data-accent='purple'] {
+  --color-accent: #a78bfa;
+  --color-accent-strong: #c4b5fd;
+  --color-accent-soft: #2a1f47;
+  --color-on-accent: #140b29;
+}
+.dark[data-accent='pink'] {
+  --color-accent: #f472b6;
+  --color-accent-strong: #f9a8d4;
+  --color-accent-soft: #3d1a2c;
+  --color-on-accent: #240917;
+}
+.dark[data-accent='amber'] {
+  --color-accent: #fbbf24;
+  --color-accent-strong: #fcd34d;
+  --color-accent-soft: #3b2b10;
+  --color-on-accent: #1f1503;
+}
+.dark[data-accent='slate'] {
+  --color-accent: #94a3b8;
+  --color-accent-strong: #cbd5e1;
+  --color-accent-soft: #262e3a;
+  --color-on-accent: #0f172a;
 }
 
 html,
@@ -92,7 +170,8 @@ textarea {
 .no-drag,
 .drag button,
 .drag a,
-.drag input {
+.drag input,
+.drag select {
   -webkit-app-region: no-drag;
 }
 
@@ -109,11 +188,11 @@ textarea {
   animation: verso-pulse 1.4s ease-in-out infinite;
 }
 
-/* ---------- 正文排版（设计稿：英文衬线 17/28，译文无衬线 15/26） ---------- */
+/* ---------- 正文排版（默认无衬线 16px / 1.75，译文 15px / 1.7 左侧细线区分） ---------- */
 .verso-article {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  line-height: 28px;
+  font-family: var(--font-sans);
+  font-size: var(--reader-font-size, 16px);
+  line-height: var(--reader-line-height, 1.75);
   color: var(--color-ink);
   overflow-wrap: anywhere;
 }
@@ -147,9 +226,31 @@ textarea {
 }
 .verso-article a {
   color: var(--color-accent);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  font-weight: 500;
+  text-decoration: none;
   text-underline-offset: 2px;
+}
+.verso-article a:hover {
+  text-decoration: underline;
+}
+.verso-article a[href^='http']:not(:has(img))::after {
+  content: '↗';
+  display: inline-block;
+  margin-left: 2px;
+  font-size: 0.78em;
+  line-height: 1;
+  opacity: 0.75;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.verso-article a[href^='http']:not(:has(img)):hover::after {
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+.verso-article img {
+  cursor: zoom-in;
+}
+.verso-article a img {
+  cursor: pointer;
 }
 .verso-article img,
 .verso-article video {
@@ -225,10 +326,12 @@ textarea {
 /* 译文 */
 .verso-article .verso-zh {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--color-line);
   font-family: 'PingFang SC', 'Noto Sans SC', var(--font-sans);
   font-size: 15px;
-  line-height: 26px;
+  line-height: 1.7;
   font-weight: 400;
   color: var(--color-zh);
 }
@@ -243,6 +346,8 @@ textarea {
   flex-direction: column;
   gap: 7px;
   margin-top: 10px;
+  padding-left: 0;
+  border-left: 0;
   animation: verso-pulse 1.4s ease-in-out infinite;
 }
 .verso-article .verso-zh-pending span {
@@ -258,6 +363,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-left: 0;
+  border-left: 0;
   font-size: 13px;
   color: var(--color-danger);
 }
@@ -310,4 +417,154 @@ textarea {
 *::-webkit-scrollbar-thumb:hover,
 *::-webkit-scrollbar-thumb:active {
   background-color: var(--scrollbar-thumb-active);
+}
+
+/* 正文衬线字体开关（外观设置） */
+.verso-serif .verso-article,
+.verso-serif article h1 {
+  font-family: var(--font-serif);
+}
+
+/* ---------- 界面动效与浮层质感（对齐 Folo Spring 体感，零第三方依赖） ---------- */
+@keyframes verso-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes verso-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes verso-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes verso-dialog-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97) translateY(2px);
+  }
+}
+@keyframes verso-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes verso-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes verso-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes verso-slide-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes verso-article-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.verso-overlay[data-state='open'] {
+  animation: verso-fade-in 0.16s ease-out;
+}
+.verso-overlay[data-state='closed'] {
+  animation: verso-fade-out 0.12s ease-in forwards;
+}
+.verso-dialog[data-state='open'] {
+  animation: verso-dialog-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.verso-dialog[data-state='closed'] {
+  animation: verso-dialog-out 0.13s ease-in forwards;
+}
+.verso-menu[data-state='open'] {
+  animation: verso-menu-in 0.13s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.verso-toast-in {
+  animation: verso-toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.verso-toast-out {
+  animation: verso-toast-out 0.15s ease-in forwards;
+}
+.verso-slide-up {
+  animation: verso-slide-up-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.verso-article-enter {
+  animation: verso-article-in 0.16s ease-out;
+}
+.verso-article .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
+  animation: verso-fade-in 0.18s ease-out;
+}
+
+/* 自定义下拉箭头 */
+.verso-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 30px;
+}
+
+/* 减弱动画开关与系统级无障碍支持 */
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
 }

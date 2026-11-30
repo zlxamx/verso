@@ -1,10 +1,11 @@
 import { Pause, Play } from 'lucide-react'
 import { cx, Spinner } from '../../components/ui'
+import { minutes } from '../../lib/format'
 import { CoverArtwork } from './controls'
 import type { Episode } from './storage'
 import { usePlayer } from './store'
 
-/** 列表里的节目封面 + 播放按钮（默认 64×64，列表里可传 80） */
+/** 列表里的节目封面 + 悬停播放按钮 + 悬停时长角标（对齐 Folo AudioCover） */
 export function EpisodeCover({ episode, size = 64, className }: { episode: Episode; size?: number; className?: string }): React.JSX.Element {
   const isCurrent = usePlayer((s) => s.episode?.articleId === episode.articleId)
   const status = usePlayer((s) => s.status)
@@ -16,6 +17,7 @@ export function EpisodeCover({ episode, size = 64, className }: { episode: Episo
   const showOverlay = isPlaying || isLoading || isError
   const label = `${isPlaying || isLoading ? '暂停' : '播放'} ${episode.title}`
   const sizeClass = size === 80 ? 'size-20' : size === 64 ? 'size-16' : undefined
+  const durationSec = episode.audio.durationSec
 
   return (
     <button
@@ -43,7 +45,7 @@ export function EpisodeCover({ episode, size = 64, className }: { episode: Episo
       <span
         aria-hidden
         className={cx(
-          'absolute inset-0 flex items-center justify-center bg-backdrop/35 transition-opacity',
+          'absolute inset-0 flex items-center justify-center bg-backdrop/35 transition-opacity duration-150',
           showOverlay ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within/ep:opacity-100 group-hover/ep:opacity-100'
         )}
       >
@@ -57,6 +59,14 @@ export function EpisodeCover({ episode, size = 64, className }: { episode: Episo
           )}
         </span>
       </span>
+      {durationSec != null && durationSec > 0 && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 bg-bg/85 py-0.5 text-center text-[10px] font-medium tabular-nums text-ink opacity-0 backdrop-blur-xs transition-opacity duration-150 group-hover:opacity-100"
+        >
+          {minutes(durationSec)}
+        </span>
+      )}
     </button>
   )
 }

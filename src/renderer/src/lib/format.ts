@@ -32,6 +32,15 @@ export function minutes(sec: number): string {
   return `${Math.max(1, Math.round(sec / 60))} 分钟`
 }
 
+/** 秒 → 「1 小时 31 分钟」或「45 分钟」（对齐 Folo 播客元信息） */
+export function humanDuration(sec: number): string {
+  const totalMin = Math.max(1, Math.round(sec / 60))
+  const h = Math.floor(totalMin / 60)
+  const m = totalMin % 60
+  if (h <= 0) return `${totalMin} 分钟`
+  return m > 0 ? `${h} 小时 ${m} 分钟` : `${h} 小时`
+}
+
 /** 「约 3,100 tokens」 */
 export function tokens(n: number): string {
   return n.toLocaleString('en-US')

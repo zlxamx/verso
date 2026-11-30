@@ -24,6 +24,7 @@ export interface ParsedArticle {
   wordCount: number
   publishedAt: number
   hasPublishedDate: boolean
+  imageUrl: string | null
   audio: ParsedAudio | null
 }
 

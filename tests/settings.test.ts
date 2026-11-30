@@ -63,6 +63,36 @@ describe('IPC 外壳（AC-M0-06）', () => {
     for (const p of API_PATHS) expect(typeof handlers[p]).toBe('function')
   })
 
+  it('更新开机自启和 Dock 未读角标设置时会联动 AppHooks', async () => {
+    const deps = makeDeps()
+    deps.db.prepare("INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 0)").run()
+    deps.db.prepare("INSERT INTO articles (feed_id, guid, title, published_at, fetched_at, is_read) VALUES (1, 'g1', 'T1', 1, 1, 0), (1, 'g2', 'T2', 2, 2, 0)").run()
+
+    const loginCalls: boolean[] = []
+    const badgeCalls: number[] = []
+    const handlers = createHandlers(deps, new SettingsService(deps.db, fakeSecrets), {
+      openExternal: () => {},
+      openDataDir: () => {},
+      version: () => '0.0.0',
+      setLaunchAtLogin: (v) => loginCalls.push(v),
+      setBadgeCount: (n) => badgeCalls.push(n)
+    })
+
+    expect((await handlers['counts.get']()).unread).toBe(2)
+    expect(badgeCalls.at(-1)).toBe(2)
+
+    await handlers['articles.markRead']([1], true)
+    await Promise.resolve()
+    expect(badgeCalls.at(-1)).toBe(1)
+
+    await handlers['settings.update']({ showDockBadge: false, launchAtLogin: true, accentColor: 'orange', readerFontSize: 17 })
+    expect(loginCalls).toEqual([true])
+    expect(badgeCalls.at(-1)).toBe(0)
+    const cur = await handlers['settings.get']()
+    expect(cur.accentColor).toBe('orange')
+    expect(cur.readerFontSize).toBe(17)
+  })
+
   it('抛错会变成 { ok: false }，不会把异常抛到界面', async () => {
     const r = await wrap(() => {
       throw new Error('boom')

@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Feed, Folder } from '@shared/api'
-import { Button, Dialog, Field, Spinner, TextInput } from '../../components/ui'
+import { Button, Dialog, Field, Spinner, Switch, TextInput } from '../../components/ui'
 import { call, errorMessage, useVersoEvent, verso } from '../../lib/api'
 import { relativeTime } from '../../lib/format'
 import { toast, useUi } from '../../stores/ui'
@@ -291,19 +291,18 @@ export function EditFeedDialog(): React.JSX.Element {
             />
           </Field>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-[10px] border border-line bg-list px-3.5 py-3">
-            <input
-              type="checkbox"
+          <div className="flex items-center justify-between gap-4 rounded-[10px] border border-line bg-list px-3.5 py-3">
+            <label htmlFor="edit-feed-fulltext" className="min-w-0 flex-1 cursor-pointer text-[13px] leading-5">
+              <span className="block font-semibold text-ink">总是抓取全文</span>
+              <span className="text-xs text-muted">开启后，Verso 会从原网页抓取新文章的正文，方便完整阅读和翻译。</span>
+            </label>
+            <Switch
+              id="edit-feed-fulltext"
               checked={alwaysFullText}
               disabled={busy}
-              onChange={(e) => setAlwaysFullText(e.target.checked)}
-              className="mt-0.5 size-4 shrink-0 accent-accent"
+              onCheckedChange={setAlwaysFullText}
             />
-            <span className="text-[13px] leading-5">
-              <span className="block font-semibold text-ink">总是抓取全文</span>
-              <span className="text-muted">勾选后，Verso 会从原网页抓取新文章的正文，方便完整阅读和翻译。</span>
-            </span>
-          </label>
+          </div>
 
           {confirmDelete && (
             <div ref={confirmDeleteRef} role="alert" className="rounded-[10px] bg-danger-soft px-3.5 py-3 text-[13px] leading-5">

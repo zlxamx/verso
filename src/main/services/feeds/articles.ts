@@ -56,6 +56,7 @@ function mapArticleListItem(row: ArticleRow): ArticleListItem {
     isRead: row.is_read === 1,
     isStarred: row.is_starred === 1,
     translationState: normalizeTranslationState(row.translation_state),
+    imageUrl: row.audio_url ? null : row.cover_url,
     audio: row.audio_url
       ? {
           url: row.audio_url,

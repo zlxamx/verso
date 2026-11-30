@@ -241,41 +241,48 @@ export function VolumeControl({
   volume,
   muted,
   onToggleMute,
-  onChangeVolume
+  onChangeVolume,
+  compact = false
 }: {
   volume: number
   muted: boolean
   onToggleMute(): void
   onChangeVolume(v: number): void
+  compact?: boolean
 }): React.JSX.Element {
   const effectiveVolume = muted ? 0 : clamp(volume, 0, 1)
   const percent = Math.round(effectiveVolume * 100)
   const muteLabel = muted || volume <= 0 ? '取消静音' : '静音'
 
   return (
-    <div className="flex items-center gap-1">
-      <IconButton label={muteLabel} onClick={onToggleMute} className="size-[34px]">
-        <VolumeGlyph volume={volume} muted={muted} size={16} />
+    <div className="group/vol relative flex items-center">
+      <IconButton label={muteLabel} onClick={onToggleMute} className={compact ? 'size-7 rounded-md' : 'size-[34px]'}>
+        <VolumeGlyph volume={volume} muted={muted} size={compact ? 14 : 16} />
       </IconButton>
-      <div className="relative flex h-6 w-16 items-center rounded-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
-        <div aria-hidden className="pointer-events-none relative h-1 w-full rounded-full bg-skel">
-          <div className="h-1 rounded-full bg-accent" style={{ width: `${percent}%` }} />
-          <div
-            className="absolute -top-[3px] -ml-[5px] size-2.5 rounded-full bg-accent"
-            style={{ left: `${percent}%` }}
-          />
+      <div className="pointer-events-none invisible absolute bottom-full right-0 z-40 pb-2 opacity-0 transition-[opacity,visibility] duration-150 group-hover/vol:pointer-events-auto group-hover/vol:visible group-hover/vol:opacity-100 group-focus-within/vol:pointer-events-auto group-focus-within/vol:visible group-focus-within/vol:opacity-100">
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2 shadow-[0_12px_32px_rgba(0,0,0,.18)]">
+          <div className="relative flex h-5 w-20 items-center rounded-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+            <div aria-hidden className="pointer-events-none relative h-1 w-full rounded-full bg-skel">
+              <div className="h-1 rounded-full bg-accent" style={{ width: `${percent}%` }} />
+              <div
+                className="absolute -top-[3px] -ml-[5px] size-2.5 rounded-full bg-accent"
+                style={{ left: `${percent}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={effectiveVolume}
+              aria-label="音量"
+              aria-valuetext={`${percent}%`}
+              onChange={(e) => onChangeVolume(Number(e.target.value))}
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
+            />
+          </div>
+          <span className="w-7 text-right text-[11px] tabular-nums text-faint">{percent}%</span>
         </div>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={effectiveVolume}
-          aria-label="音量"
-          aria-valuetext={`${percent}%`}
-          onChange={(e) => onChangeVolume(Number(e.target.value))}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-        />
       </div>
     </div>
   )

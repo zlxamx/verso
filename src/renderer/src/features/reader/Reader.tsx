@@ -1,20 +1,35 @@
-// 正文与双语翻译（设计稿 docs/design/Main.dc.html 右栏；状态机见 docs/方案.md §8）
+// 正文与双语翻译（对齐 Folo entry-content：吸顶标题、顶栏常用操作外露、阅读进度百分比、图片灯箱、双语滑块）
 
+import * as RDialog from '@radix-ui/react-dialog'
 import * as DM from '@radix-ui/react-dropdown-menu'
-import { AlertCircle, BookOpen, ExternalLink, Languages, MoreHorizontal, Star, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import {
+  AlertCircle,
+  BookOpen,
+  CalendarClock,
+  Circle,
+  CircleDot,
+  Clock,
+  ExternalLink,
+  FileText,
+  Languages,
+  Link2,
+  MoreHorizontal,
+  Star,
+  User,
+  X
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Article } from '@shared/api'
-import { Button, cx, Dialog, IconButton, Spinner } from '../../components/ui'
+import { FeedIcon } from '../../components/FeedIcon'
+import { Button, cx, Dialog, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, SegmentedControl, Spinner } from '../../components/ui'
 import { call, errorMessage, verso } from '../../lib/api'
-import { fullDate, readingMinutes, tokens } from '../../lib/format'
+import { fullDate, humanDuration, readingMinutes, relativeTime, tokens } from '../../lib/format'
 import { useFeeds } from '../../stores/feeds'
 import { toast, useUi } from '../../stores/ui'
+import { isUntitledArticle } from '../list/ArticleList'
 import { InlinePlayer } from '../player'
 import { BilingualBody } from './BilingualBody'
 import { useTranslation } from './useTranslation'
-
-const MENU = 'z-50 min-w-[240px] rounded-[10px] border border-line bg-bg p-1.5 text-[13px] text-ink shadow-[0_12px_32px_rgba(0,0,0,.16)]'
-const ITEM = 'flex h-8 cursor-default items-center justify-between gap-3 rounded-md px-2.5 outline-none data-[highlighted]:bg-sel data-[disabled]:opacity-40'
 
 const BANNERS: Record<string, { title: string; action: string; tone: 'info' | 'danger' }> = {
   NO_KEY: { title: '还没有设置 API Key', action: '去设置', tone: 'info' },
@@ -35,21 +50,23 @@ export function Reader(): React.JSX.Element {
   const [showZh, setShowZh] = useState(true)
   const [confirmLong, setConfirmLong] = useState(false)
   const [fetchingFull, setFetchingFull] = useState(false)
+  const [headerSticky, setHeaderSticky] = useState(false)
+  const [scrollPct, setScrollPct] = useState(0)
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
+
+  const scrollRef = useRef<HTMLDivElement>(null)
   const feed = useFeeds((s) => (article ? s.feeds.find((f) => f.id === article.feedId) : undefined))
   const t = useTranslation(article?.id ?? null, article?.title ?? '')
 
-  useEffect(() => {
-    setArticle(null)
-    setError(null)
-    setShowZh(true)
-    if (articleId === null) return
+  const loadArticle = useCallback((id: number, markAsRead: boolean): (() => void) => {
     let alive = true
-    void call(verso.articles.get(articleId)).then(
+    void call(verso.articles.get(id)).then(
       (a) => {
         if (!alive) return
         setArticle(a)
-        if (!a.isRead) {
+        if (markAsRead && !a.isRead) {
           void verso.articles.markRead([a.id], true)
+          a.isRead = true
           useUi.getState().patchArticle(a.id, { isRead: true })
           useUi.getState().bumpCounts()
         }
@@ -59,7 +76,73 @@ export function Reader(): React.JSX.Element {
     return () => {
       alive = false
     }
-  }, [articleId])
+  }, [])
+
+  useEffect(() => {
+    setArticle(null)
+    setError(null)
+    setShowZh(true)
+    setHeaderSticky(false)
+    setScrollPct(0)
+    setLightboxSrc(null)
+    if (articleId === null) return
+    scrollRef.current?.scrollTo({ top: 0 })
+    return loadArticle(articleId, true)
+  }, [articleId, loadArticle])
+
+  // 当列表右键触发抓取全文时同步刷新当前打开的文章
+  useEffect(() => {
+    const onReload = (e: Event): void => {
+      const id = (e as CustomEvent<number>).detail
+      if (id === articleId) loadArticle(id, false)
+    }
+    window.addEventListener('verso:reload-article', onReload)
+    return () => window.removeEventListener('verso:reload-article', onReload)
+  }, [articleId, loadArticle])
+
+  // Space / Shift+Space 正文平滑翻页
+  useEffect(() => {
+    const onScrollCmd = (e: Event): void => {
+      const dir = (e as CustomEvent<'down' | 'up'>).detail
+      const el = scrollRef.current
+      if (!el) return
+      const delta = Math.round(el.clientHeight * 0.82) * (dir === 'down' ? 1 : -1)
+      el.scrollBy({ top: delta, behavior: 'smooth' })
+    }
+    window.addEventListener('verso:scroll-reader', onScrollCmd)
+    return () => window.removeEventListener('verso:scroll-reader', onScrollCmd)
+  }, [])
+
+  const patch = useCallback(
+    (p: Partial<Article>): void => {
+      if (!article) return
+      setArticle((a) => (a ? { ...a, ...p } : a))
+      useUi.getState().patchArticle(article.id, p)
+      useUi.getState().bumpCounts()
+    },
+    [article]
+  )
+
+  // 全局快捷键（M 切换已读 / S 星标 / V 浏览器打开）
+  useEffect(() => {
+    const onAction = (e: Event): void => {
+      if (!article) return
+      const act = (e as CustomEvent<'toggle-read' | 'toggle-star' | 'open-external'>).detail
+      if (act === 'toggle-read') {
+        const next = !article.isRead
+        void verso.articles.markRead([article.id], next)
+        patch({ isRead: next })
+      } else if (act === 'toggle-star') {
+        const next = !article.isStarred
+        void verso.articles.star(article.id, next)
+        patch({ isStarred: next })
+      } else if (act === 'open-external' && article.url) {
+        void verso.app.openExternal(article.url)
+      }
+    }
+    window.addEventListener('verso:reader-action', onAction)
+    return () => window.removeEventListener('verso:reader-action', onAction)
+  }, [article, patch])
 
   if (articleId === null || (!article && !error)) {
     return (
@@ -94,12 +177,8 @@ export function Reader(): React.JSX.Element {
   const hasSome = !!counts && counts.done > 0
   const translatable = !!counts && counts.total > 0
   const remaining = t.estimate?.remainingBlocks ?? 0
-
-  const patch = (p: Partial<Article>): void => {
-    setArticle((a) => (a ? { ...a, ...p } : a))
-    useUi.getState().patchArticle(article.id, p)
-    useUi.getState().bumpCounts()
-  }
+  const untitled = isUntitledArticle(article.title)
+  const displayTitle = untitled ? article.snippet.slice(0, 60) || feed?.title || '' : article.title
 
   const startTranslate = (): void => {
     if (t.estimate?.needsConfirm) setConfirmLong(true)
@@ -107,11 +186,13 @@ export function Reader(): React.JSX.Element {
   }
 
   const fetchFull = (): void => {
+    if (fetchingFull || !article.url) return
     setFetchingFull(true)
     void call(verso.articles.fetchFullText(article.id))
       .then(
         (a) => {
           setArticle(a)
+          useUi.getState().patchArticle(a.id, { snippet: a.snippet })
           toast('已抓取全文')
         },
         (e: unknown) =>
@@ -124,37 +205,62 @@ export function Reader(): React.JSX.Element {
     if (article.url) void verso.app.openExternal(article.url)
   }
 
+  const copyLink = (): void => {
+    if (!article.url) return
+    void navigator.clipboard.writeText(article.url).then(() => toast('已复制链接'))
+  }
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>): void => {
+    const el = e.currentTarget
+    const sticky = el.scrollTop > 88
+    if (sticky !== headerSticky) setHeaderSticky(sticky)
+    const max = el.scrollHeight - el.clientHeight
+    const pct = max > 4 ? Math.min(100, Math.max(0, Math.round((el.scrollTop / max) * 100))) : 100
+    if (pct !== scrollPct) setScrollPct(pct)
+  }
+
   const bannerInfo = t.banner ? BANNERS[t.banner.code] : undefined
   const summaryOnly = !article.isFullText && article.wordCount < 80 && !!article.url
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-bg">
-      <header className="drag relative flex h-[52px] shrink-0 items-center justify-between gap-4 pl-6 pr-4">
-        <div className="min-w-0 flex-1" />
-        <div className="flex shrink-0 items-center gap-1.5">
+      <header
+        className={cx(
+          'drag relative flex h-[52px] shrink-0 items-center justify-between gap-4 border-b pl-6 pr-4 transition-colors duration-150',
+          headerSticky ? 'border-line/70' : 'border-transparent'
+        )}
+      >
+        {/* 向下滚动越过标题时淡入紧凑源图标 + 文章标题 */}
+        <div
+          className={cx(
+            'flex min-w-0 flex-1 items-center gap-2 transition-[opacity,transform] duration-200',
+            headerSticky && displayTitle ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0'
+          )}
+        >
+          {feed && <FeedIcon title={feed.title} iconUrl={feed.iconUrl} size={16} />}
+          <span className="truncate text-[13px] font-semibold text-ink">{displayTitle}</span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
           {hasSome && (
-            <div role="group" aria-label="显示方式" className="flex rounded-[9px] bg-sel p-0.5">
-              {[
-                { on: showZh, label: '双语对照', set: true },
-                { on: !showZh, label: '只看原文', set: false }
-              ].map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  aria-pressed={s.on}
-                  onClick={() => setShowZh(s.set)}
-                  className={cx('h-7 rounded-[7px] px-2.5 text-xs font-medium', s.on ? 'bg-bg text-ink shadow-sm' : 'text-muted')}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              size="sm"
+              ariaLabel="显示方式"
+              value={showZh ? 'bilingual' : 'original'}
+              onChange={(val) => setShowZh(val === 'bilingual')}
+              options={[
+                { value: 'bilingual', label: '双语对照' },
+                { value: 'original', label: '只看原文' }
+              ]}
+            />
           )}
 
           {status === 'done_with_failures' && (
             <>
               <span className="ml-1.5 text-xs text-danger">{counts?.failed} 段翻译失败</span>
-              <Button onClick={() => t.start('retry_failed')}>重试失败的段落</Button>
+              <Button size="sm" onClick={() => t.start('retry_failed')}>
+                重试失败段落
+              </Button>
             </>
           )}
 
@@ -192,47 +298,84 @@ export function Reader(): React.JSX.Element {
           )}
 
           {(!v || translatable || hasSome || status === 'running' || status === 'done_with_failures') && (
-            <span aria-hidden className="mx-1 h-[18px] w-px bg-line" />
+            <span aria-hidden className="mx-1.5 h-[18px] w-px bg-line" />
           )}
-          <IconButton label={article.isStarred ? '取消星标' : '添加星标'} aria-pressed={article.isStarred} onClick={() => {
-            const next = !article.isStarred
-            void verso.articles.star(article.id, next)
-            patch({ isStarred: next })
-          }}>
-            <Star size={16} className={cx(article.isStarred && 'fill-current text-accent')} />
+
+          {/* 对齐 Folo 顶栏外露高频图标：已读切换 · 星标 · 抓取全文 · 浏览器打开 · 复制链接 · 更多 */}
+          <IconButton
+            label={article.isRead ? '标为未读（M）' : '标为已读（M）'}
+            aria-pressed={!article.isRead}
+            onClick={() => {
+              const next = !article.isRead
+              void verso.articles.markRead([article.id], next)
+              patch({ isRead: next })
+            }}
+          >
+            {article.isRead ? <Circle size={17} /> : <CircleDot size={17} className="text-accent" />}
           </IconButton>
-          <IconButton label="在浏览器中打开原文" onClick={openOriginal} disabled={!article.url}>
-            <ExternalLink size={16} />
+
+          <IconButton
+            label={article.isStarred ? '取消星标（S）' : '添加星标（S）'}
+            aria-pressed={article.isStarred}
+            onClick={() => {
+              const next = !article.isStarred
+              void verso.articles.star(article.id, next)
+              patch({ isStarred: next })
+            }}
+          >
+            <Star size={17} className={cx(article.isStarred && 'fill-current text-accent')} />
           </IconButton>
+
+          <IconButton
+            label={article.isFullText ? '重新抓取全文' : '抓取网页全文'}
+            aria-pressed={article.isFullText}
+            disabled={!article.url || fetchingFull}
+            onClick={fetchFull}
+          >
+            {fetchingFull ? <Spinner size={16} /> : <FileText size={17} className={cx(article.isFullText && 'text-accent')} />}
+          </IconButton>
+
+          <IconButton label="在浏览器中打开原文（V）" onClick={openOriginal} disabled={!article.url}>
+            <ExternalLink size={17} />
+          </IconButton>
+
+          <IconButton label="复制原文链接" onClick={copyLink} disabled={!article.url}>
+            <Link2 size={17} />
+          </IconButton>
+
           <DM.Root>
             <DM.Trigger asChild>
               <IconButton label="更多操作">
-                <MoreHorizontal size={16} />
+                <MoreHorizontal size={17} />
               </IconButton>
             </DM.Trigger>
             <DM.Portal>
-              <DM.Content align="end" sideOffset={6} className={MENU}>
-                <DM.Item className={ITEM} onSelect={() => {
-                  void verso.articles.markRead([article.id], false)
-                  patch({ isRead: false })
-                }}>
-                  标为未读
+              <DM.Content align="end" sideOffset={6} className={MENU_CLS}>
+                <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={() => t.start('retranslate')}>
+                  <span>重新翻译</span>
+                  <span className="text-xs text-faint">
+                    {hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '暂无译文'}
+                  </span>
                 </DM.Item>
-                <DM.Item className={ITEM} disabled={!article.url || fetchingFull} onSelect={fetchFull}>
-                  抓取全文 <span className="text-xs text-faint">只有摘要时用</span>
+                <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={t.clear}>
+                  <span>清除译文</span>
                 </DM.Item>
-                <DM.Item className={ITEM} disabled={!hasSome || status === 'running'} onSelect={() => t.start('retranslate')}>
-                  重新翻译
-                  <span className="text-xs text-faint">{hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '还没有译文'}</span>
-                </DM.Item>
-                <DM.Item className={ITEM} disabled={!hasSome || status === 'running'} onSelect={t.clear}>
-                  清除译文
-                </DM.Item>
-                <DM.Item className={ITEM} disabled={!article.url} onSelect={() => {
-                  void navigator.clipboard.writeText(article.url ?? '').then(() => toast('已复制链接'))
-                }}>
-                  复制链接
-                </DM.Item>
+                <DM.Separator className={MENU_SEP_CLS} />
+                {!untitled && (
+                  <DM.Item
+                    className={MENU_ITEM_CLS}
+                    onSelect={() => {
+                      void navigator.clipboard.writeText(article.title).then(() => toast('已复制标题'))
+                    }}
+                  >
+                    <span>复制标题</span>
+                  </DM.Item>
+                )}
+                {feed && (
+                  <DM.Item className={MENU_ITEM_CLS} onSelect={() => useUi.getState().setScope({ type: 'feed', id: feed.id })}>
+                    <span className="truncate">查看「{feed.title}」全部文章</span>
+                  </DM.Item>
+                )}
               </DM.Content>
             </DM.Portal>
           </DM.Root>
@@ -264,48 +407,152 @@ export function Reader(): React.JSX.Element {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <article className="mx-auto max-w-[680px] px-10 pb-20 pt-9">
-          <h1 className="m-0 font-serif text-[32px] font-bold leading-10 tracking-[-0.01em]">
-            {article.url ? (
-              <a href={article.url} className="text-ink no-underline hover:underline" target="_blank" rel="noreferrer">
-                {article.title}
-              </a>
-            ) : (
-              article.title
+      <div ref={scrollRef} onScroll={handleScroll} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-[920px] justify-center px-6">
+          <article key={article.id} className="verso-article-enter min-w-0 max-w-[680px] flex-1 px-4 pb-24 pt-8">
+            {!untitled && (
+              <h1 className="m-0 text-[27px] font-bold leading-normal">
+                {article.url ? (
+                  <a href={article.url} className="text-ink no-underline transition-opacity hover:opacity-85" target="_blank" rel="noreferrer">
+                    {article.title}
+                  </a>
+                ) : (
+                  article.title
+                )}
+              </h1>
             )}
-          </h1>
-          {showZh && v?.titleZh && <div lang="zh-CN" className="mt-2 text-xl font-medium leading-[30px] text-zh">{v.titleZh}</div>}
-          <div className="mt-3.5 text-[13px] text-faint">
-            {[article.author, fullDate(article.publishedAt), article.audio ? null : `预计阅读 ${readingMinutes(article.wordCount)} 分钟`].filter(Boolean).join(' · ')}
-          </div>
+            {showZh && v?.titleZh && !untitled && (
+              <div lang="zh-CN" className="mt-2 text-xl font-medium leading-[30px] text-zh">
+                {v.titleZh}
+              </div>
+            )}
 
-          {article.audio && (
-            <div className="mt-6">
-              <InlinePlayer episode={{ articleId: article.id, title: article.title, feedTitle: feed?.title ?? '', audio: article.audio }} />
+            <div className={cx('flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-faint', !untitled && 'mt-3.5')}>
+              {feed && (
+                <button
+                  type="button"
+                  onClick={() => useUi.getState().setScope({ type: 'feed', id: feed.id })}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent p-0 font-medium text-faint transition-colors hover:text-ink"
+                >
+                  <FeedIcon title={feed.title} iconUrl={feed.iconUrl} size={16} />
+                  <span>{feed.title}</span>
+                </button>
+              )}
+              {article.author && (
+                <span className="inline-flex items-center gap-1.5">
+                  <User size={16} className="shrink-0" aria-hidden />
+                  <span className="break-words font-medium">{article.author}</span>
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 tabular-nums" title={fullDate(article.publishedAt)}>
+                <CalendarClock size={16} className="shrink-0" aria-hidden />
+                <span>{relativeTime(article.publishedAt)}</span>
+              </span>
+              {article.audio ? (
+                article.audio.durationSec != null &&
+                article.audio.durationSec > 0 && (
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <Clock size={16} className="shrink-0" aria-hidden />
+                    <span>{humanDuration(article.audio.durationSec)}</span>
+                  </span>
+                )
+              ) : (
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <Clock size={16} className="shrink-0" aria-hidden />
+                  <span>预计阅读 {readingMinutes(article.wordCount)} 分钟</span>
+                </span>
+              )}
             </div>
-          )}
 
-          {summaryOnly && (
-            <div className="mt-6 flex items-center justify-between gap-3 rounded-[10px] bg-side px-3.5 py-2.5 text-[13px] text-muted">
-              <span>这篇只提供了摘要。</span>
-              <Button size="sm" loading={fetchingFull} onClick={fetchFull}>
-                抓取全文
-              </Button>
+            {article.audio && (
+              <div className="mt-6">
+                <InlinePlayer
+                  episode={{
+                    articleId: article.id,
+                    title: untitled ? displayTitle || '播客单集' : article.title,
+                    feedTitle: feed?.title ?? '',
+                    audio: article.audio
+                  }}
+                />
+              </div>
+            )}
+
+            {summaryOnly && (
+              <div className="mt-6 flex items-center justify-between gap-3 rounded-[10px] bg-side px-3.5 py-2.5 text-[13px] text-muted">
+                <span>这篇只提供了摘要。</span>
+                <Button size="sm" loading={fetchingFull} onClick={fetchFull}>
+                  抓取全文
+                </Button>
+              </div>
+            )}
+
+            <div
+              className="mt-7"
+              onClick={(e) => {
+                const target = e.target as HTMLElement
+                if (target.tagName === 'IMG' && !target.closest('a')) {
+                  const src = (target as HTMLImageElement).currentSrc || target.getAttribute('src')
+                  if (src) setLightboxSrc(src)
+                }
+              }}
+            >
+              <BilingualBody
+                html={v?.segmentedHtml ?? article.contentHtml}
+                blocks={v?.blocks ?? null}
+                running={status === 'running'}
+                showZh={showZh}
+                lang={translatable ? 'en' : undefined}
+                onRetry={t.retryBlock}
+              />
             </div>
-          )}
+          </article>
 
-          <div className="mt-7">
-            <BilingualBody
-              html={v?.segmentedHtml ?? article.contentHtml}
-              blocks={v?.blocks ?? null}
-              running={status === 'running'}
-              showZh={showZh}
-              onRetry={t.retryBlock}
-            />
-          </div>
-        </article>
+          {/* 右侧留白阅读进度指示（对齐 Folo 桌面端 0% 阅读指示器） */}
+          <aside aria-hidden className="hidden w-16 shrink-0 pt-10 xl:block">
+            <div className="sticky top-10 flex flex-col items-center gap-1.5 text-[11px] font-medium tabular-nums text-faint">
+              <div className="h-0.5 w-6 overflow-hidden rounded-full bg-line">
+                <div className="h-full bg-accent transition-[width] duration-150" style={{ width: `${scrollPct}%` }} />
+              </div>
+              <span>{scrollPct}%</span>
+            </div>
+          </aside>
+        </div>
       </div>
+
+      {/* 正文图片全屏灯箱预览 */}
+      <RDialog.Root open={lightboxSrc !== null} onOpenChange={(o) => !o && setLightboxSrc(null)}>
+        <RDialog.Portal>
+          <RDialog.Overlay className="verso-overlay fixed inset-0 z-50 bg-black/80 backdrop-blur-xs" />
+          <RDialog.Content
+            aria-describedby={undefined}
+            onClick={() => setLightboxSrc(null)}
+            className="verso-dialog fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center p-8 outline-none"
+          >
+            <RDialog.Title className="sr-only">图片预览</RDialog.Title>
+            {lightboxSrc && (
+              <img
+                src={lightboxSrc}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+              />
+            )}
+            <RDialog.Close asChild>
+              <button
+                type="button"
+                aria-label="关闭图片预览"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setLightboxSrc(null)
+                }}
+                className="fixed right-5 top-5 flex size-9 cursor-pointer items-center justify-center rounded-full border-0 bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/25"
+              >
+                <X size={18} />
+              </button>
+            </RDialog.Close>
+          </RDialog.Content>
+        </RDialog.Portal>
+      </RDialog.Root>
 
       <Dialog
         open={confirmLong}
