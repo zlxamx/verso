@@ -5,6 +5,7 @@ import type { MainDeps } from '../../deps'
 import { extractArticleFullText } from './fulltext'
 import { fetchText, httpStatusToFailure } from './http'
 import { parseFeedContent } from './parser'
+import { findSiteIcon } from './siteicon'
 import { PODCAST_KEEP, REFRESH_CONCURRENCY, type FeedRow } from './types'
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8'
@@ -31,6 +32,22 @@ function prunePodcast(deps: MainDeps, feedId: number): void {
     .run(feedId, feedId, PODCAST_KEEP)
 }
 
+/** 本次运行里已经找过站点图标的源，找不到也不再每次刷新都去请求 */
+const iconLookedUp = new Set<string>()
+
+/** 订阅源没有图标时到站点补一个；失败静默。按订阅地址去重（feed id 删除后可能被复用） */
+async function fillSiteIcon(deps: MainDeps, feed: FeedRow, siteUrl: string): Promise<void> {
+  if (iconLookedUp.has(feed.feed_url)) return
+  iconLookedUp.add(feed.feed_url)
+  const iconUrl = await findSiteIcon(deps, siteUrl)
+  if (!iconUrl) return
+  try {
+    deps.db.prepare('UPDATE feeds SET icon_url = ? WHERE id = ? AND icon_url IS NULL').run(iconUrl, feed.id)
+  } catch {
+    // 忽略数据库已关闭等清理期异常
+  }
+}
+
 /** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
 export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<SingleRefreshOutcome> {
   try {
@@ -47,6 +64,7 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
         .prepare('UPDATE feeds SET last_fetched_at = ?, last_error = NULL WHERE id = ?')
         .run(now, feed.id)
       prunePodcast(deps, feed.id)
+      if (!feed.icon_url) await fillSiteIcon(deps, feed, feed.site_url ?? new URL('/', feed.feed_url).toString())
       return { added: 0, error: null }
     }
 
@@ -121,6 +139,10 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
       prunePodcast(deps, feed.id)
       return addedItems
     })
+
+    if (!feed.icon_url && !parsed.iconUrl) {
+      await fillSiteIcon(deps, feed, parsed.siteUrl ?? feed.site_url ?? new URL('/', feed.feed_url).toString())
+    }
 
     if (feed.always_full_text === 1 && inserted.length > 0) {
       const updateFullTextStmt = deps.db.prepare(

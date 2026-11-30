@@ -46,7 +46,7 @@ function buildCandidate(
   }
 }
 
-function extractHtmlLinks(html: string, pageUrl: string): { feedUrls: string[]; iconUrl: string | null } {
+export function extractHtmlLinks(html: string, pageUrl: string): { feedUrls: string[]; iconUrl: string | null } {
   const { document } = parseHTML(html)
   const linkElements = document.querySelectorAll('link[href]')
   const feedUrls: string[] = []

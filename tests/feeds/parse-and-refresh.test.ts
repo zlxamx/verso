@@ -398,8 +398,8 @@ describe('刷新去重', () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => (release = r))
     const deps = makeDeps({
-      fetch: (async () => {
-        calls++
+      fetch: (async (input: string | URL | Request) => {
+        if (String(input) === 'https://t.test/rss') calls++ // 只数订阅源请求（站点图标查找也会发请求）
         await gate
         return new Response('<rss version="2.0"><channel><title>T</title><item><title>A</title><guid>a</guid></item></channel></rss>', {
           headers: { 'content-type': 'application/rss+xml' }
@@ -581,5 +581,38 @@ describe('文章首图提取（imageUrl）', () => {
     expect(art?.audio).toBeNull()
     expect(pod?.imageUrl).toBeNull()
     expect(pod?.audio?.coverUrl).toBe('https://mix.example.com/pod-cover.jpg')
+  })
+})
+
+describe('订阅源没带图标时到站点补图标', () => {
+  const noIconRss = (site: string): string => `<?xml version="1.0"?><rss version="2.0"><channel><title>No Icon</title><link>${site}</link>
+    <item><title>a</title><guid>a</guid></item></channel></rss>`
+
+  it('从首页 <link rel=icon>（不带引号）取图标', async () => {
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://a.test/rss': () => makeResponse(noIconRss('https://a.test/'), { headers: { 'content-type': 'application/rss+xml' } }),
+        'https://a.test/': () => makeResponse('<html><head><link rel=icon href=/favicon.png></head></html>', { headers: { 'content-type': 'text/html' } })
+      })
+    })
+    const feed = await createFeedHandlers(deps)['feeds.add']({ feedUrl: 'https://a.test/rss', title: 'A', folderId: null, alwaysFullText: false })
+    expect(feed.iconUrl).toBe('https://a.test/favicon.png')
+  })
+
+  it('首页没声明时退回 /favicon.ico，不是图片则不写', async () => {
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://b.test/rss': () => makeResponse(noIconRss('https://b.test/blog/'), { headers: { 'content-type': 'application/rss+xml' } }),
+        'https://b.test/blog/': () => makeResponse('<html></html>', { headers: { 'content-type': 'text/html' } }),
+        'https://b.test/favicon.ico': () => makeResponse('x', { headers: { 'content-type': 'image/x-icon' } }),
+        'https://c.test/rss': () => makeResponse(noIconRss('https://c.test/'), { headers: { 'content-type': 'application/rss+xml' } }),
+        'https://c.test/favicon.ico': () => makeResponse('<html>404</html>', { headers: { 'content-type': 'text/html' } })
+      })
+    })
+    const h = createFeedHandlers(deps)
+    const b = await h['feeds.add']({ feedUrl: 'https://b.test/rss', title: 'B', folderId: null, alwaysFullText: false })
+    expect(b.iconUrl).toBe('https://b.test/favicon.ico')
+    const c = await h['feeds.add']({ feedUrl: 'https://c.test/rss', title: 'C', folderId: null, alwaysFullText: false })
+    expect(c.iconUrl).toBeNull()
   })
 })
