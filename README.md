@@ -23,7 +23,11 @@
 
 ## 安装
 
-目前只提供从源码构建，适用于 Apple Silicon 的 Mac。
+适用于 Apple Silicon（M 系列芯片）的 Mac。
+
+**直接下载**：到 [Releases](https://github.com/zlxamx/verso/releases/latest) 下载最新的 `Verso-<版本>-arm64.dmg`，打开后把 Verso 拖进「应用程序」。
+
+**从源码构建**：
 
 ```bash
 git clone https://github.com/zlxamx/verso.git
