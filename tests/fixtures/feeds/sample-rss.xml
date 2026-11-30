@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Minimal Tech RSS</title>
+    <link>https://tech.example.com/</link>
+    <description>Synthetic RSS 2.0 fixture for tests</description>
+    <image>
+      <url>https://tech.example.com/logo.png</url>
+      <title>Minimal Tech RSS</title>
+      <link>https://tech.example.com/</link>
+    </image>
+    <item>
+      <title>First RSS Post</title>
+      <link>https://tech.example.com/posts/first-post</link>
+      <guid>rss-guid-1</guid>
+      <dc:creator>Alice Tester</dc:creator>
+      <pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Short description that should be overridden.</p>]]></description>
+      <content:encoded><![CDATA[<p>Full encoded body with <a href="/docs/guide">relative link</a> and <img src="../images/pic.png" alt="pic" />.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Link Fallback Guid Post</title>
+      <link>https://tech.example.com/posts/second-post</link>
+      <pubDate>Sun, 22 Nov 2026 09:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Summary only body with 中文测试内容 here.</p>]]></description>
+    </item>
+    <item>
+      <title>Hash Fallback Guid Post</title>
+      <pubDate>Sat, 21 Nov 2026 08:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Neither guid nor link is present on this item.</p>]]></description>
+    </item>
+  </channel>
+</rss>

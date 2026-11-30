@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>Sample Subscriptions</title>
+  </head>
+  <body>
+    <outline text="Tech" title="Tech">
+      <outline type="rss" text="Feed Alpha" title="Feed Alpha" xmlUrl="https://alpha.example.com/rss.xml" htmlUrl="https://alpha.example.com/" />
+      <outline type="rss" text="Feed Beta" title="Feed Beta" xmlUrl="https://beta.example.com/atom.xml" htmlUrl="https://beta.example.com/" />
+    </outline>
+    <outline text="AI" title="AI">
+      <outline type="rss" text="Feed Gamma" title="Feed Gamma" xmlUrl="https://gamma.example.com/feed.json" htmlUrl="https://gamma.example.com/" />
+    </outline>
+    <outline text="Podcasts" title="Podcasts">
+      <outline type="rss" text="Feed Delta" title="Feed Delta" xmlUrl="https://delta.example.com/podcast.xml" htmlUrl="https://delta.example.com/" />
+    </outline>
+    <outline type="rss" text="Top Level Feed" title="Top Level Feed" xmlUrl="https://top.example.com/feed" htmlUrl="https://top.example.com/" />
+  </body>
+</opml>
