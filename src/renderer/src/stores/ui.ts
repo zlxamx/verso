@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Scope } from '@shared/api'
+import type { ArticleListItem, Scope } from '@shared/api'
 
 export type SettingsTab = 'general' | 'appearance' | 'subscriptions' | 'translation' | 'about'
 
@@ -21,7 +21,13 @@ interface UiState {
   addFeedOpen: boolean
   editFeedId: number | null
   toasts: Toast[]
+  /** 只刷新计数（侧栏数字），不重载列表——标已读、加星时用，避免文章当场从列表里消失 */
+  countsVersion: number
+  /** 列表里对单篇文章的就地修改（已读、星标、翻译状态），切换范围时清空 */
+  patches: Record<number, Partial<ArticleListItem>>
 
+  bumpCounts(): void
+  patchArticle(id: number, patch: Partial<ArticleListItem>): void
   setScope(scope: Scope): void
   setUnreadOnly(v: boolean): void
   selectArticle(id: number | null): void
@@ -45,9 +51,13 @@ export const useUi = create<UiState>((set) => ({
   addFeedOpen: false,
   editFeedId: null,
   toasts: [],
+  countsVersion: 0,
+  patches: {},
 
-  setScope: (scope) => set({ scope, selectedArticleId: null }),
-  setUnreadOnly: (unreadOnly) => set({ unreadOnly }),
+  bumpCounts: () => set((s) => ({ countsVersion: s.countsVersion + 1 })),
+  patchArticle: (id, patch) => set((s) => ({ patches: { ...s.patches, [id]: { ...s.patches[id], ...patch } } })),
+  setScope: (scope) => set({ scope, selectedArticleId: null, patches: {} }),
+  setUnreadOnly: (unreadOnly) => set({ unreadOnly, patches: {} }),
   selectArticle: (selectedArticleId) => set({ selectedArticleId }),
   invalidate: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
   openSettings: (tab) => set((s) => ({ settings: { open: true, tab: tab ?? s.settings.tab } })),

@@ -390,3 +390,29 @@ describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 
     expect(maxInFlight).toBeGreaterThanOrEqual(2)
   })
 })
+
+describe('刷新去重', () => {
+  it('同一个源上一轮没结束时再次刷新会被忽略，只发一次请求', async () => {
+    let calls = 0
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const deps = makeDeps({
+      fetch: (async () => {
+        calls++
+        await gate
+        return new Response('<rss version="2.0"><channel><title>T</title><item><title>A</title><guid>a</guid></item></channel></rss>', {
+          headers: { 'content-type': 'application/rss+xml' }
+        })
+      }) as unknown as typeof fetch
+    })
+    deps.db.prepare("INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'T', 'https://t.test/rss', 0)").run()
+    const h = createFeedHandlers(deps)
+    await h['feeds.refresh']()
+    await h['feeds.refresh']()
+    await new Promise((r) => setTimeout(r, 10))
+    release()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(calls).toBe(1)
+    expect(deps.events.filter((e) => e.channel === 'feeds:refresh-done')).toHaveLength(1)
+  })
+})

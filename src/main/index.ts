@@ -40,6 +40,7 @@ function createWindow(): BrowserWindow {
   win.webContents.on('will-navigate', (event, url) => {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (devUrl && url.startsWith(devUrl)) return
+    if (url === win.webContents.getURL()) return // 允许重新加载自身
     event.preventDefault()
     if (isSafeExternal(url)) void shell.openExternal(url)
   })
@@ -79,13 +80,32 @@ app.whenReady().then(() => {
     decrypt: (cipher) => safeStorage.decryptString(Buffer.from(cipher, 'base64'))
   })
 
-  registerHandlers(
-    createHandlers(deps, settings, {
-      openExternal: (url) => void shell.openExternal(url),
-      openDataDir: () => void shell.openPath(dataDir),
-      version: () => app.getVersion()
-    })
-  )
+  const handlers = createHandlers(deps, settings, {
+    openExternal: (url) => void shell.openExternal(url),
+    openDataDir: () => void shell.openPath(dataDir),
+    version: () => app.getVersion()
+  })
+
+  // 定时刷新（AC-M3-03）：按设置的间隔刷新全部订阅；改了间隔立即生效。刷新不会触发翻译。
+  let timer: NodeJS.Timeout | undefined
+  const refreshAll = (): void => {
+    void Promise.resolve(handlers['feeds.refresh']()).catch((err: unknown) => console.error('[verso] scheduled refresh', err))
+  }
+  const schedule = (): void => {
+    clearInterval(timer)
+    const min = settings.get().refreshIntervalMin
+    if (min > 0) timer = setInterval(refreshAll, min * 60_000)
+  }
+  const update = handlers['settings.update']
+  handlers['settings.update'] = (patch) => {
+    const out = update(patch)
+    if (patch.refreshIntervalMin !== undefined) schedule()
+    return out
+  }
+  schedule()
+  if (settings.get().refreshIntervalMin > 0) setTimeout(refreshAll, 5_000) // 启动后先刷新一次
+
+  registerHandlers(handlers)
 
   createWindow()
   app.on('activate', () => {

@@ -133,8 +133,14 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
   }
 }
 
+/** 正在刷新的订阅源：同一个源刷新没结束时再次触发会被忽略 */
+const inFlight = new Set<number>()
+
 /** 并发（最多 4 个）刷新一组订阅源，逐个推送进度并在结束后推送结果 */
-export function startRefreshPool(deps: MainDeps, feeds: FeedRow[]): void {
+export function startRefreshPool(deps: MainDeps, requested: FeedRow[]): void {
+  if (requested.length > 0 && requested.every((f) => inFlight.has(f.id))) return // 都在刷新中，等那一轮结束即可
+  const feeds = requested.filter((f) => !inFlight.has(f.id))
+  for (const f of feeds) inFlight.add(f.id)
   const total = feeds.length
 
   const run = async (): Promise<void> => {
@@ -155,7 +161,7 @@ export function startRefreshPool(deps: MainDeps, feeds: FeedRow[]): void {
         const feed = feeds[idx]
         if (!feed) return
 
-        const outcome = await fetchAndStoreFeed(deps, feed)
+        const outcome = await fetchAndStoreFeed(deps, feed).finally(() => inFlight.delete(feed.id))
         totalAdded += outcome.added
         if (outcome.error) {
           failed.push({ feedId: feed.id, error: outcome.error })

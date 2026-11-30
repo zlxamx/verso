@@ -9,6 +9,7 @@ import { Reader } from './features/reader/Reader'
 import { SettingsDialog } from './features/settings/SettingsDialog'
 import { Sidebar } from './features/sidebar/Sidebar'
 import { call, verso } from './lib/api'
+import { useFeedsSync } from './stores/feeds'
 import { useUi } from './stores/ui'
 
 /** 主题跟随设置；设置改了之后会调用 invalidate()，这里随 dataVersion 重新读取 */
@@ -33,6 +34,7 @@ function useTheme(): void {
 
 export function App(): React.JSX.Element {
   useTheme()
+  useFeedsSync()
   return (
     <div className="flex h-full overflow-hidden bg-bg text-ink">
       <Sidebar />

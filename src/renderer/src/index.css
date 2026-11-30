@@ -103,3 +103,172 @@ textarea {
 .animate-verso-pulse {
   animation: verso-pulse 1.4s ease-in-out infinite;
 }
+
+/* ---------- 正文排版（设计稿：英文衬线 17/28，译文无衬线 15/26） ---------- */
+.verso-article {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 28px;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.verso-article > * + *,
+.verso-article p + p {
+  margin-top: 18px;
+}
+.verso-article p {
+  margin: 0;
+}
+.verso-article p + *,
+.verso-article * + p {
+  margin-top: 18px;
+}
+.verso-article h1,
+.verso-article h2,
+.verso-article h3,
+.verso-article h4 {
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 28px 0 10px;
+}
+.verso-article h1 {
+  font-size: 26px;
+}
+.verso-article h2 {
+  font-size: 22px;
+}
+.verso-article h3 {
+  font-size: 19px;
+}
+.verso-article a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  text-underline-offset: 2px;
+}
+.verso-article img,
+.verso-article video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 20px auto;
+  border-radius: 8px;
+}
+.verso-article figure {
+  margin: 24px 0;
+}
+.verso-article figcaption {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-faint);
+  text-align: center;
+}
+.verso-article blockquote {
+  margin: 20px 0;
+  padding: 2px 0 2px 18px;
+  border-left: 3px solid var(--color-line);
+  color: var(--color-muted);
+}
+.verso-article ul,
+.verso-article ol {
+  padding-left: 1.4em;
+  margin: 16px 0;
+}
+.verso-article li + li {
+  margin-top: 6px;
+}
+.verso-article code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--color-code);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.verso-article pre {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 21px;
+  background: var(--color-code);
+  border-radius: 10px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.verso-article pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.verso-article table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  font-size: 15px;
+}
+.verso-article td,
+.verso-article th {
+  border: 1px solid var(--color-line);
+  padding: 6px 10px;
+}
+.verso-article hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  margin: 28px 0;
+}
+
+/* 译文 */
+.verso-article .verso-zh {
+  display: block;
+  margin-top: 6px;
+  font-family: 'PingFang SC', 'Noto Sans SC', var(--font-sans);
+  font-size: 15px;
+  line-height: 26px;
+  font-weight: 400;
+  color: var(--color-zh);
+}
+.verso-article .verso-zh-heading {
+  font-size: 17px;
+  font-weight: 500;
+  margin-top: -4px;
+  margin-bottom: 10px;
+}
+.verso-article .verso-zh-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  animation: verso-pulse 1.4s ease-in-out infinite;
+}
+.verso-article .verso-zh-pending span {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--color-skel);
+  width: 92%;
+}
+.verso-article .verso-zh-pending span + span {
+  width: 64%;
+}
+.verso-article .verso-zh-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+.verso-article .verso-zh-failed button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-ink);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+.verso-article span[data-verso-lead] + .verso-zh {
+  margin-bottom: 6px;
+}
+.verso-hide-zh .verso-zh {
+  display: none !important;
+}
