@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Minimal Podcast Show</title>
+    <link>https://pod.example.com/</link>
+    <description>Synthetic podcast feed</description>
+    <itunes:image href="https://pod.example.com/channel-cover.jpg" />
+    <item>
+      <title>Episode 1 - HH:MM:SS</title>
+      <link>https://pod.example.com/ep1</link>
+      <guid>pod-ep-1</guid>
+      <pubDate>Tue, 24 Nov 2026 07:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Show notes for episode one.</p>]]></description>
+      <enclosure url="https://pod.example.com/thumb1.jpg" length="1024" type="image/jpeg" />
+      <enclosure url="https://pod.example.com/ep1.mp3" length="99999" type="audio/mpeg" />
+      <itunes:duration>1:05:30</itunes:duration>
+      <itunes:image href="https://pod.example.com/ep1-cover.jpg" />
+    </item>
+    <item>
+      <title>Episode 2 - MM:SS</title>
+      <link>https://pod.example.com/ep2</link>
+      <guid>pod-ep-2</guid>
+      <pubDate>Mon, 23 Nov 2026 07:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Show notes for episode two.</p>]]></description>
+      <enclosure url="/audio/ep2.m4a" length="88888" type="audio/mp4" />
+      <itunes:duration>42:15</itunes:duration>
+    </item>
+    <item>
+      <title>Episode 3 - Seconds</title>
+      <link>https://pod.example.com/ep3</link>
+      <guid>pod-ep-3</guid>
+      <pubDate>Sun, 22 Nov 2026 07:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Show notes for episode three.</p>]]></description>
+      <enclosure url="https://pod.example.com/ep3.ogg" length="77777" type="audio/ogg" />
+      <itunes:duration>360</itunes:duration>
+    </item>
+  </channel>
+</rss>

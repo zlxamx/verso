@@ -1,0 +1,392 @@
+import { describe, expect, it } from 'vitest'
+import type { VersoEvents } from '@shared/api'
+import { VersoFailure } from '@shared/errors'
+import { createFeedHandlers } from '../../src/main/services/feeds'
+import { makeDeps } from '../helpers'
+import { createMockFetch, makeResponse, readFixture, waitForEvent } from './mock-fetch'
+
+describe('订阅源解析：RSS 2.0 / Atom / JSON Feed / 播客', () => {
+  it('正确解析 RSS 2.0（正文优先级、相对路径补全、三级 guid 回退、词数估算）', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://tech.example.com/rss.xml': () =>
+          makeResponse(rssXml, { url: 'https://tech.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://tech.example.com/rss.xml',
+      title: 'Minimal Tech RSS',
+      folderId: null,
+      alwaysFullText: false
+    })
+    expect(feed.unread).toBe(3)
+    expect(feed.siteUrl).toBe('https://tech.example.com/')
+    expect(feed.iconUrl).toBe('https://tech.example.com/logo.png')
+    expect(feed.lastError).toBeNull()
+
+    const page = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    expect(page.items).toHaveLength(3)
+
+    const first = await handlers['articles.get'](page.items[0]!.id)
+    expect(first.title).toBe('First RSS Post')
+    expect(first.author).toBe('Alice Tester')
+    // content:encoded 优先于 description，且相对路径已补全为绝对路径
+    expect(first.contentHtml).toContain('Full encoded body')
+    expect(first.contentHtml).not.toContain('Short description')
+    expect(first.contentHtml).toContain('href="https://tech.example.com/docs/guide"')
+    expect(first.contentHtml).toContain('src="https://tech.example.com/images/pic.png"')
+
+    const second = await handlers['articles.get'](page.items[1]!.id)
+    expect(second.title).toBe('Link Fallback Guid Post')
+    // "Summary only body with 中文测试内容 here." -> 5 英文词 + 6 中文/2 = 8
+    expect(second.wordCount).toBe(8)
+
+    const third = await handlers['articles.get'](page.items[2]!.id)
+    expect(third.title).toBe('Hash Fallback Guid Post')
+    expect(third.url).toBeNull()
+    expect(third.snippet.length).toBeLessThanOrEqual(200)
+  })
+
+  it('超过 200 字符的正文生成 snippet 时自动截断到最多 200 字符', async () => {
+    const longBody = 'a'.repeat(350)
+    const longSnippetRss = `<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0"><channel><title>Long Snippet</title><link>https://snip.example.com/</link>
+      <item><title>Long</title><guid>snip-1</guid><description><![CDATA[<p>${longBody}</p>]]></description></item>
+      </channel></rss>`
+
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://snip.example.com/rss.xml': () => makeResponse(longSnippetRss, { url: 'https://snip.example.com/rss.xml' })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://snip.example.com/rss.xml',
+      title: 'Long Snippet',
+      folderId: null,
+      alwaysFullText: false
+    })
+    const list = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    expect(list.items[0]?.snippet.length).toBe(200)
+  })
+
+  it('正确解析 Atom 1.0 与 JSON Feed 1.1', async () => {
+    const atomXml = readFixture('sample-atom.xml')
+    const jsonFeed = readFixture('sample-jsonfeed.json')
+
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://atom.example.com/atom.xml': () =>
+          makeResponse(atomXml, { url: 'https://atom.example.com/atom.xml', headers: { 'content-type': 'application/atom+xml' } }),
+        'https://json.example.com/feed.json': () =>
+          makeResponse(jsonFeed, { url: 'https://json.example.com/feed.json', headers: { 'content-type': 'application/feed+json' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const atomFeed = await handlers['feeds.add']({
+      feedUrl: 'https://atom.example.com/atom.xml',
+      title: 'Minimal Atom Journal',
+      folderId: null,
+      alwaysFullText: false
+    })
+    const atomList = await handlers['articles.list']({ scope: { type: 'feed', id: atomFeed.id }, unreadOnly: false })
+    expect(atomList.items).toHaveLength(2)
+
+    const atom1 = await handlers['articles.get'](atomList.items[0]!.id)
+    expect(atom1.author).toBe('Bob Writer')
+    expect(atom1.url).toBe('https://atom.example.com/articles/atom-1')
+    expect(atom1.contentHtml).toContain('href="https://atom.example.com/articles/sub/ref.html"')
+    expect(atom1.contentHtml).toContain('src="https://atom.example.com/assets/hero.jpg"')
+
+    const atom2 = await handlers['articles.get'](atomList.items[1]!.id)
+    expect(atom2.contentHtml).toContain('Only a summary is provided')
+
+    const jFeed = await handlers['feeds.add']({
+      feedUrl: 'https://json.example.com/feed.json',
+      title: 'Minimal JSON Feed',
+      folderId: null,
+      alwaysFullText: false
+    })
+    expect(jFeed.iconUrl).toBe('https://json.example.com/favicon-512.png')
+    const jList = await handlers['articles.list']({ scope: { type: 'feed', id: jFeed.id }, unreadOnly: false })
+    expect(jList.items).toHaveLength(2)
+
+    const j1 = await handlers['articles.get'](jList.items[0]!.id)
+    expect(j1.author).toBe('Carol Dev')
+    expect(j1.contentHtml).toContain('href="https://json.example.com/about"')
+    expect(j1.contentHtml).toContain('src="https://json.example.com/posts/img/chart.png"')
+
+    const j2 = await handlers['articles.get'](jList.items[1]!.id)
+    expect(j2.audio).toEqual({
+      url: 'https://json.example.com/media/ep2.mp3',
+      durationSec: 185,
+      coverUrl: 'https://json.example.com/favicon-512.png'
+    })
+  })
+
+  it('正确解析播客的第一个 audio/* enclosure、三种时长格式及封面回退', async () => {
+    const podXml = readFixture('sample-podcast.xml')
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://pod.example.com/podcast.xml': () =>
+          makeResponse(podXml, { url: 'https://pod.example.com/podcast.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://pod.example.com/podcast.xml',
+      title: 'Minimal Podcast Show',
+      folderId: null,
+      alwaysFullText: false
+    })
+
+    const list = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    expect(list.items).toHaveLength(3)
+
+    // Episode 1: 跳过 image/jpeg，取 audio/mpeg；hh:mm:ss = 1:05:30 -> 3930；单集封面优先
+    expect(list.items[0]?.audio).toEqual({
+      url: 'https://pod.example.com/ep1.mp3',
+      durationSec: 3930,
+      coverUrl: 'https://pod.example.com/ep1-cover.jpg'
+    })
+
+    // Episode 2: 相对路径音频 URL 补全；mm:ss = 42:15 -> 2535；回退频道封面
+    expect(list.items[1]?.audio).toEqual({
+      url: 'https://pod.example.com/audio/ep2.m4a',
+      durationSec: 2535,
+      coverUrl: 'https://pod.example.com/channel-cover.jpg'
+    })
+
+    // Episode 3: 纯秒数 360；回退频道封面
+    expect(list.items[2]?.audio).toEqual({
+      url: 'https://pod.example.com/ep3.ogg',
+      durationSec: 360,
+      coverUrl: 'https://pod.example.com/channel-cover.jpg'
+    })
+  })
+})
+
+describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 05 / 06）', () => {
+  it('连续刷新两次不重复入库，且保留已读、星标和译文字段（AC-M1-03）', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://tech.example.com/rss.xml': () =>
+          makeResponse(rssXml, { url: 'https://tech.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://tech.example.com/rss.xml',
+      title: 'Minimal Tech RSS',
+      folderId: null,
+      alwaysFullText: false
+    })
+
+    const initialList = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    const firstId = initialList.items[0]!.id
+    await handlers['articles.markRead']([firstId], true)
+    await handlers['articles.star'](firstId, true)
+    // 模拟翻译模块已写入 title_zh 和 translation_state
+    deps.db
+      .prepare("UPDATE articles SET title_zh = '第一篇中文标题', translation_state = 'done' WHERE id = ?")
+      .run(firstId)
+
+    deps.clock.t += 60_000
+    const evStart = deps.events.length
+    handlers['feeds.refresh'](feed.id)
+    const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    expect(done).toEqual({ added: 0, failed: [] })
+
+    const afterList = await handlers['articles.list']({ scope: { type: 'feed', id: feed.id }, unreadOnly: false })
+    expect(afterList.items).toHaveLength(3)
+    const firstAfter = afterList.items.find((a) => a.id === firstId)
+    expect(firstAfter?.isRead).toBe(true)
+    expect(firstAfter?.isStarred).toBe(true)
+    expect(firstAfter?.titleZh).toBe('第一篇中文标题')
+    expect(firstAfter?.translationState).toBe('done')
+  })
+
+  it('刷新时发送 ETag / Last-Modified，收到 304 不解析、不写文章，仅更新 last_fetched_at（AC-M1-04）', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    let callCount = 0
+    let seenIfNoneMatch: string | null = null
+    let seenIfModifiedSince: string | null = null
+
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://cache.example.com/rss.xml': (_url, init) => {
+          callCount++
+          const headers = new Headers(init?.headers)
+          if (callCount === 1) {
+            return makeResponse(rssXml, {
+              url: 'https://cache.example.com/rss.xml',
+              headers: {
+                'content-type': 'application/rss+xml',
+                etag: '"v1-etag"',
+                'last-modified': 'Mon, 23 Nov 2026 10:00:00 GMT'
+              }
+            })
+          }
+          seenIfNoneMatch = headers.get('if-none-match')
+          seenIfModifiedSince = headers.get('if-modified-since')
+          return makeResponse('', { status: 304, url: 'https://cache.example.com/rss.xml' })
+        }
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const feed = await handlers['feeds.add']({
+      feedUrl: 'https://cache.example.com/rss.xml',
+      title: 'Cached RSS',
+      folderId: null,
+      alwaysFullText: false
+    })
+    const firstFetchedAt = feed.lastFetchedAt
+    expect(firstFetchedAt).toBe(deps.clock.t)
+
+    deps.clock.t += 120_000
+    const evStart = deps.events.length
+    handlers['feeds.refresh'](feed.id)
+    const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    expect(done).toEqual({ added: 0, failed: [] })
+    expect(seenIfNoneMatch).toBe('"v1-etag"')
+    expect(seenIfModifiedSince).toBe('Mon, 23 Nov 2026 10:00:00 GMT')
+
+    const listed = (await handlers['feeds.list']()).feeds.find((f) => f.id === feed.id)
+    expect(listed?.lastFetchedAt).toBe(deps.clock.t)
+    expect(listed?.lastError).toBeNull()
+  })
+
+  it('坏源刷新失败写入 last_error，不影响其他源正常更新，恢复后清空 last_error（AC-M1-05）', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    let badFeedBroken = true
+
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://good.example.com/rss.xml': () =>
+          makeResponse(rssXml, { url: 'https://good.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } }),
+        'https://bad.example.com/nope.xml': () =>
+          badFeedBroken
+            ? makeResponse('Not Found', { status: 404, url: 'https://bad.example.com/nope.xml' })
+            : makeResponse(rssXml, { url: 'https://bad.example.com/nope.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    const goodFeed = await handlers['feeds.add']({
+      feedUrl: 'https://good.example.com/rss.xml',
+      title: 'Good Feed',
+      folderId: null,
+      alwaysFullText: false
+    })
+    const badFeed = await handlers['feeds.add']({
+      feedUrl: 'https://bad.example.com/nope.xml',
+      title: 'Bad Feed',
+      folderId: null,
+      alwaysFullText: false
+    })
+
+    expect(goodFeed.lastError).toBeNull()
+    expect(badFeed.lastError?.code).toBe('FEED_NOT_FOUND')
+
+    const evStart = deps.events.length
+    handlers['feeds.refresh']()
+    const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    expect(done.failed).toHaveLength(1)
+    expect(done.failed[0]?.feedId).toBe(badFeed.id)
+    expect(done.failed[0]?.error.code).toBe('FEED_NOT_FOUND')
+
+    const progressEvents = deps.events
+      .slice(evStart)
+      .filter((e) => e.channel === 'feeds:refresh-progress')
+      .map((e) => e.payload)
+    expect(progressEvents).toEqual([
+      { done: 1, total: 2 },
+      { done: 2, total: 2 }
+    ])
+
+    // 坏源恢复后再刷一次，last_error 应清空
+    badFeedBroken = false
+    const evStart2 = deps.events.length
+    handlers['feeds.refresh'](badFeed.id)
+    const done2 = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart2)
+    expect(done2.failed).toEqual([])
+    expect(done2.added).toBe(3)
+    const badFeedAfter = (await handlers['feeds.list']()).feeds.find((f) => f.id === badFeed.id)
+    expect(badFeedAfter?.lastError).toBeNull()
+  })
+
+  it('重复订阅同一个 feed_url 抛出 DUPLICATE（AC-M1-06）', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://dup.example.com/rss.xml': () =>
+          makeResponse(rssXml, { url: 'https://dup.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } })
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+
+    await handlers['feeds.add']({
+      feedUrl: 'https://dup.example.com/rss.xml',
+      title: 'Dup Feed',
+      folderId: null,
+      alwaysFullText: false
+    })
+
+    await expect(
+      handlers['feeds.add']({
+        feedUrl: 'https://dup.example.com/rss.xml',
+        title: 'Dup Feed Again',
+        folderId: null,
+        alwaysFullText: false
+      })
+    ).rejects.toSatisfy((err: unknown) => err instanceof VersoFailure && err.code === 'DUPLICATE' && err.message.includes('已经订阅'))
+  })
+
+  it('全量刷新立即返回且最多同时并发 4 个源', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    let inFlight = 0
+    let maxInFlight = 0
+    let delayEnabled = false
+
+    const deps = makeDeps({
+      fetch: (async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        if (delayEnabled) {
+          inFlight++
+          if (inFlight > maxInFlight) maxInFlight = inFlight
+          await new Promise((r) => setTimeout(r, 20))
+          inFlight--
+        }
+        return makeResponse(rssXml, { url, headers: { 'content-type': 'application/rss+xml' } })
+      }) as unknown as typeof fetch
+    })
+    const handlers = createFeedHandlers(deps)
+
+    for (let i = 1; i <= 6; i++) {
+      await handlers['feeds.add']({
+        feedUrl: `https://pool${i}.example.com/rss.xml`,
+        title: `Pool Feed ${i}`,
+        folderId: null,
+        alwaysFullText: false
+      })
+    }
+
+    delayEnabled = true
+    const evStart = deps.events.length
+    const ret = handlers['feeds.refresh']()
+    expect(ret).toBeUndefined()
+
+    const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    expect(done.failed).toEqual([])
+    expect(maxInFlight).toBeLessThanOrEqual(4)
+    expect(maxInFlight).toBeGreaterThanOrEqual(2)
+  })
+})

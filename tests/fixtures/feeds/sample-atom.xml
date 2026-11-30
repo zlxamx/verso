@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Minimal Atom Journal</title>
+  <link href="https://atom.example.com/" rel="alternate" />
+  <link href="https://atom.example.com/atom.xml" rel="self" />
+  <icon>https://atom.example.com/icon.png</icon>
+  <updated>2026-11-24T12:00:00Z</updated>
+  <entry>
+    <id>urn:uuid:atom-entry-1</id>
+    <title>Atom Full Content Entry</title>
+    <link href="/articles/atom-1" rel="alternate" />
+    <author><name>Bob Writer</name></author>
+    <published>2026-11-24T12:00:00Z</published>
+    <summary>Brief atom summary.</summary>
+    <content type="html"><![CDATA[<p>Detailed atom content with <a href="sub/ref.html">nested link</a> and <img src="/assets/hero.jpg" />.</p>]]></content>
+  </entry>
+  <entry>
+    <id>urn:uuid:atom-entry-2</id>
+    <title>Atom Summary Only Entry</title>
+    <link href="https://atom.example.com/articles/atom-2" rel="alternate" />
+    <updated>2026-11-23T12:00:00Z</updated>
+    <summary type="html"><![CDATA[<p>Only a summary is provided in this entry.</p>]]></summary>
+  </entry>
+</feed>

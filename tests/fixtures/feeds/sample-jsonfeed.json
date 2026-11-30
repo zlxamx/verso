@@ -1,0 +1,31 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Minimal JSON Feed",
+  "home_page_url": "https://json.example.com/",
+  "feed_url": "https://json.example.com/feed.json",
+  "icon": "/favicon-512.png",
+  "items": [
+    {
+      "id": "json-item-1",
+      "url": "https://json.example.com/posts/one",
+      "title": "JSON Feed HTML Item",
+      "content_html": "<p>Hello from JSON Feed with <a href=\"/about\">about link</a> and <img src=\"img/chart.png\"></p>",
+      "date_published": "2026-11-25T15:30:00Z",
+      "authors": [{ "name": "Carol Dev" }]
+    },
+    {
+      "id": "json-item-2",
+      "url": "https://json.example.com/posts/two",
+      "title": "JSON Feed Audio Item",
+      "content_text": "Plain text episode notes.\n\nSecond paragraph here.",
+      "date_published": "2026-11-24T15:30:00Z",
+      "attachments": [
+        {
+          "url": "/media/ep2.mp3",
+          "mime_type": "audio/mpeg",
+          "duration_in_seconds": 185
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+import type { VersoError } from '@shared/api'
+import { toVersoError } from '@shared/errors'
+import { tx } from '../../db/client'
+import type { MainDeps } from '../../deps'
+import { extractArticleFullText } from './fulltext'
+import { fetchText, httpStatusToFailure } from './http'
+import { parseFeedContent } from './parser'
+import { REFRESH_CONCURRENCY, type FeedRow } from './types'
+
+const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8'
+
+export interface SingleRefreshOutcome {
+  added: number
+  error: VersoError | null
+}
+
+interface InsertedArticleInfo {
+  id: number
+  url: string | null
+  contentHtml: string
+}
+
+/** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
+export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<SingleRefreshOutcome> {
+  try {
+    const res = await fetchText(deps.fetch, feed.feed_url, {
+      etag: feed.etag,
+      lastModified: feed.last_modified,
+      accept: FEED_ACCEPT
+    })
+
+    const now = deps.now()
+
+    if (res.status === 304) {
+      deps.db
+        .prepare('UPDATE feeds SET last_fetched_at = ?, last_error = NULL WHERE id = ?')
+        .run(now, feed.id)
+      return { added: 0, error: null }
+    }
+
+    if (res.status < 200 || res.status >= 300) {
+      throw httpStatusToFailure(res.status, feed.feed_url)
+    }
+
+    const parsed = await parseFeedContent(
+      res.body,
+      res.url || feed.feed_url,
+      res.headers.get('content-type'),
+      now
+    )
+
+    const etag = res.headers.get('etag')
+    const lastModified = res.headers.get('last-modified')
+
+    const inserted = tx(deps.db, (): InsertedArticleInfo[] => {
+      const stillExists = deps.db.prepare('SELECT id FROM feeds WHERE id = ?').get(feed.id) as { id: number } | undefined
+      if (!stillExists) return []
+
+      deps.db
+        .prepare(
+          `UPDATE feeds
+           SET site_url = COALESCE(?, site_url),
+               icon_url = COALESCE(?, icon_url),
+               etag = ?,
+               last_modified = ?,
+               last_fetched_at = ?,
+               last_error = NULL
+           WHERE id = ?`
+        )
+        .run(parsed.siteUrl, parsed.iconUrl, etag, lastModified, now, feed.id)
+
+      const insertStmt = deps.db.prepare(
+        `INSERT OR IGNORE INTO articles (
+           feed_id, guid, title, url, author, snippet, content_html,
+           is_full_text, word_count, published_at, fetched_at,
+           audio_url, audio_duration, cover_url
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
+      )
+
+      const addedItems: InsertedArticleInfo[] = []
+      for (const item of parsed.items) {
+        const result = insertStmt.run(
+          feed.id,
+          item.guid,
+          item.title,
+          item.url,
+          item.author,
+          item.snippet,
+          item.contentHtml,
+          item.wordCount,
+          item.publishedAt,
+          now,
+          item.audio?.url ?? null,
+          item.audio?.durationSec ?? null,
+          item.audio?.coverUrl ?? null
+        )
+        if (result.changes > 0) {
+          addedItems.push({
+            id: Number(result.lastInsertRowid),
+            url: item.url,
+            contentHtml: item.contentHtml
+          })
+        }
+      }
+      return addedItems
+    })
+
+    if (feed.always_full_text === 1 && inserted.length > 0) {
+      const updateFullTextStmt = deps.db.prepare(
+        'UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ? WHERE id = ?'
+      )
+      for (const art of inserted) {
+        try {
+          const full = await extractArticleFullText(deps, art.url, art.contentHtml)
+          updateFullTextStmt.run(full.contentHtml, full.wordCount, art.id)
+        } catch {
+          // always_full_text 抓全文失败时保留原内容，不报错
+        }
+      }
+    }
+
+    return { added: inserted.length, error: null }
+  } catch (err) {
+    const versoError = toVersoError(err)
+    try {
+      deps.db
+        .prepare('UPDATE feeds SET last_error = ? WHERE id = ?')
+        .run(JSON.stringify(versoError), feed.id)
+    } catch {
+      // 忽略数据库已关闭等清理期异常
+    }
+    return { added: 0, error: versoError }
+  }
+}
+
+/** 并发（最多 4 个）刷新一组订阅源，逐个推送进度并在结束后推送结果 */
+export function startRefreshPool(deps: MainDeps, feeds: FeedRow[]): void {
+  const total = feeds.length
+
+  const run = async (): Promise<void> => {
+    await Promise.resolve()
+    if (total === 0) {
+      deps.emit('feeds:refresh-done', { added: 0, failed: [] })
+      return
+    }
+
+    let nextIndex = 0
+    let done = 0
+    let totalAdded = 0
+    const failed: Array<{ feedId: number; error: VersoError }> = []
+
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const idx = nextIndex++
+        const feed = feeds[idx]
+        if (!feed) return
+
+        const outcome = await fetchAndStoreFeed(deps, feed)
+        totalAdded += outcome.added
+        if (outcome.error) {
+          failed.push({ feedId: feed.id, error: outcome.error })
+        }
+
+        done++
+        deps.emit('feeds:refresh-progress', { done, total })
+      }
+    }
+
+    const workerCount = Math.min(REFRESH_CONCURRENCY, total)
+    const workers: Array<Promise<void>> = []
+    for (let i = 0; i < workerCount; i++) {
+      workers.push(worker())
+    }
+    await Promise.all(workers)
+
+    deps.emit('feeds:refresh-done', { added: totalAdded, failed })
+  }
+
+  void run().catch(() => {
+    // 防御性兜底，确保后台任务不会出现未处理的 rejection
+  })
+}
