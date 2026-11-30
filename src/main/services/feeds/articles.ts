@@ -4,7 +4,7 @@ import type { Article, ArticleListItem, Counts, ListQuery, Page, Scope } from '@
 import { VersoFailure } from '@shared/errors'
 import { tx } from '../../db/client'
 import type { MainDeps } from '../../deps'
-import { extractArticleFullText } from './fulltext'
+import { coverAfterFullText, extractArticleFullText } from './fulltext'
 import {
   DEFAULT_PAGE_LIMIT,
   UNDO_TTL_MS,
@@ -229,11 +229,16 @@ export class ArticleService {
     // 正文变了，旧译文只能覆盖一部分：已翻译过的文章标为「部分已译」
     this.deps.db
       .prepare(
-        `UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ?,
+        `UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ?, cover_url = ?,
            translation_state = CASE WHEN translation_state = 'none' THEN 'none' ELSE 'partial' END
          WHERE id = ?`
       )
-      .run(extracted.contentHtml, extracted.wordCount, id)
+      .run(
+        extracted.contentHtml,
+        extracted.wordCount,
+        row.audio_url ? row.cover_url : coverAfterFullText(row.cover_url, row.content_html, extracted.contentHtml),
+        id
+      )
 
     return this.get(id)
   }

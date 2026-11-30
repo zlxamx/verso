@@ -8,6 +8,10 @@ import { SettingsService } from './services/settings'
 
 const isDev = !app.isPackaged && !!process.env['ELECTRON_RENDERER_URL']
 
+// 关闭 HTTP/3（QUIC）：有些网络对 UDP 限速，Chromium 握手成功后不会退回 HTTP/2，
+// 图片会一直挂着加载不出来（如 bitsflow.org）。必须在 app ready 之前设置。
+app.commandLine.appendSwitch('disable-quic')
+
 function isSafeExternal(url: string): boolean {
   return /^https?:\/\//i.test(url)
 }

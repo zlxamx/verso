@@ -224,7 +224,7 @@ function isAcceptableImageUrl(url: string | null): url is string {
   }
 }
 
-function extractFirstHtmlImage(html: string, baseUrl: string | null): string | null {
+export function extractFirstHtmlImage(html: string, baseUrl: string | null): string | null {
   if (!html) return null
   const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_img__">${html}</div></body></html>`)
   const root = document.getElementById('__verso_img__')

@@ -4,8 +4,19 @@ import { VersoFailure } from '@shared/errors'
 import type { MainDeps } from '../../deps'
 import { countWords, htmlToPlainText, resolveRelativeUrls } from './html'
 import { fetchText } from './http'
+import { extractFirstHtmlImage } from './parser'
 
 export const FULLTEXT_FAILED_MESSAGE = '没能抓取到全文，可能需要登录或付费。可以在浏览器中打开原文。'
+
+/**
+ * 全文替换正文后的列表缩略图。
+ * 旧缩略图取自旧正文（feed 里的相对路径可能按文章地址补错，如 bitsflow.org）时，改用全文里的第一张图，
+ * 全文的地址按网页实际位置补全，更可靠；来自 media:thumbnail 等标签的缩略图不在旧正文里，保留不动。
+ */
+export function coverAfterFullText(oldCover: string | null, oldHtml: string, newHtml: string): string | null {
+  if (oldCover && !oldHtml.includes(oldCover)) return oldCover
+  return extractFirstHtmlImage(newHtml, null) ?? oldCover
+}
 
 export interface ExtractedFullText {
   contentHtml: string

@@ -1,6 +1,5 @@
 // 正文与双语翻译（对齐 Folo entry-content：吸顶标题、顶栏常用操作外露、阅读进度百分比、图片灯箱、双语滑块）
 
-import * as RDialog from '@radix-ui/react-dialog'
 import * as DM from '@radix-ui/react-dropdown-menu'
 import {
   AlertCircle,
@@ -26,9 +25,11 @@ import { call, errorMessage, verso } from '../../lib/api'
 import { fullDate, humanDuration, readingMinutes, relativeTime, tokens } from '../../lib/format'
 import { useFeeds } from '../../stores/feeds'
 import { toast, useUi } from '../../stores/ui'
+import { isWrappedByImageLink, pickOriginalImage } from '../../lib/originalImage'
 import { isUntitledArticle } from '../list/ArticleList'
 import { InlinePlayer } from '../player'
 import { BilingualBody } from './BilingualBody'
+import { ImageLightbox, type LightboxImage } from './ImageLightbox'
 import { useTranslation } from './useTranslation'
 
 const BANNERS: Record<string, { title: string; action: string; tone: 'info' | 'danger' }> = {
@@ -52,7 +53,7 @@ export function Reader(): React.JSX.Element {
   const [fetchingFull, setFetchingFull] = useState(false)
   const [headerSticky, setHeaderSticky] = useState(false)
   const [scrollPct, setScrollPct] = useState(0)
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
+  const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const feed = useFeeds((s) => (article ? s.feeds.find((f) => f.id === article.feedId) : undefined))
@@ -84,7 +85,7 @@ export function Reader(): React.JSX.Element {
     setShowZh(true)
     setHeaderSticky(false)
     setScrollPct(0)
-    setLightboxSrc(null)
+    setLightbox(null)
     if (articleId === null) return
     scrollRef.current?.scrollTo({ top: 0 })
     return loadArticle(articleId, true)
@@ -490,9 +491,13 @@ export function Reader(): React.JSX.Element {
               className="mt-7"
               onClick={(e) => {
                 const target = e.target as HTMLElement
-                if (target.tagName === 'IMG' && !target.closest('a')) {
-                  const src = (target as HTMLImageElement).currentSrc || target.getAttribute('src')
-                  if (src) setLightboxSrc(src)
+                // 普通链接里的图片照旧去浏览器；没有链接或链接指向原图文件时打开预览
+                if (target.tagName === 'IMG' && (!target.closest('a') || isWrappedByImageLink(target))) {
+                  const image = pickOriginalImage(target)
+                  if (image) {
+                    e.preventDefault()
+                    setLightbox(image)
+                  }
                 }
               }}
             >
@@ -520,39 +525,7 @@ export function Reader(): React.JSX.Element {
       </div>
 
       {/* 正文图片全屏灯箱预览 */}
-      <RDialog.Root open={lightboxSrc !== null} onOpenChange={(o) => !o && setLightboxSrc(null)}>
-        <RDialog.Portal>
-          <RDialog.Overlay className="verso-overlay fixed inset-0 z-50 bg-black/80 backdrop-blur-xs" />
-          <RDialog.Content
-            aria-describedby={undefined}
-            onClick={() => setLightboxSrc(null)}
-            className="verso-dialog fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center p-8 outline-none"
-          >
-            <RDialog.Title className="sr-only">图片预览</RDialog.Title>
-            {lightboxSrc && (
-              <img
-                src={lightboxSrc}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
-              />
-            )}
-            <RDialog.Close asChild>
-              <button
-                type="button"
-                aria-label="关闭图片预览"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setLightboxSrc(null)
-                }}
-                className="fixed right-5 top-5 flex size-9 cursor-pointer items-center justify-center rounded-full border-0 bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/25"
-              >
-                <X size={18} />
-              </button>
-            </RDialog.Close>
-          </RDialog.Content>
-        </RDialog.Portal>
-      </RDialog.Root>
+      <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
 
       <Dialog
         open={confirmLong}
