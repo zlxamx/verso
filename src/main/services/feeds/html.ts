@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom'
+import { parseSrcset } from '@shared/srcset'
 
 const SKIP_PROTOCOL_RE = /^(?:mailto:|tel:|javascript:|data:|blob:|about:|#)/i
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g
@@ -14,18 +15,10 @@ function resolveAttrUrl(value: string, baseUrl: string): string {
 }
 
 function resolveSrcset(srcset: string, baseUrl: string): string {
-  return srcset
-    .split(',')
-    .map((part) => {
-      const trimmed = part.trim()
-      if (!trimmed) return part
-      const spaceIdx = trimmed.search(/\s/)
-      if (spaceIdx === -1) {
-        return resolveAttrUrl(trimmed, baseUrl)
-      }
-      const urlPart = trimmed.slice(0, spaceIdx)
-      const descriptor = trimmed.slice(spaceIdx)
-      return `${resolveAttrUrl(urlPart, baseUrl)}${descriptor}`
+  return parseSrcset(srcset)
+    .map(({ url, descriptor }) => {
+      const resolved = resolveAttrUrl(url, baseUrl)
+      return descriptor ? `${resolved} ${descriptor}` : resolved
     })
     .join(', ')
 }

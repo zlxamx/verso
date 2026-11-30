@@ -51,12 +51,20 @@ function useAppearanceSync(): void {
       } else {
         delete root.dataset['reduceMotion']
       }
+      if (s.translationQuoteStyle) {
+        delete root.dataset['zhQuote']
+      } else {
+        root.dataset['zhQuote'] = 'off'
+      }
       root.style.setProperty('--reader-font-size', `${s.readerFontSize}px`)
       root.style.setProperty('--reader-line-height', LINE_HEIGHT_MAP[s.readerLineHeight] ?? '1.75')
       useUi.getState().setPrefs({
         sidebarShowUnreadCount: s.sidebarShowUnreadCount,
         hideReadFeeds: s.hideReadFeeds,
-        reduceMotion: s.reduceMotion
+        reduceMotion: s.reduceMotion,
+        showTokenEstimate: s.showTokenEstimate,
+        autoTranslateTitles: s.autoTranslateTitles,
+        listTitleMode: s.listTitleMode
       })
     })
   }, [version])
@@ -129,6 +137,25 @@ function useGlobalHotkeys(): void {
       }
 
       switch (e.key) {
+        case 'l':
+        case 'L':
+          e.preventDefault()
+          if (ui.skimMode) ui.selectArticle(null)
+          ui.setSkimMode(!ui.skimMode)
+          break
+        case 'Enter':
+          if (ui.skimMode && ui.selectedArticleId !== null && !target?.closest('button, a, input')) {
+            e.preventDefault()
+            ui.setSkimMode(false)
+          }
+          break
+        case 'Escape':
+          if (ui.skimMode) {
+            e.preventDefault()
+            ui.selectArticle(null)
+            ui.setSkimMode(false)
+          }
+          break
         case '[':
           e.preventDefault()
           ui.toggleSidebar()
@@ -304,11 +331,12 @@ export function App(): React.JSX.Element {
   useFeedsSync()
 
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
+  const skimMode = useUi((s) => s.skimMode)
   const [sidebarWidth, setSidebarWidth] = useState(() => readStoredWidth('verso.sidebarWidth', DEFAULT_SIDEBAR_W, 190, 360))
   const [listWidth, setListWidth] = useState(() => readStoredWidth('verso.listWidth', DEFAULT_LIST_W, 280, 520))
 
   return (
-    <div className="flex h-full overflow-hidden bg-bg text-ink">
+    <div data-print="app" className="flex h-full overflow-hidden bg-bg text-ink">
       {!sidebarCollapsed && (
         <>
           <Sidebar width={sidebarWidth} />
@@ -323,17 +351,23 @@ export function App(): React.JSX.Element {
           />
         </>
       )}
-      <ArticleList width={listWidth} />
-      <ColumnResizer
-        ariaLabel="调整列表栏宽度"
-        value={listWidth}
-        min={280}
-        max={520}
-        defaultValue={DEFAULT_LIST_W}
-        storageKey="verso.listWidth"
-        onChange={setListWidth}
-      />
-      <Reader />
+      {skimMode ? (
+        <ArticleList skim />
+      ) : (
+        <>
+          <ArticleList width={listWidth} />
+          <ColumnResizer
+            ariaLabel="调整列表栏宽度"
+            value={listWidth}
+            min={280}
+            max={520}
+            defaultValue={DEFAULT_LIST_W}
+            storageKey="verso.listWidth"
+            onChange={setListWidth}
+          />
+          <Reader />
+        </>
+      )}
       <SettingsDialog />
       <AddFeedDialog />
       <EditFeedDialog />

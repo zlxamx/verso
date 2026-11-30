@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, net, safeStorage, shell } from 'electron'
 import { openDb } from './db/client'
@@ -14,6 +15,36 @@ app.commandLine.appendSwitch('disable-quic')
 
 function isSafeExternal(url: string): boolean {
   return /^https?:\/\//i.test(url)
+}
+
+/** 文件名里去掉 macOS / Windows 不允许的字符，限制长度 */
+function pdfFileName(name: string): string {
+  const base = name.replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Verso'
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`
+}
+
+/** 把当前窗口打印成 PDF。打印样式（@media print）只保留文章；打印那一刻临时切到浅色，避免深色模式导出黑底 PDF */
+async function exportPdf(defaultName: string): Promise<string | null> {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!win) return null
+  const r = await dialog.showSaveDialog(win, {
+    defaultPath: pdfFileName(defaultName),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    properties: ['createDirectory', 'showOverwriteConfirmation']
+  })
+  if (r.canceled || !r.filePath) return null
+  const filePath = r.filePath.toLowerCase().endsWith('.pdf') ? r.filePath : `${r.filePath}.pdf`
+  const wc = win.webContents
+  const wasDark = (await wc.executeJavaScript(
+    "(() => { const d = document.documentElement.classList.contains('dark'); document.documentElement.classList.remove('dark'); return d })()"
+  )) as boolean
+  try {
+    const data = await wc.printToPDF({ printBackground: true, preferCSSPageSize: true })
+    await writeFile(filePath, data)
+  } finally {
+    if (wasDark) await wc.executeJavaScript("document.documentElement.classList.add('dark')")
+  }
+  return filePath
 }
 
 function createWindow(): BrowserWindow {
@@ -110,6 +141,7 @@ app.whenReady().then(() => {
     openExternal: (url) => void shell.openExternal(url),
     openDataDir: () => void shell.openPath(dataDir),
     version: () => app.getVersion(),
+    exportPdf,
     setLaunchAtLogin,
     setBadgeCount
   })

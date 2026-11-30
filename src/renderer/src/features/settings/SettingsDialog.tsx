@@ -2,9 +2,9 @@
 
 import * as RDialog from '@radix-ui/react-dialog'
 import { BookOpen, Check, Info, Languages, Monitor, Moon, Palette, RefreshCw, Rss, Settings as SettingsIcon, Sun, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { AccentColor, MonthUsage, ReaderFontSize, ReaderLineHeight, Settings } from '@shared/api'
-import { Button, cx, Field, IconButton, SegmentedControl, Select, Switch, TextInput } from '../../components/ui'
+import { Button, cx, IconButton, SegmentedControl, Select, Switch, TextInput } from '../../components/ui'
 import { ApiError, call, errorMessage, useVersoEvent, verso } from '../../lib/api'
 import { tokens } from '../../lib/format'
 import { toast, useUi, type SettingsTab } from '../../stores/ui'
@@ -320,16 +320,17 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
   const [keyError, setKeyError] = useState<string | null>(null)
   const [baseUrl, setBaseUrl] = useState(s.baseUrl)
   const [model, setModel] = useState(s.model)
-  const [models, setModels] = useState<string[]>(['deepseek-chat', 'deepseek-reasoner'])
+  const [models, setModels] = useState<string[]>(['deepseek-flash', 'deepseek-v4-pro'])
   const [loadingModels, setLoadingModels] = useState(false)
   const [test, setTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'fail'; text: string }>({ state: 'idle', text: '' })
   const [usage, setUsage] = useState<MonthUsage | null>(null)
-  const [price, setPrice] = useState({ input: s.price.inputPerM?.toString() ?? '', output: s.price.outputPerM?.toString() ?? '' })
+  const [price, setPrice] = useState<Record<PriceKey, string>>(() => priceDraft(s.price))
   const keyRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     void call(verso.usage.month()).then(setUsage, () => {})
-  }, [s.price.inputPerM, s.price.outputPerM])
+    setPrice(priceDraft(s.price)) // 清空后回到默认价时同步输入框
+  }, [s.price])
 
   useEffect(() => {
     if (editingKey) keyRef.current?.focus()
@@ -407,97 +408,106 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
       const n = Number(v)
       return v.trim() === '' || !Number.isFinite(n) || n < 0 ? null : n
     }
-    update({ price: { inputPerM: parse(price.input), outputPerM: parse(price.output) } })
+    const next = Object.fromEntries(PRICE_KEYS.map((k) => [k, parse(price[k])])) as Record<PriceKey, number | null>
+    update({ price: next })
   }
 
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <Field
-        label="API Key"
-        htmlFor="api-key"
-        error={keyError}
-        hint={
-          <>
-            加密保存在 macOS 钥匙串中，只在翻译和测试连接时发送。还没有 Key？
-            <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline" onClick={() => void verso.app.openExternal('https://platform.deepseek.com')}>
-              去 DeepSeek 开放平台申请
-            </button>
-          </>
-        }
-      >
-        {editingKey ? (
-          <div className="flex gap-2">
-            <TextInput
-              ref={keyRef}
-              id="api-key"
-              type="password"
-              placeholder="sk-…"
-              autoComplete="off"
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && saveKey()}
-              className="border-accent font-mono"
-            />
-            <Button variant="primary" className="h-9" onClick={saveKey}>
-              保存
-            </Button>
-            {s.apiKey.configured && (
-              <Button className="h-9" onClick={cancelKey}>
-                取消
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <TextInput id="api-key" readOnly value={s.apiKey.masked ?? ''} className="bg-side font-mono text-muted" />
-            <Button className="h-9" onClick={() => setEditingKey(true)}>
-              更换
-            </Button>
-          </div>
-        )}
-      </Field>
+  const testCls = test.state === 'ok' ? 'text-ok' : test.state === 'fail' ? 'text-danger' : 'text-faint'
 
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="接口地址" htmlFor="base-url" hint="保持默认即可；使用其他兼容 OpenAI 接口的服务时再修改。">
+  return (
+    <div className="flex flex-col gap-7">
+      <SettingGroup title="服务连接">
+        <SettingRow
+          label="API Key"
+          htmlFor="api-key"
+          description={
+            keyError ? (
+              <span className="text-danger">{keyError}</span>
+            ) : (
+              <>
+                加密保存在 macOS 钥匙串中，只在翻译和测试连接时发送。
+                <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-accent hover:underline" onClick={() => void verso.app.openExternal('https://platform.deepseek.com')}>
+                  申请 Key
+                </button>
+              </>
+            )
+          }
+        >
+          {editingKey ? (
+            <div className="flex items-center gap-1.5">
+              <TextInput
+                ref={keyRef}
+                id="api-key"
+                type="password"
+                placeholder="sk-…"
+                autoComplete="off"
+                value={keyDraft}
+                onChange={(e) => setKeyDraft(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && saveKey()}
+                className="h-8 w-[200px] font-mono text-xs"
+              />
+              <Button variant="primary" onClick={saveKey}>
+                保存
+              </Button>
+              {s.apiKey.configured && <Button onClick={cancelKey}>取消</Button>}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span id="api-key" className="rounded-md bg-side px-2.5 py-1 font-mono text-xs text-muted">
+                {s.apiKey.masked}
+              </span>
+              <Button onClick={() => setEditingKey(true)}>更换</Button>
+            </div>
+          )}
+        </SettingRow>
+
+        <SettingRow label="接口地址" htmlFor="base-url" description="保持默认即可；换用其他兼容 OpenAI 接口的服务时再修改。">
           <TextInput
             id="base-url"
             type="url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
             onBlur={() => baseUrl.trim() !== s.baseUrl && update({ baseUrl: baseUrl.trim() })}
+            className="h-8 w-[240px] text-xs"
           />
-        </Field>
-        <Field label="模型" htmlFor="model" hint="可以从列表选，也可以手动输入。建议用对话模型；推理模型更慢、更贵，翻译通常用不上。">
-          <div className="flex gap-1.5">
+        </SettingRow>
+
+        <SettingRow label="模型" htmlFor="model" description="建议用对话模型；推理模型更慢、更贵，翻译通常用不上。">
+          <div className="flex items-center gap-1.5">
             <TextInput
               id="model"
               list="model-options"
               value={model}
               onChange={(e) => setModel(e.target.value)}
               onBlur={() => model.trim() && model.trim() !== s.model && update({ model: model.trim() })}
+              className="h-8 w-[202px] text-xs"
             />
             <datalist id="model-options">
               {models.map((m) => (
                 <option key={m} value={m} />
               ))}
             </datalist>
-            <IconButton label="从接口刷新模型列表" className="size-9 border border-line" onClick={refreshModels} disabled={loadingModels}>
-              <RefreshCw size={15} className={cx(loadingModels && 'animate-spin')} />
+            <IconButton label="从接口刷新模型列表" className="size-8 border border-line" onClick={refreshModels} disabled={loadingModels}>
+              <RefreshCw size={14} className={cx(loadingModels && 'animate-spin')} />
             </IconButton>
           </div>
-        </Field>
-      </div>
+        </SettingRow>
 
-      <div className="flex items-center gap-3">
-        <Button className="h-9" loading={test.state === 'testing'} onClick={runTest}>
-          测试连接
-        </Button>
-        <span role="status" className={cx('text-[13px]', test.state === 'ok' ? 'text-ok' : test.state === 'fail' ? 'text-danger' : 'text-faint')}>
-          {test.text}
-        </span>
-      </div>
+        <SettingRow
+          label="测试连接"
+          description={
+            <span role="status" className={testCls}>
+              {test.text || '用当前的 Key、接口地址和模型发一次很短的请求。'}
+            </span>
+          }
+        >
+          <Button loading={test.state === 'testing'} onClick={runTest}>
+            测试
+          </Button>
+        </SettingRow>
+      </SettingGroup>
 
-      <div className="border-t border-line pt-5">
+      <SettingGroup title="正文翻译">
         <SettingRow
           label="译文风格"
           description={
@@ -516,47 +526,91 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
             ]}
           />
         </SettingRow>
-      </div>
+        <SettingRow label="译文引用样式" htmlFor="zh-quote" description="译文左侧加竖线缩进，和原文区分开；关闭后译文作为普通段落显示。">
+          <Switch id="zh-quote" checked={s.translationQuoteStyle} onCheckedChange={(v) => update({ translationQuoteStyle: v })} />
+        </SettingRow>
+        <SettingRow label="显示预计 tokens" htmlFor="token-estimate" description="在阅读页的翻译按钮旁显示本篇预计消耗的 tokens。">
+          <Switch id="token-estimate" checked={s.showTokenEstimate} onCheckedChange={(v) => update({ showTokenEstimate: v })} />
+        </SettingRow>
+      </SettingGroup>
 
-      <div className="border-t border-line pt-5">
-        <div className="flex items-baseline justify-between">
-          <div className="text-[13px] font-semibold">本月用量</div>
-          <div className="text-xs text-faint">{new Date().getMonth() + 1} 月 1 日起</div>
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-3">
+      <SettingGroup title="列表标题">
+        <SettingRow label="自动翻译列表标题" htmlFor="auto-titles" description="英文标题自动翻译成中文。关闭时可以用列表顶部的翻译按钮临时翻译。">
+          <Switch id="auto-titles" checked={s.autoTranslateTitles} onCheckedChange={(v) => update({ autoTranslateTitles: v })} />
+        </SettingRow>
+        <SettingRow
+          label="标题显示方式"
+          description={s.listTitleMode === 'bilingual' ? '原标题下方显示中文译文。' : '有译文时只显示中文标题，没有译文的仍显示原标题。'}
+        >
+          <SegmentedControl
+            ariaLabel="标题显示方式"
+            value={s.listTitleMode}
+            onChange={(listTitleMode) => update({ listTitleMode })}
+            options={[
+              { value: 'bilingual', label: '双语' },
+              { value: 'translation-only', label: '只看译文' }
+            ]}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup title={`本月用量 · ${new Date().getMonth() + 1} 月 1 日起`}>
+        <div className="grid grid-cols-3 overflow-hidden rounded-[10px] border border-line">
           {[
             { label: '翻译篇数', value: usage ? String(usage.articles) : '—' },
-            { label: '消耗 tokens（输入 / 输出）', value: usage ? `${tokens(usage.inputTokens)} / ${tokens(usage.outputTokens)}` : '—' },
-            { label: '估算费用', value: usage?.estimatedCost != null ? `¥${usage.estimatedCost.toFixed(2)}` : '—', hint: usage?.estimatedCost == null ? '填入下方单价后显示' : undefined }
-          ].map((c) => (
-            <div key={c.label} className="rounded-[10px] bg-side px-3.5 py-3">
+            { label: '输入 / 输出 tokens', value: usage ? `${tokens(usage.inputTokens)} / ${tokens(usage.outputTokens)}` : '—' },
+            { label: '估算费用', value: usage?.estimatedCost != null ? `¥${usage.estimatedCost.toFixed(2)}` : '—' }
+          ].map((c, i) => (
+            <div key={c.label} className={cx('px-4 py-3', i > 0 && 'border-l border-line')}>
               <div className="text-xs text-faint">{c.label}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{c.value}</div>
-              {c.hint && <div className="mt-0.5 text-[11px] text-faint">{c.hint}</div>}
             </div>
           ))}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted">
-          {(['input', 'output'] as const).map((k) => (
-            <label key={k} className="flex items-center gap-1.5">
-              {k === 'input' ? '输入单价' : '输出单价'}
-              <input
-                type="number"
-                min={0}
-                step={0.01}
-                placeholder={k === 'input' ? '如 2' : '如 3'}
-                value={price[k]}
-                onChange={(e) => setPrice((p) => ({ ...p, [k]: e.target.value }))}
-                onBlur={savePrice}
-                className="h-7 w-[72px] rounded-md border border-line bg-field px-2 text-xs text-ink outline-none focus:border-accent"
-              />
-            </label>
-          ))}
-          <span className="text-faint">单位：元 / 百万 tokens。按官网价目填写，仅用于估算，不含缓存折扣。</span>
-        </div>
-      </div>
+
+        <SettingRow
+          label="单价"
+          description="元 / 百万 tokens，默认是 deepseek-flash 官网价。高峰为北京时间工作日 9–12 点、14–18 点；仅用于估算，不含缓存折扣，节假日按工作日算。"
+        >
+          <div className="grid grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1.5 text-xs text-muted">
+            <span />
+            <span className="text-center">输入</span>
+            <span className="text-center">输出</span>
+            {(
+              [
+                ['高峰', 'inputPerM', 'outputPerM'],
+                ['非高峰', 'offPeakInputPerM', 'offPeakOutputPerM']
+              ] as const
+            ).map(([label, ...keys]) => (
+              <Fragment key={label}>
+                <span className="pr-1 text-right">{label}</span>
+                {keys.map((k) => (
+                  <input
+                    key={k}
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    aria-label={`${label}${k.toLowerCase().includes('input') ? '输入' : '输出'}单价`}
+                    value={price[k]}
+                    onChange={(e) => setPrice((p) => ({ ...p, [k]: e.target.value }))}
+                    onBlur={savePrice}
+                    className="h-7 w-[72px] rounded-md border border-line bg-field px-2 text-xs tabular-nums text-ink outline-none focus:border-accent"
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </div>
+        </SettingRow>
+      </SettingGroup>
     </div>
   )
+}
+
+const PRICE_KEYS = ['inputPerM', 'outputPerM', 'offPeakInputPerM', 'offPeakOutputPerM'] as const
+type PriceKey = (typeof PRICE_KEYS)[number]
+
+function priceDraft(p: Settings['price']): Record<PriceKey, string> {
+  return Object.fromEntries(PRICE_KEYS.map((k) => [k, p[k]?.toString() ?? ''])) as Record<PriceKey, string>
 }
 
 function About(): React.JSX.Element {

@@ -385,6 +385,39 @@ textarea {
   display: none !important;
 }
 
+/* 关闭引用样式：译文作为普通段落 */
+:root[data-zh-quote='off'] .verso-article .verso-zh {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* 只看译文：隐藏已有译文的原文段落，译文按正文样式显示 */
+.verso-only-zh [data-verso-has-zh]:not(li, td, th, dt, dd) {
+  display: none;
+}
+.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh] {
+  font-size: 0;
+}
+.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh]::marker {
+  font-size: var(--reader-font-size, 16px);
+}
+.verso-only-zh .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
+  margin: 0 0 1em;
+  padding-left: 0;
+  border-left: 0;
+  font-size: var(--reader-font-size, 16px);
+  line-height: var(--reader-line-height, 1.75);
+  color: var(--color-ink);
+}
+.verso-only-zh :is(li, td, th, dt, dd) > .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
+  margin-bottom: 0;
+}
+.verso-only-zh .verso-zh.verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  margin: 1.4em 0 0.6em;
+  font-size: 1.35em;
+  font-weight: 600;
+}
+
 /* ---------- 沉浸式滚动条：平时隐藏，滚动或鼠标停在可滚动区域时才浮现细条 ---------- */
 :root {
   --scrollbar-thumb: rgb(28 25 23 / 0.22);
@@ -566,5 +599,60 @@ textarea {
   *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* 导出 PDF（printToPDF）：只保留阅读页里的文章，取消固定高度和内部滚动，让正文按页铺开 */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  /* 弹窗、菜单、提示条等挂在 body 下的浮层 */
+  body > :not(#root) {
+    display: none !important;
+  }
+  /* 侧栏、文章列表、分隔条、播放器：App 根节点下除阅读页以外的都不要 */
+  [data-print='app'] > :not(main) {
+    display: none !important;
+  }
+  [data-print='app'],
+  [data-print='expand'] {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  [data-print='hide'] {
+    display: none !important;
+  }
+  .verso-article iframe,
+  .verso-article video,
+  .verso-article audio {
+    display: none !important;
+  }
+  .verso-article img,
+  .verso-article figure,
+  .verso-article pre,
+  .verso-article table {
+    break-inside: avoid;
+  }
+  .verso-article h1,
+  .verso-article h2,
+  .verso-article h3 {
+    break-after: avoid;
+  }
+  /* 打印时动画会从第一帧重新算，淡入的译文会停在透明状态 */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

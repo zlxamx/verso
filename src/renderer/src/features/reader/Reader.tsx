@@ -20,7 +20,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Article } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
-import { Button, cx, Dialog, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, SegmentedControl, Spinner } from '../../components/ui'
+import { Button, cx, Dialog, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, Spinner } from '../../components/ui'
 import { call, errorMessage, verso } from '../../lib/api'
 import { fullDate, humanDuration, readingMinutes, relativeTime, tokens } from '../../lib/format'
 import { useFeeds } from '../../stores/feeds'
@@ -28,7 +28,7 @@ import { toast, useUi } from '../../stores/ui'
 import { isWrappedByImageLink, pickOriginalImage } from '../../lib/originalImage'
 import { isUntitledArticle } from '../list/ArticleList'
 import { InlinePlayer } from '../player'
-import { BilingualBody } from './BilingualBody'
+import { BilingualBody, type ReadMode } from './BilingualBody'
 import { ImageLightbox, type LightboxImage } from './ImageLightbox'
 import { useTranslation } from './useTranslation'
 
@@ -44,11 +44,14 @@ const BANNER_BODY: Record<string, string> = {
   BALANCE: '服务返回 402。充值后点「继续翻译」，已翻好的段落会保留。'
 }
 
+const MODE_LABEL: Record<ReadMode, string> = { bilingual: '对照', zh: '译文', original: '原文' }
+const NEXT_MODE: Record<ReadMode, ReadMode> = { bilingual: 'zh', zh: 'original', original: 'bilingual' }
+
 export function Reader(): React.JSX.Element {
   const articleId = useUi((s) => s.selectedArticleId)
   const [article, setArticle] = useState<Article | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [showZh, setShowZh] = useState(true)
+  const [mode, setMode] = useState<ReadMode>('bilingual')
   const [confirmLong, setConfirmLong] = useState(false)
   const [fetchingFull, setFetchingFull] = useState(false)
   const [headerSticky, setHeaderSticky] = useState(false)
@@ -58,6 +61,7 @@ export function Reader(): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const feed = useFeeds((s) => (article ? s.feeds.find((f) => f.id === article.feedId) : undefined))
   const t = useTranslation(article?.id ?? null, article?.title ?? '')
+  const showTokenEstimate = useUi((s) => s.prefs.showTokenEstimate)
 
   const loadArticle = useCallback((id: number, markAsRead: boolean): (() => void) => {
     let alive = true
@@ -82,7 +86,7 @@ export function Reader(): React.JSX.Element {
   useEffect(() => {
     setArticle(null)
     setError(null)
-    setShowZh(true)
+    setMode('bilingual')
     setHeaderSticky(false)
     setScrollPct(0)
     setLightbox(null)
@@ -179,6 +183,8 @@ export function Reader(): React.JSX.Element {
   const translatable = !!counts && counts.total > 0
   const remaining = t.estimate?.remainingBlocks ?? 0
   const untitled = isUntitledArticle(article.title)
+  // 只看译文时标题也换成译文
+  const headingTitle = mode === 'zh' && v?.titleZh ? v.titleZh : article.title
   const displayTitle = untitled ? article.snippet.slice(0, 60) || feed?.title || '' : article.title
 
   const startTranslate = (): void => {
@@ -211,6 +217,25 @@ export function Reader(): React.JSX.Element {
     void navigator.clipboard.writeText(article.url).then(() => toast('已复制链接'))
   }
 
+  /** 导出为 PDF：先让懒加载的图片全部加载（最多等 10 秒），再交给主进程打印当前页面 */
+  const exportPdf = async (): Promise<void> => {
+    const imgs = [...(scrollRef.current?.querySelectorAll('img') ?? [])]
+    for (const img of imgs) img.loading = 'eager'
+    const pending = imgs
+      .filter((img) => !img.complete)
+      .map((img) => new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true })
+        img.addEventListener('error', () => resolve(), { once: true })
+      }))
+    await Promise.race([Promise.all(pending), new Promise<void>((resolve) => setTimeout(resolve, 10_000))])
+    try {
+      const path = await call(verso.app.exportPdf(untitled ? displayTitle : headingTitle))
+      if (path) toast(`已导出 PDF：${path.split('/').pop() ?? path}`)
+    } catch (e) {
+      toast(`导出 PDF 失败：${errorMessage(e)}`)
+    }
+  }
+
   const handleScroll = (e: React.UIEvent<HTMLDivElement>): void => {
     const el = e.currentTarget
     const sticky = el.scrollTop > 88
@@ -224,8 +249,9 @@ export function Reader(): React.JSX.Element {
   const summaryOnly = !article.isFullText && article.wordCount < 80 && !!article.url
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-bg">
+    <main data-print="expand" className="flex min-w-0 flex-1 flex-col bg-bg">
       <header
+        data-print="hide"
         className={cx(
           'drag relative flex h-[52px] shrink-0 items-center justify-between gap-4 border-b pl-6 pr-4 transition-colors duration-150',
           headerSticky ? 'border-line/70' : 'border-transparent'
@@ -244,16 +270,15 @@ export function Reader(): React.JSX.Element {
 
         <div className="flex shrink-0 items-center gap-1">
           {hasSome && (
-            <SegmentedControl
+            <Button
               size="sm"
-              ariaLabel="显示方式"
-              value={showZh ? 'bilingual' : 'original'}
-              onChange={(val) => setShowZh(val === 'bilingual')}
-              options={[
-                { value: 'bilingual', label: '双语对照' },
-                { value: 'original', label: '只看原文' }
-              ]}
-            />
+              icon={<Languages size={15} />}
+              onClick={() => setMode(NEXT_MODE[mode])}
+              title={`点按切换显示方式，下一个：${MODE_LABEL[NEXT_MODE[mode]]}`}
+              aria-label={`显示方式：${MODE_LABEL[mode]}，点按切换`}
+            >
+              {MODE_LABEL[mode]}
+            </Button>
           )}
 
           {status === 'done_with_failures' && (
@@ -280,7 +305,7 @@ export function Reader(): React.JSX.Element {
             status !== 'done_with_failures' &&
             (!v || translatable) && (
               <>
-                {translatable && remaining > 0 && (
+                {showTokenEstimate && translatable && remaining > 0 && (
                   <span className="mx-1 text-xs tabular-nums text-faint">
                     {hasSome ? `剩 ${remaining} 段 · ` : ''}约 {tokens((t.estimate?.inputTokens ?? 0) + (t.estimate?.outputTokens ?? 0))} tokens
                   </span>
@@ -355,7 +380,7 @@ export function Reader(): React.JSX.Element {
                 <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={() => t.start('retranslate')}>
                   <span>重新翻译</span>
                   <span className="text-xs text-faint">
-                    {hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '暂无译文'}
+                    {!showTokenEstimate ? (hasSome ? '' : '暂无译文') : hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '暂无译文'}
                   </span>
                 </DM.Item>
                 <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={t.clear}>
@@ -372,6 +397,9 @@ export function Reader(): React.JSX.Element {
                     <span>复制标题</span>
                   </DM.Item>
                 )}
+                <DM.Item className={MENU_ITEM_CLS} onSelect={() => void exportPdf()}>
+                  <span>导出为 PDF</span>
+                </DM.Item>
                 {feed && (
                   <DM.Item className={MENU_ITEM_CLS} onSelect={() => useUi.getState().setScope({ type: 'feed', id: feed.id })}>
                     <span className="truncate">查看「{feed.title}」全部文章</span>
@@ -389,7 +417,7 @@ export function Reader(): React.JSX.Element {
       </header>
 
       {t.banner && bannerInfo && (
-        <div role="alert" className={cx('flex shrink-0 items-start gap-3 border-b border-line py-3 pl-6 pr-4', bannerInfo.tone === 'danger' ? 'bg-danger-soft' : 'bg-accent-soft')}>
+        <div role="alert" data-print="hide" className={cx('flex shrink-0 items-start gap-3 border-b border-line py-3 pl-6 pr-4', bannerInfo.tone === 'danger' ? 'bg-danger-soft' : 'bg-accent-soft')}>
           <AlertCircle size={18} className={cx('mt-px shrink-0', bannerInfo.tone === 'danger' ? 'text-danger' : 'text-accent')} aria-hidden />
           <div className="flex-1 text-[13px] leading-5">
             <div className="font-semibold">{bannerInfo.title}</div>
@@ -408,21 +436,21 @@ export function Reader(): React.JSX.Element {
         </div>
       )}
 
-      <div ref={scrollRef} onScroll={handleScroll} className="relative min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={handleScroll} data-print="expand" className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-[920px] justify-center px-6">
           <article key={article.id} className="verso-article-enter min-w-0 max-w-[680px] flex-1 px-4 pb-24 pt-8">
             {!untitled && (
               <h1 className="m-0 text-[27px] font-bold leading-normal">
                 {article.url ? (
                   <a href={article.url} className="text-ink no-underline transition-opacity hover:opacity-85" target="_blank" rel="noreferrer">
-                    {article.title}
+                    {headingTitle}
                   </a>
                 ) : (
-                  article.title
+                  headingTitle
                 )}
               </h1>
             )}
-            {showZh && v?.titleZh && !untitled && (
+            {mode === 'bilingual' && v?.titleZh && !untitled && (
               <div lang="zh-CN" className="mt-2 text-xl font-medium leading-[30px] text-zh">
                 {v.titleZh}
               </div>
@@ -466,7 +494,7 @@ export function Reader(): React.JSX.Element {
             </div>
 
             {article.audio && (
-              <div className="mt-6">
+              <div data-print="hide" className="mt-6">
                 <InlinePlayer
                   episode={{
                     articleId: article.id,
@@ -479,7 +507,7 @@ export function Reader(): React.JSX.Element {
             )}
 
             {summaryOnly && (
-              <div className="mt-6 flex items-center justify-between gap-3 rounded-[10px] bg-side px-3.5 py-2.5 text-[13px] text-muted">
+              <div data-print="hide" className="mt-6 flex items-center justify-between gap-3 rounded-[10px] bg-side px-3.5 py-2.5 text-[13px] text-muted">
                 <span>这篇只提供了摘要。</span>
                 <Button size="sm" loading={fetchingFull} onClick={fetchFull}>
                   抓取全文
@@ -505,7 +533,7 @@ export function Reader(): React.JSX.Element {
                 html={v?.segmentedHtml ?? article.contentHtml}
                 blocks={v?.blocks ?? null}
                 running={status === 'running'}
-                showZh={showZh}
+                mode={mode}
                 lang={translatable ? 'en' : undefined}
                 onRetry={t.retryBlock}
               />
@@ -513,7 +541,7 @@ export function Reader(): React.JSX.Element {
           </article>
 
           {/* 右侧留白阅读进度指示（对齐 Folo 桌面端 0% 阅读指示器） */}
-          <aside aria-hidden className="hidden w-16 shrink-0 pt-10 xl:block">
+          <aside aria-hidden data-print="hide" className="hidden w-16 shrink-0 pt-10 xl:block">
             <div className="sticky top-10 flex flex-col items-center gap-1.5 text-[11px] font-medium tabular-nums text-faint">
               <div className="h-0.5 w-6 overflow-hidden rounded-full bg-line">
                 <div className="h-full bg-accent transition-[width] duration-150" style={{ width: `${scrollPct}%` }} />

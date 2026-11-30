@@ -23,14 +23,15 @@ describe('设置（AC-M0-03 / AC-M2-01）', () => {
     expect(s.get().theme).toBe('system')
     s.update({ theme: 'dark' })
     expect(s.get().theme).toBe('dark')
-    expect(s.get().model).toBe('deepseek-chat')
+    expect(s.get().model).toBe('deepseek-flash')
+    expect(s.get().price).toEqual({ inputPerM: 2, outputPerM: 8, offPeakInputPerM: 1, offPeakOutputPerM: 4 })
   })
 
   it('单价只改一项时另一项保留', () => {
     const s = new SettingsService(openDb(':memory:'), fakeSecrets)
     s.update({ price: { inputPerM: 2, outputPerM: 3 } })
     s.update({ price: { inputPerM: 4, outputPerM: 3 } })
-    expect(s.get().price).toEqual({ inputPerM: 4, outputPerM: 3 })
+    expect(s.get().price).toMatchObject({ inputPerM: 4, outputPerM: 3, offPeakInputPerM: 1 })
   })
 
   it('接口地址必须是 http(s)', () => {

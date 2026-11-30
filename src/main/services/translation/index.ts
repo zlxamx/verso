@@ -19,6 +19,7 @@ export function createTranslationHandlers(
     'translation.retryBlock': (id, blockId) => t.retryBlock(id, blockId),
     'translation.stop': (id) => t.stop(id),
     'translation.clear': (id) => t.clear(id),
+    'translation.titles': (ids) => t.translateTitles(ids),
     'settings.testConnection': () => t.testConnection(),
     'settings.listModels': () => t.listModels(),
     'usage.month': () => t.usageMonth()

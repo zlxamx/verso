@@ -183,6 +183,14 @@ export interface Settings {
   baseUrl: string
   model: string
   translationStyle: 'fluent' | 'literal'
+  /** 译文用引用样式（左侧竖线缩进）展示 */
+  translationQuoteStyle: boolean
+  /** 阅读页翻译按钮旁显示预计消耗的 tokens */
+  showTokenEstimate: boolean
+  /** 文章列表自动翻译标题（对齐 Folo 通用设置里的「翻译」） */
+  autoTranslateTitles: boolean
+  /** 列表标题有译文时：双语（原标题 + 译文）或只显示译文（对齐 Folo translationMode） */
+  listTitleMode: 'bilingual' | 'translation-only'
   /** 0 = 只手动刷新 */
   refreshIntervalMin: number
   theme: 'system' | 'light' | 'dark'
@@ -195,11 +203,20 @@ export interface Settings {
   showDockBadge: boolean
   launchAtLogin: boolean
   reduceMotion: boolean
-  /** 元 / 百万 tokens */
-  price: { inputPerM: number | null; outputPerM: number | null }
+  /** 元 / 百万 tokens；高峰 / 非高峰时段分开计价（DeepSeek 峰谷定价） */
+  price: Price
 }
 
-export type SettingsPatch = Partial<Omit<Settings, 'apiKey'>>
+export interface Price {
+  /** 高峰时段 */
+  inputPerM: number | null
+  outputPerM: number | null
+  /** 非高峰时段 */
+  offPeakInputPerM: number | null
+  offPeakOutputPerM: number | null
+}
+
+export type SettingsPatch = Partial<Omit<Settings, 'apiKey' | 'price'>> & { price?: Partial<Price> }
 
 export interface MonthUsage {
   articles: number
@@ -244,6 +261,8 @@ export interface ApiGroups {
     retryBlock(articleId: number, blockId: string): void
     stop(articleId: number): void
     clear(articleId: number): void
+    /** 批量翻译文章标题（列表用）；已有中文标题、无标题、本来就是中文的会跳过。返回本次新译出的 { 文章 id: 中文标题 } */
+    titles(articleIds: number[]): Record<number, string>
   }
   settings: {
     get(): Settings
@@ -265,6 +284,8 @@ export interface ApiGroups {
     openExternal(url: string): void
     openDataDir(): void
     version(): string
+    /** 把当前阅读页导出为 PDF：先弹保存框，返回保存路径；取消返回 null（对齐 Folo exportCurrentPageAsPdf） */
+    exportPdf(defaultName: string): string | null
   }
 }
 
@@ -319,11 +340,11 @@ export const API_PATHS = [
   'folders.create', 'folders.rename', 'folders.remove', 'folders.reorder',
   'articles.list', 'articles.get', 'articles.markRead', 'articles.markAllRead', 'articles.undo', 'articles.star', 'articles.fetchFullText',
   'counts.get',
-  'translation.get', 'translation.estimate', 'translation.start', 'translation.retryBlock', 'translation.stop', 'translation.clear',
+  'translation.get', 'translation.estimate', 'translation.start', 'translation.retryBlock', 'translation.stop', 'translation.clear', 'translation.titles',
   'settings.get', 'settings.update', 'settings.setApiKey', 'settings.clearApiKey', 'settings.testConnection', 'settings.listModels',
   'usage.month',
   'opml.import', 'opml.cancel', 'opml.export',
-  'app.openExternal', 'app.openDataDir', 'app.version'
+  'app.openExternal', 'app.openDataDir', 'app.version', 'app.exportPdf'
 ] as const satisfies readonly ApiPath[]
 
 export const EVENT_CHANNELS = [

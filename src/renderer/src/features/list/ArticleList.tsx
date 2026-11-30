@@ -2,7 +2,7 @@
 
 import * as CM from '@radix-ui/react-context-menu'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CheckCheck, Circle, CircleDot, Inbox, Languages, PanelLeftOpen, RefreshCw, Star } from 'lucide-react'
+import { CheckCheck, Circle, CircleDot, Inbox, Languages, PanelLeftOpen, RefreshCw, Rows3, Star } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ArticleListItem, Scope } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
@@ -56,17 +56,21 @@ function Row({
   item,
   active,
   inSingleFeed,
+  skim,
   onOpen
 }: {
   item: ArticleListItem
   active: boolean
   inSingleFeed: boolean
+  /** 速览模式：单行表格，原标题和译文左右并排 */
+  skim: boolean
   onOpen(): void
 }): React.JSX.Element {
   const feed = useFeeds((s) => s.feeds.find((f) => f.id === item.feedId))
   const isPlayingThis = usePlayer((s) => s.episode?.articleId === item.id && (s.status === 'playing' || s.status === 'loading'))
   const badge = item.translationState === 'done' ? '已翻译' : item.translationState === 'partial' ? '部分已译' : null
   const untitled = isUntitledArticle(item.title)
+  const zhOnly = useUi((s) => s.prefs.listTitleMode === 'translation-only') && !!item.titleZh
   const episodePayload = item.audio
     ? { articleId: item.id, title: untitled ? item.snippet.slice(0, 48) || '播客单集' : item.title, feedTitle: feed?.title ?? '', audio: item.audio }
     : null
@@ -121,6 +125,60 @@ function Row({
   return (
     <CM.Root>
       <CM.Trigger asChild>
+        {skim ? (
+          <div
+            role="button"
+            tabIndex={0}
+            aria-current={active ? 'true' : undefined}
+            onClick={onOpen}
+            onDoubleClick={() => useUi.getState().setSkimMode(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onOpen()
+                if (e.key === 'Enter') useUi.getState().setSkimMode(false)
+              }
+            }}
+            className={cx(
+              'group relative grid cursor-default grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,1fr)_112px] items-center gap-4 border-b border-line/50 py-2 pl-7 pr-5 text-[13px] leading-5 outline-none transition-colors duration-100 data-[state=open]:bg-sel',
+              active ? 'bg-sel' : 'hover:bg-sel/50'
+            )}
+          >
+            {!item.isRead && <span aria-hidden className="absolute left-3 top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-accent" />}
+            <div className="flex min-w-0 items-center gap-2">
+              <FeedIcon title={feed?.title ?? ''} iconUrl={feed?.iconUrl ?? null} size={16} />
+              <span className="truncate text-xs text-faint">{feed?.title}</span>
+            </div>
+            <div className={cx('flex min-w-0 items-center gap-1.5', item.isRead ? 'text-muted' : 'font-medium text-ink')}>
+              {/* 星标按钮：已加星标常显，没加的悬停或选中时出现；点它不会选中这一行 */}
+              <button
+                type="button"
+                aria-label={item.isStarred ? '取消星标（S）' : '添加星标（S）'}
+                aria-pressed={item.isStarred}
+                title={item.isStarred ? '取消星标（S）' : '添加星标（S）'}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleStar()
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className={cx(
+                  '-my-1 -ml-1 grid size-6 shrink-0 place-items-center rounded transition-opacity duration-100 hover:bg-sel',
+                  item.isStarred ? 'text-accent' : cx('text-faint hover:text-ink', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')
+                )}
+              >
+                <Star size={13} className={cx(item.isStarred && 'fill-current')} />
+              </button>
+              <span className="truncate" title={item.title}>
+                {untitled ? item.snippet.slice(0, 80) || '（空内容）' : item.title}
+              </span>
+            </div>
+            <span className="truncate text-zh" title={item.titleZh ?? undefined}>
+              {item.titleZh}
+            </span>
+            <span className="whitespace-nowrap text-right text-xs tabular-nums text-faint">{relativeTime(item.publishedAt)}</span>
+          </div>
+        ) : (
         <div
           role="button"
           tabIndex={0}
@@ -167,11 +225,11 @@ function Row({
               <>
                 <div className={cx('relative my-0.5', item.isStarred && 'pr-5')}>
                   <div className={cx('line-clamp-2 text-sm font-medium leading-tight', item.isRead ? 'text-muted' : 'text-ink')}>
-                    {item.title}
+                    {zhOnly ? item.titleZh : item.title}
                   </div>
                   {item.isStarred && <Star size={12} aria-label="已加星标" className="absolute right-0 top-0.5 fill-current text-accent" />}
                 </div>
-                {item.titleZh && <div className="mt-0.5 line-clamp-2 text-[13px] leading-[19px] text-zh">{item.titleZh}</div>}
+                {item.titleZh && !zhOnly && <div className="mt-0.5 line-clamp-2 text-[13px] leading-[19px] text-zh">{item.titleZh}</div>}
                 {item.snippet && (
                   <div className={cx('mt-1 line-clamp-2 text-[13px] leading-[19px]', item.isRead ? 'text-faint/85' : 'text-muted')}>
                     {item.snippet}
@@ -187,6 +245,7 @@ function Row({
             item.imageUrl && <Thumbnail src={item.imageUrl} />
           )}
         </div>
+        )}
       </CM.Trigger>
 
       <CM.Portal>
@@ -240,13 +299,14 @@ function Row({
   )
 }
 
-export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Element {
+export function ArticleList({ width = 340, skim = false }: { width?: number; skim?: boolean }): React.JSX.Element {
   const scope = useUi((s) => s.scope)
   const unreadOnly = useUi((s) => s.unreadOnly)
   const dataVersion = useUi((s) => s.dataVersion)
   const selected = useUi((s) => s.selectedArticleId)
   const patches = useUi((s) => s.patches)
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
+  const autoTitles = useUi((s) => s.prefs.autoTranslateTitles)
   const refreshing = useUi((s) => s.refreshing)
   const feeds = useFeeds((s) => s.feeds)
   useFeeds((s) => s.counts) // 计数变化时刷新标题
@@ -260,6 +320,12 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
   /** 上一次加载用的范围 + 筛选；没变时重新加载不会把已读的文章清出列表 */
   const loadedKey = useRef('')
   const parentRef = useRef<HTMLDivElement>(null)
+  /** 列表顶部翻译按钮：只对当前范围生效，切换范围后关掉 */
+  const [titlesOn, setTitlesOn] = useState(false)
+  /** 出错（如没设 API Key）后本范围内不再自动翻，免得滚动时反复报错 */
+  const [titlesBlocked, setTitlesBlocked] = useState(false)
+  const [titlesPending, setTitlesPending] = useState(0)
+  const titlesRequested = useRef(new Set<number>())
 
   const effectiveUnreadOnly = unreadOnly && scope.type !== 'unread' && scope.type !== 'starred'
   const activeFeed = scope.type === 'feed' ? feeds.find((f) => f.id === scope.id) : undefined
@@ -303,12 +369,17 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
     setScrolled(false)
   }, [scope, effectiveUnreadOnly])
 
+  useEffect(() => {
+    setTitlesOn(false)
+    setTitlesBlocked(false)
+  }, [scope])
+
   const rows = items.map((it) => (patches[it.id] ? { ...it, ...patches[it.id] } : it))
 
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 96,
+    estimateSize: () => (skim ? 37 : 96),
     overscan: 8,
     getItemKey: (i) => rows[i]?.id ?? i
   })
@@ -330,8 +401,75 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
     return () => window.removeEventListener('verso:nav-article', onNav)
   }, [rows, selected, virtualizer])
 
+  // 切换速览模式会重新挂载列表：加载完后把当前选中的文章滚到可见处
+  const scrolledToSelected = useRef(false)
+  useEffect(() => {
+    if (scrolledToSelected.current || !rows.length) return
+    scrolledToSelected.current = true
+    const idx = rows.findIndex((r) => r.id === selected)
+    if (idx > 0) virtualizer.scrollToIndex(idx, { align: 'center' })
+  }, [rows, selected, virtualizer])
+
+  // 速览模式下阅读栏不在，M / S / V 由列表处理当前选中的文章
+  useEffect(() => {
+    if (!skim) return
+    const onAction = (e: Event): void => {
+      const act = (e as CustomEvent<'toggle-read' | 'toggle-star' | 'open-external'>).detail
+      const it = rows.find((r) => r.id === selected)
+      if (!it) return
+      const ui = useUi.getState()
+      if (act === 'toggle-read') {
+        void verso.articles.markRead([it.id], !it.isRead)
+        ui.patchArticle(it.id, { isRead: !it.isRead })
+        ui.bumpCounts()
+      } else if (act === 'toggle-star') {
+        void verso.articles.star(it.id, !it.isStarred)
+        ui.patchArticle(it.id, { isStarred: !it.isStarred })
+        ui.bumpCounts()
+      } else if (act === 'open-external') {
+        void call(verso.articles.get(it.id)).then(
+          (art) => (art.url ? void verso.app.openExternal(art.url) : toast('这篇文章没有原文链接')),
+          (err: unknown) => toast(errorMessage(err))
+        )
+      }
+    }
+    window.addEventListener('verso:reader-action', onAction)
+    return () => window.removeEventListener('verso:reader-action', onAction)
+  }, [skim, rows, selected])
+
   const virtualItems = virtualizer.getVirtualItems()
   const last = virtualItems[virtualItems.length - 1]
+
+  // 翻译标题：只翻渲染出来的这些行（对齐 Folo：列表条目渲染时才请求翻译），滚动到哪翻到哪
+  const translateTitles = (autoTitles || titlesOn || skim) && !titlesBlocked
+  const untranslatedVisible = virtualItems
+    .map((v) => rows[v.index])
+    .filter((it): it is ArticleListItem => !!it && !it.titleZh && !isUntitledArticle(it.title) && !titlesRequested.current.has(it.id))
+    .map((it) => it.id)
+  const untranslatedKey = untranslatedVisible.join(',')
+  useEffect(() => {
+    if (!translateTitles || !untranslatedKey) return
+    const ids = untranslatedKey.split(',').map(Number)
+    const timer = window.setTimeout(() => {
+      for (const id of ids) titlesRequested.current.add(id)
+      setTitlesPending((n) => n + 1)
+      void call(verso.translation.titles(ids))
+        .then(
+          (res) => {
+            const ui = useUi.getState()
+            for (const [id, titleZh] of Object.entries(res)) ui.patchArticle(Number(id), { titleZh })
+          },
+          (e: unknown) => {
+            for (const id of ids) titlesRequested.current.delete(id)
+            setTitlesOn(false)
+            setTitlesBlocked(true)
+            toast(`翻译标题失败：${errorMessage(e)}`)
+          }
+        )
+        .finally(() => setTitlesPending((n) => n - 1))
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [translateTitles, untranslatedKey])
   useEffect(() => {
     if (last && last.index >= rows.length - 10 && cursor && !loading) void load(cursor)
   }, [last, rows.length, cursor, loading, load])
@@ -397,7 +535,7 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
         : '刷新全部订阅（R）'
 
   return (
-    <section aria-label="文章列表" style={{ width }} className="flex shrink-0 flex-col bg-list">
+    <section aria-label="文章列表" style={skim ? undefined : { width }} className={cx('flex flex-col bg-list', skim ? 'min-w-0 flex-1' : 'shrink-0')}>
       <header
         className={cx(
           'drag flex h-[52px] shrink-0 items-center justify-between gap-2 border-b pr-2.5 transition-colors duration-150',
@@ -419,6 +557,29 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
           <IconButton label={refreshLabel} onClick={refreshScope} disabled={!!refreshing || !feeds.length}>
             <RefreshCw size={16} className={cx(refreshing && 'animate-spin')} />
           </IconButton>
+          <IconButton
+            label={skim ? '退出速览（L）' : '速览模式（L）'}
+            aria-pressed={skim}
+            onClick={() => {
+              const ui = useUi.getState()
+              if (skim) ui.selectArticle(null)
+              ui.setSkimMode(!skim)
+            }}
+          >
+            <Rows3 size={16} className={cx(skim && 'text-accent')} />
+          </IconButton>
+          {!autoTitles && !skim && (
+            <IconButton
+              label={titlesOn ? '停止翻译标题' : '翻译列表标题'}
+              aria-pressed={titlesOn}
+              onClick={() => {
+                setTitlesBlocked(false)
+                setTitlesOn(!titlesOn)
+              }}
+            >
+              {titlesPending > 0 ? <Spinner size={16} /> : <Languages size={16} className={cx(titlesOn && 'text-accent')} />}
+            </IconButton>
+          )}
           {scope.type !== 'unread' && scope.type !== 'starred' && (
             <IconButton label="只看未读" aria-pressed={unreadOnly} onClick={() => useUi.getState().setUnreadOnly(!unreadOnly)}>
               {unreadOnly ? <CircleDot size={16} className="text-accent" /> : <Circle size={16} />}
@@ -429,6 +590,17 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
           </IconButton>
         </div>
       </header>
+      {skim && (
+        <div className="grid shrink-0 grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,1fr)_112px] gap-4 border-b border-line py-1.5 pl-7 pr-5 text-[11px] font-semibold text-faint">
+          <span>订阅</span>
+          <span>标题</span>
+          <span className="flex items-center gap-1.5">
+            译文
+            {titlesPending > 0 && <Spinner size={11} />}
+          </span>
+          <span className="text-right">日期</span>
+        </div>
+      )}
 
       <div
         ref={parentRef}
@@ -451,7 +623,7 @@ export function ArticleList({ width = 340 }: { width?: number }): React.JSX.Elem
               const it = rows[v.index]!
               return (
                 <div key={it.id} data-index={v.index} ref={virtualizer.measureElement} className="absolute left-0 right-0" style={{ transform: `translateY(${v.start}px)` }}>
-                  <Row item={it} active={it.id === selected} inSingleFeed={scope.type === 'feed'} onOpen={() => open(it)} />
+                  <Row item={it} active={it.id === selected} inSingleFeed={scope.type === 'feed'} skim={skim} onOpen={() => open(it)} />
                 </div>
               )
             })}

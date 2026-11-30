@@ -71,7 +71,9 @@ describe('翻译：正常流程', () => {
 
     const row = c.deps.db.prepare('SELECT translation_state, title_zh FROM articles WHERE id = 1').get() as { translation_state: string }
     expect(row.translation_state).toBe('done')
-    expect(c.t.usageMonth()).toEqual({ articles: 1, inputTokens: 300, outputTokens: 150, estimatedCost: null })
+    expect(c.t.usageMonth()).toMatchObject({ articles: 1, inputTokens: 300, outputTokens: 150 })
+    // 默认单价 2 / 8 元每百万 tokens
+    expect(c.t.usageMonth().estimatedCost).toBeCloseTo(0.0018)
   })
 
   it('翻过的文章再打开不再请求（AC-M2-14）', async () => {
@@ -314,7 +316,7 @@ describe('翻译：重新翻译、清除、估算', () => {
 describe('设置页：测试连接与模型列表（AC-M2-02/03）', () => {
   it('测试连接成功返回模型名；401 报 AUTH', async () => {
     const c = setup()
-    await expect(c.t.testConnection()).resolves.toMatchObject({ model: 'deepseek-chat' })
+    await expect(c.t.testConnection()).resolves.toMatchObject({ model: 'deepseek-flash' })
     c.ds.queue = [401]
     await expect(c.t.testConnection()).rejects.toMatchObject({ code: 'AUTH' })
   })

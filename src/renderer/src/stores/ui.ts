@@ -15,6 +15,9 @@ interface UiPrefs {
   sidebarShowUnreadCount: boolean
   hideReadFeeds: boolean
   reduceMotion: boolean
+  showTokenEstimate: boolean
+  autoTranslateTitles: boolean
+  listTitleMode: 'bilingual' | 'translation-only'
 }
 
 interface UiState {
@@ -43,6 +46,9 @@ interface UiState {
   setScope(scope: Scope): void
   setUnreadOnly(v: boolean): void
   selectArticle(id: number | null): void
+  /** 速览模式：列表占满右侧、阅读栏收起，原标题和译文左右并排，用来快速筛选 */
+  skimMode: boolean
+  setSkimMode(on: boolean): void
   invalidate(): void
   openSettings(tab?: SettingsTab): void
   closeSettings(): void
@@ -81,7 +87,10 @@ export const useUi = create<UiState>((set) => ({
   prefs: {
     sidebarShowUnreadCount: true,
     hideReadFeeds: false,
-    reduceMotion: false
+    reduceMotion: false,
+    showTokenEstimate: false,
+    autoTranslateTitles: false,
+    listTitleMode: 'bilingual'
   },
 
   bumpCounts: () => set((s) => ({ countsVersion: s.countsVersion + 1 })),
@@ -89,6 +98,8 @@ export const useUi = create<UiState>((set) => ({
   setScope: (scope) => set({ scope, selectedArticleId: null, patches: {} }),
   setUnreadOnly: (unreadOnly) => set({ unreadOnly, patches: {} }),
   selectArticle: (selectedArticleId) => set({ selectedArticleId }),
+  skimMode: false,
+  setSkimMode: (skimMode) => set({ skimMode }),
   invalidate: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
   openSettings: (tab) => set((s) => ({ settings: { open: true, tab: tab ?? s.settings.tab } })),
   closeSettings: () => set((s) => ({ settings: { ...s.settings, open: false } })),

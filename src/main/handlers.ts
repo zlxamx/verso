@@ -9,6 +9,7 @@ export interface AppHooks {
   openExternal(url: string): void
   openDataDir(): void
   version(): string
+  exportPdf?(defaultName: string): Promise<string | null>
   setLaunchAtLogin?(openAtLogin: boolean): void
   setBadgeCount?(count: number): void
 }
@@ -70,6 +71,7 @@ export function createHandlers(deps: MainDeps, settings: SettingsService, app: A
       app.openExternal(url)
     },
     'app.openDataDir': () => app.openDataDir(),
-    'app.version': () => app.version()
+    'app.version': () => app.version(),
+    'app.exportPdf': (name) => app.exportPdf?.(name) ?? null
   }
 }

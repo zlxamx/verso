@@ -8,11 +8,14 @@ import { sanitizeArticle, sanitizeTranslation } from '../../lib/sanitize'
 /** 这些标签的译文放在元素内部末尾（放在外面会破坏列表 / 表格结构） */
 const INSIDE = new Set(['LI', 'TD', 'TH', 'DT', 'DD'])
 
+/** 对照：原文 + 译文；译文：已翻好的段落只显示译文；原文：隐藏译文 */
+export type ReadMode = 'bilingual' | 'zh' | 'original'
+
 interface Props {
   html: string
   blocks: Record<string, BlockView> | null
   running: boolean
-  showZh: boolean
+  mode: ReadMode
   lang?: string
   onRetry(blockId: string): void
 }
@@ -47,7 +50,7 @@ function render(node: HTMLElement, b: BlockView, running: boolean, heading: bool
   }
 }
 
-export function BilingualBody({ html, blocks, running, showZh, lang, onRetry }: Props): React.JSX.Element {
+export function BilingualBody({ html, blocks, running, mode, lang, onRetry }: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const inserted = useRef(new Map<string, { node: HTMLElement; key: string }>())
 
@@ -65,6 +68,8 @@ export function BilingualBody({ html, blocks, running, showZh, lang, onRetry }: 
       const b = blocks?.[id]
       const key = stateKey(b, running)
       const prev = inserted.current.get(id)
+      // 「只看译文」靠这个标记隐藏已翻好的原文段落
+      el.toggleAttribute('data-verso-has-zh', b?.status === 'done')
       if (prev?.key === key) continue
       if (key === 'none' || !b) {
         prev?.node.remove()
@@ -87,7 +92,7 @@ export function BilingualBody({ html, blocks, running, showZh, lang, onRetry }: 
     <div
       ref={ref}
       lang={lang}
-      className={cx('verso-article', !showZh && 'verso-hide-zh')}
+      className={cx('verso-article', mode === 'original' && 'verso-hide-zh', mode === 'zh' && 'verso-only-zh')}
       onClick={(e) => {
         const btn = (e.target as HTMLElement).closest('[data-verso-retry]')
         const holder = btn?.closest<HTMLElement>('[data-verso-for]')

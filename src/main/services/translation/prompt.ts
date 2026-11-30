@@ -34,6 +34,14 @@ export function buildMessages(style: Settings['translationStyle'], title: string
   ]
 }
 
+/** 列表里批量翻标题：没有正文上下文，每条是一篇独立文章的标题 */
+export function buildTitleMessages(style: Settings['translationStyle'], items: PromptItem[]): ChatMessage[] {
+  return [
+    { role: 'system', content: SYSTEM[style] },
+    { role: 'user', content: `下面每一条都是一篇独立文章的标题，逐条翻成简洁的中文标题。\n需要翻译的段落：${JSON.stringify(items)}` }
+  ]
+}
+
 /** 粗略估算 token：英文约 4 个字符 1 个 token */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4)
 export const SYSTEM_TOKENS = 220

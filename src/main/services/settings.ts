@@ -11,8 +11,12 @@ export interface SecretBox {
 
 export const DEFAULT_SETTINGS: Omit<Settings, 'apiKey'> = {
   baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   translationStyle: 'fluent',
+  translationQuoteStyle: true,
+  showTokenEstimate: false,
+  autoTranslateTitles: false,
+  listTitleMode: 'bilingual',
   refreshIntervalMin: 30,
   theme: 'system',
   accentColor: 'blue',
@@ -24,7 +28,8 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'apiKey'> = {
   showDockBadge: true,
   launchAtLogin: false,
   reduceMotion: false,
-  price: { inputPerM: null, outputPerM: null }
+  // deepseek-flash 官网价（缓存未命中），元 / 百万 tokens；非高峰时段为高峰的半价
+  price: { inputPerM: 2, outputPerM: 8, offPeakInputPerM: 1, offPeakOutputPerM: 4 }
 }
 
 const KEY_FIELD = 'apiKeyEncrypted'
@@ -58,7 +63,13 @@ export class SettingsService {
     return {
       ...DEFAULT_SETTINGS,
       ...stored,
-      price: { ...DEFAULT_SETTINGS.price, ...stored.price },
+      // 单价清空（null）时回到官网默认价
+      price: {
+        inputPerM: stored.price?.inputPerM ?? DEFAULT_SETTINGS.price.inputPerM,
+        outputPerM: stored.price?.outputPerM ?? DEFAULT_SETTINGS.price.outputPerM,
+        offPeakInputPerM: stored.price?.offPeakInputPerM ?? DEFAULT_SETTINGS.price.offPeakInputPerM,
+        offPeakOutputPerM: stored.price?.offPeakOutputPerM ?? DEFAULT_SETTINGS.price.offPeakOutputPerM
+      },
       apiKey: { configured: key !== null, masked: key ? maskKey(key) : null }
     }
   }

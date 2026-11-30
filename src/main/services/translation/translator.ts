@@ -5,8 +5,9 @@ import { VersoFailure, toVersoError } from '@shared/errors'
 import type { MainDeps } from '../../deps'
 import type { SettingsService } from '../settings'
 import { chat, listModels, parseTranslations } from './deepseek'
-import { buildMessages, estimateTokens, OUTPUT_RATIO, PER_BATCH_OVERHEAD, SYSTEM_TOKENS, type PromptItem } from './prompt'
+import { buildMessages, buildTitleMessages, estimateTokens, OUTPUT_RATIO, PER_BATCH_OVERHEAD, SYSTEM_TOKENS, type PromptItem } from './prompt'
 import { restoreTranslation, segment, type SegBlock, type Segmented } from './segmenter'
+import { estimateCost } from './pricing'
 
 export interface TranslatorOptions {
   /** 等待函数，测试里换成立即返回 */
@@ -23,6 +24,18 @@ const FATAL = new Set(['AUTH', 'BALANCE', 'NO_KEY'])
 const BACKOFF_MS = [2000, 5000]
 const CONFIRM_WORDS = 15000
 const TITLE_ID = 't'
+/** 列表批量翻标题时每次请求最多带几条 */
+const TITLES_PER_REQUEST = 30
+
+/** 标题主要是中文（汉字多于拉丁字母，且没有假名 / 谚文）时不用翻 */
+export function isMostlyChinese(text: string): boolean {
+  if (/[\u3040-\u30ff\uac00-\ud7af]/.test(text)) return false
+  const han = text.match(/\p{Script=Han}/gu)?.length ?? 0
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0
+  return han > 0 && han >= latin
+}
+
+const isUntitled = (title: string): boolean => !title.trim() || title.trim() === '(无标题)'
 
 interface ArticleRow {
   id: number
@@ -48,6 +61,8 @@ export class TranslationService {
   private readonly batchChars: number
   private readonly batchMaxItems: number
   private readonly requestTimeoutMs: number
+  /** 正在翻标题的文章，避免列表重复请求 */
+  private readonly titlesInFlight = new Set<number>()
 
   constructor(
     private readonly deps: MainDeps,
@@ -188,6 +203,68 @@ export class TranslationService {
     this.deps.db.prepare('DELETE FROM translations WHERE article_id = ?').run(articleId)
     this.deps.db.prepare("UPDATE articles SET title_zh = NULL, translation_state = 'none' WHERE id = ?").run(articleId)
     this.failures.delete(articleId)
+  }
+
+  async translateTitles(articleIds: number[]): Promise<Record<number, string>> {
+    const key = this.settings.getApiKey()
+    if (!key) throw new VersoFailure('NO_KEY', '还没有设置 API Key。')
+    const ids = [...new Set(articleIds)].filter((id) => Number.isInteger(id) && !this.titlesInFlight.has(id))
+    if (!ids.length) return {}
+    const rows = this.deps.db
+      .prepare(`SELECT id, title FROM articles WHERE title_zh IS NULL AND id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as Array<{ id: number; title: string }>
+    const todo = rows.filter((r) => !isUntitled(r.title) && !isMostlyChinese(r.title))
+    if (!todo.length) return {}
+
+    for (const r of todo) this.titlesInFlight.add(r.id)
+    const s = this.settings.get()
+    const out: Record<number, string> = {}
+    const queue: Array<typeof todo> = []
+    for (let i = 0; i < todo.length; i += TITLES_PER_REQUEST) queue.push(todo.slice(i, i + TITLES_PER_REQUEST))
+    let fatal: unknown = null
+    const worker = async (): Promise<void> => {
+      for (let batch = queue.shift(); batch && !fatal; batch = queue.shift()) {
+        try {
+          const result = await this.requestWithRetry(
+            buildTitleMessages(s.translationStyle, batch.map((r) => ({ id: String(r.id), text: r.title }))),
+            { key, baseUrl: s.baseUrl, model: s.model }
+          )
+          for (const r of batch) {
+            const zh = result.get(String(r.id))
+            if (!zh) continue
+            const html = restoreTranslation(zh, { source: r.title, links: [] }).html
+            this.deps.db.prepare('UPDATE articles SET title_zh = ? WHERE id = ?').run(html, r.id)
+            out[r.id] = html
+          }
+        } catch (err) {
+          if (FATAL.has(toVersoError(err).code)) fatal = err
+          else console.error('[verso] title translation batch failed', err)
+        }
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: this.concurrency }, worker))
+    } finally {
+      for (const r of todo) this.titlesInFlight.delete(r.id)
+    }
+    if (fatal) throw fatal
+    return out
+  }
+
+  /** 发一次请求，可重试的错误按退避重试；记用量（标题批量不挂文章） */
+  private async requestWithRetry(messages: ReturnType<typeof buildTitleMessages>, opts: { key: string; baseUrl: string; model: string }): Promise<Map<string, string>> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await chat(this.deps.fetch, { baseUrl: opts.baseUrl, apiKey: opts.key, model: opts.model, json: true, timeoutMs: this.requestTimeoutMs, messages })
+        this.deps.db
+          .prepare('INSERT INTO usage_log (article_id, model, prompt_tokens, completion_tokens, created_at) VALUES (NULL, ?, ?, ?, ?)')
+          .run(opts.model, res.usage.promptTokens, res.usage.completionTokens, this.deps.now())
+        return parseTranslations(res.content)
+      } catch (err) {
+        if (!RETRYABLE.has(toVersoError(err).code) || attempt >= BACKOFF_MS.length) throw err
+        await this.sleep(BACKOFF_MS[attempt]!)
+      }
+    }
   }
 
   /** 测试用：等当前任务结束 */
@@ -370,13 +447,15 @@ export class TranslationService {
   usageMonth(): MonthUsage {
     const d = new Date(this.deps.now())
     const from = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
-    const row = this.deps.db
-      .prepare(
-        'SELECT COUNT(DISTINCT article_id) AS articles, COALESCE(SUM(prompt_tokens), 0) AS input, COALESCE(SUM(completion_tokens), 0) AS output FROM usage_log WHERE created_at >= ?'
-      )
-      .get(from) as { articles: number; input: number; output: number }
-    const { inputPerM, outputPerM } = this.settings.get().price
-    const estimatedCost = inputPerM !== null && outputPerM !== null ? Math.round(((row.input * inputPerM + row.output * outputPerM) / 1e6) * 100) / 100 : null
+    const rows = this.deps.db
+      .prepare('SELECT article_id AS articleId, prompt_tokens AS input, completion_tokens AS output, created_at AS at FROM usage_log WHERE created_at >= ?')
+      .all(from) as { articleId: number | null; input: number; output: number; at: number }[]
+    const row = {
+      articles: new Set(rows.map((r) => r.articleId).filter((id) => id !== null)).size,
+      input: rows.reduce((n, r) => n + r.input, 0),
+      output: rows.reduce((n, r) => n + r.output, 0)
+    }
+    const estimatedCost = estimateCost(rows, this.settings.get().price)
     return { articles: row.articles, inputTokens: row.input, outputTokens: row.output, estimatedCost }
   }
 }
