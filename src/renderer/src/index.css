@@ -30,7 +30,12 @@
   --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
 }
 
+:root {
+  color-scheme: light;
+}
+
 .dark {
+  color-scheme: dark; /* 滚动条、表单控件跟着变深色 */
   --color-bg: #1a1a1c;
   --color-side: #131315;
   --color-list: #17171a;
