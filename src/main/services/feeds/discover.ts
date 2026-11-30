@@ -92,7 +92,8 @@ async function tryFetchAndParseFeed(
 /** 发现订阅源：支持直接填 RSS/Atom/JSON Feed 地址，或站点首页自动探测 */
 export async function discoverFeeds(deps: MainDeps, rawUrl: string): Promise<DiscoverResult> {
   const normalizedUrl = normalizeHttpUrl(rawUrl)
-  const initialRes = await fetchText(deps.fetch, normalizedUrl, { accept: FEED_ACCEPT })
+  // 有些站点首页很重（Nature 首页实测 12 秒以上），发现时首个请求放宽到 30 秒
+  const initialRes = await fetchText(deps.fetch, normalizedUrl, { accept: FEED_ACCEPT, timeoutMs: 30_000 })
 
   if (initialRes.status === 404 || initialRes.status === 410) {
     throw new VersoFailure('FEED_NOT_FOUND', '没有在这个网址找到订阅源。', `HTTP ${initialRes.status} ${normalizedUrl}`)
