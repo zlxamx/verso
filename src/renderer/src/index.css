@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* 颜色取自设计稿（docs/方案.md §8） */
+@theme {
+  --color-bg: #ffffff;
+  --color-side: #f6f5f3;
+  --color-list: #fbfaf9;
+  --color-line: #e8e6e3;
+  --color-ink: #1c1917;
+  --color-muted: #57534e;
+  --color-faint: #6b6560;
+  --color-accent: #3150c9;
+  --color-sel: #e6e3df;
+  --font-sans: Inter, 'PingFang SC', system-ui, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, 'Songti SC', serif;
+}
+
+.dark {
+  --color-bg: #1a1a1c;
+  --color-side: #131315;
+  --color-list: #17171a;
+  --color-line: #2c2c30;
+  --color-ink: #eeeef0;
+  --color-muted: #b0b0b8;
+  --color-faint: #94949c;
+  --color-accent: #8fa3ff;
+  --color-sel: #2a2a2f;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 顶部可拖动区域（hiddenInset 标题栏） */
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
