@@ -1,7 +1,7 @@
 {
   "name": "verso",
   "productName": "Verso",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "本地 RSS 阅读器，用自己的 DeepSeek API Key 做双语对照翻译",
   "license": "AGPL-3.0-only",
