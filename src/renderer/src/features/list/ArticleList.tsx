@@ -6,9 +6,10 @@ import { CheckCheck, Circle, CircleDot, Inbox, Languages, PanelLeftOpen, Refresh
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ArticleListItem, Scope } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
-import { cx, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, MenuKbd, Spinner } from '../../components/ui'
+import { Button, cx, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, MenuKbd, Spinner } from '../../components/ui'
 import { call, errorMessage, verso } from '../../lib/api'
 import { relativeTime } from '../../lib/format'
+import { refreshScope } from '../../lib/refresh'
 import { useFeeds } from '../../stores/feeds'
 import { toast, useUi } from '../../stores/ui'
 import { EpisodeCover, usePlayer } from '../player'
@@ -476,31 +477,6 @@ export function ArticleList({ width = 340, skim = false }: { width?: number; ski
 
   const open = (it: ArticleListItem): void => useUi.getState().selectArticle(it.id)
 
-  const refreshScope = (): void => {
-    if (!feeds.length || refreshing) return
-    const ui = useUi.getState()
-    if (scope.type === 'feed') {
-      ui.setRefreshing({ done: 0, total: 1 })
-      void call(verso.feeds.refresh(scope.id)).catch((e: unknown) => {
-        ui.setRefreshing(null)
-        toast(errorMessage(e))
-      })
-    } else if (scope.type === 'folder') {
-      const folderFeeds = feeds.filter((f) => f.folderId === scope.id)
-      if (!folderFeeds.length) return
-      ui.setRefreshing({ done: 0, total: folderFeeds.length })
-      for (const f of folderFeeds) {
-        void call(verso.feeds.refresh(f.id)).catch((e: unknown) => toast(errorMessage(e)))
-      }
-    } else {
-      ui.setRefreshing({ done: 0, total: feeds.length })
-      void call(verso.feeds.refresh()).catch((e: unknown) => {
-        ui.setRefreshing(null)
-        toast(errorMessage(e))
-      })
-    }
-  }
-
   const markAll = (): void => {
     const ids = rows.filter((it) => !it.isRead).map((it) => it.id)
     const setRead = (read: boolean): void => {
@@ -554,7 +530,7 @@ export function ArticleList({ width = 340, skim = false }: { width?: number; ski
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <IconButton label={refreshLabel} onClick={refreshScope} disabled={!!refreshing || !feeds.length}>
+          <IconButton label={refreshLabel} onClick={() => refreshScope(scope)} disabled={!!refreshing || !feeds.length}>
             <RefreshCw size={16} className={cx(refreshing && 'animate-spin')} />
           </IconButton>
           <IconButton
@@ -611,11 +587,21 @@ export function ArticleList({ width = 340, skim = false }: { width?: number; ski
         className="min-h-0 flex-1 overflow-y-auto pb-2"
       >
         {error ? (
-          <div className="p-6 text-center text-[13px] text-danger">{error}</div>
+          <div className="flex flex-col items-center gap-3 p-6 text-center text-[13px] text-danger">
+            {error}
+            <Button size="sm" onClick={() => void load(null)}>
+              重试
+            </Button>
+          </div>
         ) : !rows.length && !loading ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-[13px] text-faint">
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-faint">
             <Inbox size={28} aria-hidden />
-            {effectiveUnreadOnly ? '没有未读文章了' : '暂无文章'}
+            {effectiveUnreadOnly || scope.type === 'unread' ? '没有未读文章了' : scope.type === 'starred' ? '还没有星标文章，按 S 即可收藏' : activeFeed?.lastError ? '这个订阅还没有文章，上次刷新失败了' : '暂无文章'}
+            {effectiveUnreadOnly && (
+              <Button size="sm" onClick={() => useUi.getState().setUnreadOnly(false)}>
+                显示全部文章
+              </Button>
+            )}
           </div>
         ) : (
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>

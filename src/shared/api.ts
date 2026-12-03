@@ -234,7 +234,8 @@ export interface ApiGroups {
     add(input: AddFeedInput): Feed
     update(id: number, patch: FeedPatch): Feed
     remove(id: number): void
-    refresh(id?: number): void
+    /** 不传刷新全部；传一个或一组订阅源 id 只刷新它们（进度和结果合并成一轮推送） */
+    refresh(target?: number | number[]): void
   }
   folders: {
     create(name: string): Folder

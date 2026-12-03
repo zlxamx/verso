@@ -8,7 +8,8 @@ import { PlayerHost } from './features/player'
 import { Reader } from './features/reader/Reader'
 import { SettingsDialog } from './features/settings/SettingsDialog'
 import { Sidebar } from './features/sidebar/Sidebar'
-import { call, errorMessage, useVersoEvent, verso } from './lib/api'
+import { call, useVersoEvent, verso } from './lib/api'
+import { refreshScope, takeManualRefresh } from './lib/refresh'
 import { useFeeds, useFeedsSync } from './stores/feeds'
 import { toast, useUi } from './stores/ui'
 
@@ -88,7 +89,10 @@ function useGlobalRefreshEvents(): void {
   useVersoEvent('feeds:refresh-done', (p) => {
     useUi.getState().setRefreshing(null)
     useUi.getState().invalidate()
-    if (p.failed.length) toast(`${p.failed.length} 个订阅源刷新失败，已在侧栏标出`)
+    const manual = takeManualRefresh()
+    const found = p.added > 0 ? `新增 ${p.added} 篇文章` : '已是最新'
+    if (p.failed.length) toast(`${manual ? `${found}；` : ''}${p.failed.length} 个订阅源刷新失败，已在侧栏标出`)
+    else if (manual) toast(p.added > 0 ? `刷新完成，${found}` : found)
   })
 }
 
@@ -199,32 +203,11 @@ function useGlobalHotkeys(): void {
           }
           break
         case 'r':
-        case 'R': {
-          const { feeds } = useFeeds.getState()
-          if (!feeds.length || ui.refreshing) break
+        case 'R':
+          if (!useFeeds.getState().feeds.length || ui.refreshing) break
           e.preventDefault()
-          if (ui.scope.type === 'feed') {
-            ui.setRefreshing({ done: 0, total: 1 })
-            void call(verso.feeds.refresh(ui.scope.id)).catch((err: unknown) => {
-              ui.setRefreshing(null)
-              toast(errorMessage(err))
-            })
-          } else if (ui.scope.type === 'folder') {
-            const scopeId = ui.scope.id
-            const folderFeeds = feeds.filter((f) => f.folderId === scopeId)
-            if (folderFeeds.length) {
-              ui.setRefreshing({ done: 0, total: folderFeeds.length })
-              for (const f of folderFeeds) void call(verso.feeds.refresh(f.id)).catch((err: unknown) => toast(errorMessage(err)))
-            }
-          } else {
-            ui.setRefreshing({ done: 0, total: feeds.length })
-            void call(verso.feeds.refresh()).catch((err: unknown) => {
-              ui.setRefreshing(null)
-              toast(errorMessage(err))
-            })
-          }
+          refreshScope(ui.scope)
           break
-        }
         case ' ': {
           if (target?.closest('button, a, [role="button"], [role="radio"], [role="switch"]')) break
           if (ui.selectedArticleId !== null) {

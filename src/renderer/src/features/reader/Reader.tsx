@@ -34,7 +34,7 @@ import { useTranslation } from './useTranslation'
 
 const BANNERS: Record<string, { title: string; action: string; tone: 'info' | 'danger' }> = {
   NO_KEY: { title: '还没有设置 API Key', action: '去设置', tone: 'info' },
-  AUTH: { title: '无法翻译：API Key 未通过验证', action: '打开设置', tone: 'danger' },
+  AUTH: { title: '无法翻译：API Key 未通过验证', action: '去设置', tone: 'danger' },
   BALANCE: { title: '翻译已停止：账户余额不足', action: '去 DeepSeek 充值', tone: 'danger' }
 }
 
@@ -53,6 +53,7 @@ export function Reader(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [mode, setMode] = useState<ReadMode>('bilingual')
   const [confirmLong, setConfirmLong] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
   const [fetchingFull, setFetchingFull] = useState(false)
   const [headerSticky, setHeaderSticky] = useState(false)
   const [scrollPct, setScrollPct] = useState(0)
@@ -90,6 +91,7 @@ export function Reader(): React.JSX.Element {
     setHeaderSticky(false)
     setScrollPct(0)
     setLightbox(null)
+    setConfirmClear(false)
     if (articleId === null) return
     scrollRef.current?.scrollTo({ top: 0 })
     return loadArticle(articleId, true)
@@ -353,7 +355,7 @@ export function Reader(): React.JSX.Element {
           </IconButton>
 
           <IconButton
-            label={article.isFullText ? '重新抓取全文' : '抓取网页全文'}
+            label={article.isFullText ? '重新抓取全文' : '抓取全文'}
             aria-pressed={article.isFullText}
             disabled={!article.url || fetchingFull}
             onClick={fetchFull}
@@ -361,11 +363,11 @@ export function Reader(): React.JSX.Element {
             {fetchingFull ? <Spinner size={16} /> : <FileText size={17} className={cx(article.isFullText && 'text-accent')} />}
           </IconButton>
 
-          <IconButton label="在浏览器中打开原文（V）" onClick={openOriginal} disabled={!article.url}>
+          <IconButton label="在浏览器中打开（V）" onClick={openOriginal} disabled={!article.url}>
             <ExternalLink size={17} />
           </IconButton>
 
-          <IconButton label="复制原文链接" onClick={copyLink} disabled={!article.url}>
+          <IconButton label="复制链接" onClick={copyLink} disabled={!article.url}>
             <Link2 size={17} />
           </IconButton>
 
@@ -383,7 +385,7 @@ export function Reader(): React.JSX.Element {
                     {!showTokenEstimate ? (hasSome ? '' : '暂无译文') : hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '暂无译文'}
                   </span>
                 </DM.Item>
-                <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={t.clear}>
+                <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={() => setConfirmClear(true)}>
                   <span>清除译文</span>
                 </DM.Item>
                 <DM.Separator className={MENU_SEP_CLS} />
@@ -554,6 +556,29 @@ export function Reader(): React.JSX.Element {
 
       {/* 正文图片全屏灯箱预览 */}
       <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
+
+      <Dialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="清除译文"
+        width={420}
+        footer={
+          <>
+            <Button onClick={() => setConfirmClear(false)}>保留</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirmClear(false)
+                t.clear()
+              }}
+            >
+              清除译文
+            </Button>
+          </>
+        }
+      >
+        <p className="m-0 text-[13px] leading-5 text-muted">这篇文章已翻好的译文会被删除。想再看译文，需要重新翻译，会再次消耗 tokens。</p>
+      </Dialog>
 
       <Dialog
         open={confirmLong}

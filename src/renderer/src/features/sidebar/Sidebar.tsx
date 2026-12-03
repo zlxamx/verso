@@ -18,6 +18,7 @@ import type { Feed, Folder, Scope } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
 import { Button, cx, Dialog, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, MenuKbd, TextInput } from '../../components/ui'
 import { call, errorMessage, verso } from '../../lib/api'
+import { refreshScope } from '../../lib/refresh'
 import { useFeeds } from '../../stores/feeds'
 import { toast, useUi } from '../../stores/ui'
 import { CornerPlayer } from '../player'
@@ -88,6 +89,7 @@ function InlineRename({ initial, onDone }: { initial: string; onDone(name: strin
       aria-label="文件夹名称"
       className="h-6 min-w-0 flex-1 rounded border border-accent bg-field px-1.5 text-xs text-ink outline-none"
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return
         if (e.key === 'Enter') onDone(e.currentTarget.value.trim() || null)
         if (e.key === 'Escape') onDone(null)
       }}
@@ -101,6 +103,7 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
   const scope = useUi((s) => s.scope)
   const setScope = useUi((s) => s.setScope)
   const invalidate = useUi((s) => s.invalidate)
+  const refreshing = useUi((s) => s.refreshing)
   const hideRead = useUi((s) => s.prefs.hideReadFeeds && s.unreadOnly)
 
   const [collapsed, toggleCollapsed] = useCollapsed()
@@ -145,15 +148,6 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
     const feed = feeds.find((f) => f.id === feedId)
     if (!feed || feed.folderId === folderId) return
     run(call(verso.feeds.update(feedId, { folderId })))
-  }
-
-  const refreshFolder = (folderId: number): void => {
-    const targetFeeds = feeds.filter((f) => f.folderId === folderId)
-    if (!targetFeeds.length) return
-    useUi.getState().setRefreshing({ done: 0, total: targetFeeds.length })
-    for (const f of targetFeeds) {
-      void call(verso.feeds.refresh(f.id)).catch((e: unknown) => toast(errorMessage(e)))
-    }
   }
 
   const handleConfirmUnsubscribe = (): void => {
@@ -261,7 +255,7 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
               全部标为已读
             </MenuItem>
             <CM.Separator className={MENU_SEP_CLS} />
-            <MenuItem onSelect={() => run(call(verso.feeds.refresh(f.id)))}>刷新</MenuItem>
+            <MenuItem disabled={!!refreshing} onSelect={() => refreshScope({ type: 'feed', id: f.id })}>刷新</MenuItem>
             <MenuItem shortcut="E" onSelect={() => useUi.getState().setEditFeedId(f.id)}>
               编辑订阅…
             </MenuItem>
@@ -296,7 +290,7 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
             {f.siteUrl && <MenuItem onSelect={() => void verso.app.openExternal(f.siteUrl!)}>打开网站</MenuItem>}
             <MenuItem
               onSelect={() => {
-                void navigator.clipboard.writeText(f.feedUrl).then(() => toast('已复制订阅源地址'))
+                void navigator.clipboard.writeText(f.feedUrl).then(() => toast('已复制订阅地址'))
               }}
             >
               复制订阅地址
@@ -370,7 +364,7 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
               <MenuItem disabled={unread <= 0} onSelect={() => markScopeRead({ type: 'folder', id: folder.id })}>
                 全部标为已读
               </MenuItem>
-              <MenuItem disabled={allChildren.length === 0} onSelect={() => refreshFolder(folder.id)}>
+              <MenuItem disabled={allChildren.length === 0 || !!refreshing} onSelect={() => refreshScope({ type: 'folder', id: folder.id })}>
                 刷新此文件夹
               </MenuItem>
               <CM.Separator className={MENU_SEP_CLS} />

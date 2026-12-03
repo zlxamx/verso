@@ -324,6 +324,57 @@ describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 
     expect(badFeedAfter?.lastError).toBeNull()
   })
 
+  it('刷新遇到临时断网会重试一次，重试成功就不标红', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    let calls = 0
+    let failNext = false
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://flaky.example.com/rss.xml': () => {
+          calls++
+          if (failNext) {
+            failNext = false
+            throw new TypeError('fetch failed: ECONNRESET')
+          }
+          return makeResponse(rssXml, { url: 'https://flaky.example.com/rss.xml', headers: { 'content-type': 'application/rss+xml' } })
+        }
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+    const feed = await handlers['feeds.add']({ feedUrl: 'https://flaky.example.com/rss.xml', title: 'Flaky', folderId: null, alwaysFullText: false })
+
+    failNext = true
+    calls = 0
+    const evStart = deps.events.length
+    handlers['feeds.refresh'](feed.id)
+    const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    expect(done.failed).toEqual([])
+    expect(calls).toBe(2)
+    const after = (await handlers['feeds.list']()).feeds.find((f) => f.id === feed.id)
+    expect(after?.lastError).toBeNull()
+  }, 10_000)
+
+  it('一次刷新一组订阅源，只推送一轮进度和一次完成', async () => {
+    const rssXml = readFixture('sample-rss.xml')
+    const mk = (url: string) => makeResponse(rssXml, { url, headers: { 'content-type': 'application/rss+xml' } })
+    const deps = makeDeps({
+      fetch: createMockFetch({
+        'https://a.example.com/rss.xml': () => mk('https://a.example.com/rss.xml'),
+        'https://b.example.com/rss.xml': () => mk('https://b.example.com/rss.xml')
+      })
+    })
+    const handlers = createFeedHandlers(deps)
+    const a = await handlers['feeds.add']({ feedUrl: 'https://a.example.com/rss.xml', title: 'A', folderId: null, alwaysFullText: false })
+    const b = await handlers['feeds.add']({ feedUrl: 'https://b.example.com/rss.xml', title: 'B', folderId: null, alwaysFullText: false })
+
+    const evStart = deps.events.length
+    handlers['feeds.refresh']([a.id, b.id])
+    await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
+    const fresh = deps.events.slice(evStart)
+    expect(fresh.filter((e) => e.channel === 'feeds:refresh-done')).toHaveLength(1)
+    expect(fresh.filter((e) => e.channel === 'feeds:refresh-progress').pop()?.payload).toEqual({ done: 2, total: 2 })
+  })
+
   it('重复订阅同一个 feed_url 抛出 DUPLICATE（AC-M1-06）', async () => {
     const rssXml = readFixture('sample-rss.xml')
     const deps = makeDeps({

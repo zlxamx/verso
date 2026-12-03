@@ -157,9 +157,10 @@ export function EditFeedDialog(): React.JSX.Element {
     try {
       await call(verso.feeds.remove(feed.id))
       setEditFeedId(null)
-      useUi.getState().setScope({ type: 'all' })
-      useUi.getState().invalidate()
-      toast(`已删除 ${feed.title}`)
+      const ui = useUi.getState()
+      if (ui.scope.type === 'feed' && ui.scope.id === feed.id) ui.setScope({ type: 'all' })
+      ui.invalidate()
+      toast(`已取消订阅 ${feed.title}`)
     } catch (err) {
       setActionError(errorMessage(err))
       setDeleting(false)
@@ -179,7 +180,7 @@ export function EditFeedDialog(): React.JSX.Element {
           setActionError(null)
         }}
       >
-        删除订阅
+        取消订阅
       </Button>
       <div className="flex items-center gap-2">
         <Button variant="secondary" className="h-9 px-4" disabled={busy} onClick={() => handleOpenChange(false)}>
@@ -306,8 +307,8 @@ export function EditFeedDialog(): React.JSX.Element {
 
           {confirmDelete && (
             <div ref={confirmDeleteRef} role="alert" className="rounded-[10px] bg-danger-soft px-3.5 py-3 text-[13px] leading-5">
-              <div className="font-semibold text-danger">确定要删除「{feed.title}」吗？</div>
-              <div className="mt-0.5 text-muted">删除后，这个源的文章和译文都会删除，无法恢复。</div>
+              <div className="font-semibold text-danger">确定要取消订阅「{feed.title}」吗？</div>
+              <div className="mt-0.5 text-muted">该源下的本地文章与译文缓存也会一并删除，无法恢复。</div>
               <div className="mt-3 flex items-center justify-end gap-2">
                 <Button
                   variant="secondary"
@@ -315,7 +316,7 @@ export function EditFeedDialog(): React.JSX.Element {
                   disabled={deleting}
                   onClick={() => setConfirmDelete(false)}
                 >
-                  取消
+                  保留
                 </Button>
                 <Button
                   variant="danger"
@@ -323,7 +324,7 @@ export function EditFeedDialog(): React.JSX.Element {
                   loading={deleting}
                   onClick={() => void handleDelete()}
                 >
-                  {deleting ? '正在删除…' : '确认删除'}
+                  {deleting ? '正在取消订阅…' : '取消订阅'}
                 </Button>
               </div>
             </div>

@@ -7,6 +7,7 @@ import type { AccentColor, MonthUsage, ReaderFontSize, ReaderLineHeight, Setting
 import { Button, cx, IconButton, SegmentedControl, Select, Switch, TextInput } from '../../components/ui'
 import { ApiError, call, errorMessage, useVersoEvent, verso } from '../../lib/api'
 import { tokens } from '../../lib/format'
+import { useFeeds } from '../../stores/feeds'
 import { toast, useUi, type SettingsTab } from '../../stores/ui'
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: ComponentType<{ size?: number; className?: string }> }> = [
@@ -19,7 +20,7 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: ComponentType<{ size?:
 
 const ACCENT_SWATCHES: Array<{ id: AccentColor; label: string; hex: string }> = [
   { id: 'blue', label: 'Verso 蓝', hex: '#3150c9' },
-  { id: 'orange', label: 'Folo 橙', hex: '#ff5c00' },
+  { id: 'orange', label: '活力橙', hex: '#ff5c00' },
   { id: 'teal', label: '青绿', hex: '#0d9488' },
   { id: 'purple', label: '紫罗兰', hex: '#7c3aed' },
   { id: 'pink', label: '玫瑰粉', hex: '#db2777' },
@@ -249,6 +250,7 @@ function Appearance({ s, update }: { s: Settings; update(p: Partial<Settings>): 
 function Subscriptions(): React.JSX.Element {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [importing, setImporting] = useState(false)
+  const hasFeeds = useFeeds((f) => f.feeds.length > 0)
   useVersoEvent('opml:progress', (p) => setProgress(p))
 
   const doImport = (): void => {
@@ -307,7 +309,9 @@ function Subscriptions(): React.JSX.Element {
         </SettingRow>
 
         <SettingRow label="导出 OPML" description="把全部订阅和文件夹导出成标准 OPML 文件，便于备份或迁移到其他阅读器。">
-          <Button onClick={doExport}>导出…</Button>
+          <Button disabled={!hasFeeds} onClick={doExport}>
+            导出…
+          </Button>
         </SettingRow>
       </SettingGroup>
     </div>
@@ -361,7 +365,7 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
         setEditingKey(false)
         setKeyDraft('')
         setKeyError(null)
-        setTest({ state: 'idle', text: '' })
+        runTest() // 换了 Key 就顺手测一次，不用再去点「测试」
       },
       (e: unknown) => setKeyError(errorMessage(e))
     )
@@ -487,7 +491,7 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
                 <option key={m} value={m} />
               ))}
             </datalist>
-            <IconButton label="从接口刷新模型列表" className="size-8 border border-line" onClick={refreshModels} disabled={loadingModels}>
+            <IconButton label="从接口刷新模型列表" className="size-8 border border-line" onClick={refreshModels} disabled={loadingModels || !s.apiKey.configured}>
               <RefreshCw size={14} className={cx(loadingModels && 'animate-spin')} />
             </IconButton>
           </div>
@@ -497,11 +501,11 @@ function Translation({ s, setS, update, escGuard }: { s: Settings; setS(s: Setti
           label="测试连接"
           description={
             <span role="status" className={testCls}>
-              {test.text || '用当前的 Key、接口地址和模型发一次很短的请求。'}
+              {test.text || (s.apiKey.configured ? '用当前的 Key、接口地址和模型发一次很短的请求。' : '先填写 API Key。')}
             </span>
           }
         >
-          <Button loading={test.state === 'testing'} onClick={runTest}>
+          <Button loading={test.state === 'testing'} disabled={!s.apiKey.configured} onClick={runTest}>
             测试
           </Button>
         </SettingRow>
@@ -613,6 +617,19 @@ function priceDraft(p: Settings['price']): Record<PriceKey, string> {
   return Object.fromEntries(PRICE_KEYS.map((k) => [k, p[k]?.toString() ?? ''])) as Record<PriceKey, string>
 }
 
+const SHORTCUTS: Array<[string, string]> = [
+  ['J / K', '下一篇 / 上一篇'],
+  ['M', '标为已读 / 未读'],
+  ['S', '添加 / 取消星标'],
+  ['V', '在浏览器中打开'],
+  ['R', '刷新当前范围'],
+  ['L', '速览模式'],
+  ['E', '编辑当前订阅'],
+  ['Space', '正文向下翻页（Shift 向上）'],
+  ['[', '收起 / 展开侧栏'],
+  ['⌘ ,', '打开设置']
+]
+
 function About(): React.JSX.Element {
   const [version, setVersion] = useState('')
   useEffect(() => {
@@ -625,8 +642,16 @@ function About(): React.JSX.Element {
           label="Verso"
           description="本地优先的 RSS 阅读器，使用你自己的 DeepSeek API Key 进行双语对照阅读。所有数据仅保存在本机。"
         >
-          <span className="rounded-md bg-side px-2.5 py-1 font-mono text-xs text-muted">v{version || '0.1.0'}</span>
+          {version && <span className="rounded-md bg-side px-2.5 py-1 font-mono text-xs text-muted">v{version}</span>}
         </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup title="快捷键">
+        {SHORTCUTS.map(([keys, what]) => (
+          <SettingRow key={what} label={what}>
+            <kbd className="rounded-md bg-side px-2 py-0.5 font-mono text-xs text-muted">{keys}</kbd>
+          </SettingRow>
+        ))}
       </SettingGroup>
 
       <SettingGroup title="本地存储">

@@ -90,14 +90,18 @@ export function createFeedHandlers(deps: MainDeps): HandlersFor<'feeds' | 'folde
     }
   }
 
-  const refreshFeeds = (id?: number): void => {
+  const refreshFeeds = (target?: number | number[]): void => {
     let rows: FeedRow[]
-    if (id !== undefined) {
-      const row = deps.db.prepare('SELECT * FROM feeds WHERE id = ?').get(id) as unknown as FeedRow | undefined
-      if (!row) {
-        throw new VersoFailure('VALIDATION', '找不到这个订阅源。', `feed id=${id}`)
+    if (target !== undefined) {
+      const ids = Array.isArray(target) ? target : [target]
+      rows = []
+      for (const id of ids) {
+        const row = deps.db.prepare('SELECT * FROM feeds WHERE id = ?').get(id) as unknown as FeedRow | undefined
+        if (!row) {
+          throw new VersoFailure('VALIDATION', '找不到这个订阅源。', `feed id=${id}`)
+        }
+        rows.push(row)
       }
-      rows = [row]
     } else {
       rows = deps.db
         .prepare('SELECT * FROM feeds ORDER BY sort_order ASC, id ASC')
@@ -212,8 +216,8 @@ export function createFeedHandlers(deps: MainDeps): HandlersFor<'feeds' | 'folde
       deps.db.prepare('DELETE FROM feeds WHERE id = ?').run(id)
     },
 
-    'feeds.refresh': (id?: number) => {
-      refreshFeeds(id)
+    'feeds.refresh': (target?: number | number[]) => {
+      refreshFeeds(target)
     },
 
     'folders.create': (name: string) => {

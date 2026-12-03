@@ -44,6 +44,7 @@ export function AddFeedDialog(): React.JSX.Element {
       return
     }
 
+    lastAuto.current = ''
     setUrl('')
     setPhase('empty')
     setDiscoverError(null)
@@ -189,6 +190,22 @@ export function AddFeedDialog(): React.JSX.Element {
     }
   }
 
+  // 粘贴或输完一个像网址的内容，稍等一下就自动查找，不用再点「查找」
+  const lastAuto = useRef('')
+  const discoverRef = useRef(handleDiscover)
+  discoverRef.current = handleDiscover
+  useEffect(() => {
+    if (!open) return
+    const trimmed = url.trim()
+    if (!/^(https?:\/\/)?[^\s/.]+\.[^\s/.]{2,}/i.test(trimmed)) return
+    if (lastAuto.current === trimmed) return
+    const timer = window.setTimeout(() => {
+      lastAuto.current = trimmed
+      void discoverRef.current()
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [url, open])
+
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen && adding) return
     setAddFeedOpen(nextOpen)
@@ -232,7 +249,7 @@ export function AddFeedDialog(): React.JSX.Element {
           label="网址"
           htmlFor="add-feed-url"
           error={validationError}
-          hint="填网站首页或 RSS 地址都可以，Verso 会自动找到订阅源。按回车开始查找。"
+          hint="填网站首页或 RSS 地址都可以，粘贴后会自动查找订阅源；找到后按回车即可添加。"
         >
           <div className="flex gap-2">
             <TextInput
@@ -248,7 +265,9 @@ export function AddFeedDialog(): React.JSX.Element {
                 if (e.nativeEvent.isComposing) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  void handleDiscover()
+                  // 已经找到了就直接添加，没找到（或网址改过）才重新查找
+                  if (canAdd) void handleAdd()
+                  else void handleDiscover()
                 }
               }}
               className="h-[38px] flex-1"
