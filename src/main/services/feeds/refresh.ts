@@ -1,12 +1,12 @@
 import type { VersoError } from '@shared/api'
-import { toVersoError } from '@shared/errors'
+import { VersoFailure, toVersoError } from '@shared/errors'
 import { tx } from '../../db/client'
 import type { MainDeps } from '../../deps'
 import { coverAfterFullText, extractArticleFullText } from './fulltext'
 import { fetchText, httpStatusToFailure } from './http'
 import { parseFeedContent } from './parser'
 import { findSiteIcon } from './siteicon'
-import { PODCAST_KEEP, REFRESH_CONCURRENCY, type FeedRow } from './types'
+import { PODCAST_KEEP, REFRESH_CONCURRENCY, REFRESH_RETRY_DELAY_MS, type FeedRow } from './types'
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8'
 
@@ -50,14 +50,36 @@ async function fillSiteIcon(deps: MainDeps, feed: FeedRow, siteUrl: string): Pro
   }
 }
 
-/** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
-export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<SingleRefreshOutcome> {
-  try {
+/** 超时、断网、服务器 5xx 多是临时状况（刚唤醒、代理还没起来），重试一次再算失败 */
+function isTransient(err: unknown): boolean {
+  return err instanceof VersoFailure && (err.code === 'TIMEOUT' || err.code === 'NETWORK' || err.code === 'UPSTREAM')
+}
+
+async function fetchFeedWithRetry(deps: MainDeps, feed: FeedRow): ReturnType<typeof fetchText> {
+  const once = async (): ReturnType<typeof fetchText> => {
     const res = await fetchText(deps.fetch, feed.feed_url, {
       etag: feed.etag,
       lastModified: feed.last_modified,
       accept: FEED_ACCEPT
     })
+    if (res.status !== 304 && (res.status < 200 || res.status >= 300)) {
+      throw httpStatusToFailure(res.status, feed.feed_url)
+    }
+    return res
+  }
+  try {
+    return await once()
+  } catch (err) {
+    if (!isTransient(err)) throw err
+    await new Promise((r) => setTimeout(r, REFRESH_RETRY_DELAY_MS))
+    return await once()
+  }
+}
+
+/** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
+export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<SingleRefreshOutcome> {
+  try {
+    const res = await fetchFeedWithRetry(deps, feed)
 
     const now = deps.now()
 
@@ -68,10 +90,6 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
       prunePodcast(deps, feed.id)
       if (!feed.icon_url) await fillSiteIcon(deps, feed, feed.site_url ?? new URL('/', feed.feed_url).toString())
       return { added: 0, error: null }
-    }
-
-    if (res.status < 200 || res.status >= 300) {
-      throw httpStatusToFailure(res.status, feed.feed_url)
     }
 
     const parsed = await parseFeedContent(

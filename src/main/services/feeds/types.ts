@@ -2,6 +2,8 @@ import type { TranslationState } from '@shared/api'
 
 export const FETCH_TIMEOUT_MS = 15_000
 export const REFRESH_CONCURRENCY = 4
+/** 刷新遇到超时/断网/5xx 这类临时错误时，等这么久再重试一次 */
+export const REFRESH_RETRY_DELAY_MS = 3_000
 export const UNDO_TTL_MS = 10_000
 export const DEFAULT_PAGE_LIMIT = 50
 export const SUMMARY_ONLY_WORD_THRESHOLD = 80
