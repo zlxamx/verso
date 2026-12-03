@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiscoverCandidate, Folder, VersoError } from '@shared/api'
-import { Button, Dialog, Field, Switch, TextInput, cx } from '../../components/ui'
+import { Switch, TextInput } from '../../components/hero'
+import { Button, Dialog, Field, cx } from '../../components/ui'
 import { ApiError, call, errorMessage, verso } from '../../lib/api'
 import { relativeTime } from '../../lib/format'
 import { toast, useUi } from '../../stores/ui'

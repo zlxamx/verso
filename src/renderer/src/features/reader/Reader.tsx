@@ -268,6 +268,8 @@ export function Reader(): React.JSX.Element {
         >
           {feed && <FeedIcon title={feed.title} iconUrl={feed.iconUrl} size={16} />}
           <span className="truncate text-[13px] font-semibold text-ink">{displayTitle}</span>
+          {/* 阅读进度：滚过标题后跟在吸顶标题旁 */}
+          <span aria-hidden className="shrink-0 text-xs tabular-nums text-faint">{scrollPct}%</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -313,7 +315,7 @@ export function Reader(): React.JSX.Element {
                   </span>
                 )}
                 <Button
-                  variant="primary"
+                  variant="soft"
                   icon={<Languages size={15} />}
                   onClick={startTranslate}
                   disabled={!translatable || !v}
@@ -541,16 +543,6 @@ export function Reader(): React.JSX.Element {
               />
             </div>
           </article>
-
-          {/* 右侧留白阅读进度指示（对齐 Folo 桌面端 0% 阅读指示器） */}
-          <aside aria-hidden data-print="hide" className="hidden w-16 shrink-0 pt-10 xl:block">
-            <div className="sticky top-10 flex flex-col items-center gap-1.5 text-[11px] font-medium tabular-nums text-faint">
-              <div className="h-0.5 w-6 overflow-hidden rounded-full bg-line">
-                <div className="h-full bg-accent transition-[width] duration-150" style={{ width: `${scrollPct}%` }} />
-              </div>
-              <span>{scrollPct}%</span>
-            </div>
-          </aside>
         </div>
       </div>
 

@@ -351,7 +351,7 @@ export function Sidebar({ width = 256 }: { width?: number }): React.JSX.Element 
                   type="button"
                   onClick={() => setScope({ type: 'folder', id: folder.id })}
                   aria-current={active ? 'page' : undefined}
-                  className="flex min-w-0 flex-1 items-center justify-between pl-0.5 text-left text-[13px] font-medium text-ink"
+                  className="flex min-w-0 flex-1 items-center justify-between pl-0.5 text-left text-[13px] font-semibold text-ink"
                 >
                   <span className="truncate">{folder.name}</span>
                   {isCollapsed && <UnreadBadge count={unread} />}

@@ -1,4 +1,30 @@
 @import 'tailwindcss';
+/* HeroUI：只引入用到的组件样式（顺序沿用官方 components/index.css） */
+@import '@heroui/styles/utilities';
+@import '@heroui/styles/variants';
+@import '@heroui/styles/themes/default' layer(theme);
+@import '@heroui/styles/base' layer(base);
+@import '@heroui/styles/components/close-button.css' layer(components);
+@import '@heroui/styles/components/description.css' layer(components);
+@import '@heroui/styles/components/error-message.css' layer(components);
+@import '@heroui/styles/components/field-error.css' layer(components);
+@import '@heroui/styles/components/label.css' layer(components);
+@import '@heroui/styles/components/tabs.css' layer(components);
+@import '@heroui/styles/components/button.css' layer(components);
+@import '@heroui/styles/components/list-box-item.css' layer(components);
+@import '@heroui/styles/components/list-box.css' layer(components);
+@import '@heroui/styles/components/slider.css' layer(components);
+@import '@heroui/styles/components/switch.css' layer(components);
+@import '@heroui/styles/components/skeleton.css' layer(components);
+@import '@heroui/styles/components/spinner.css' layer(components);
+@import '@heroui/styles/components/toast.css' layer(components);
+@import '@heroui/styles/components/input.css' layer(components);
+@import '@heroui/styles/components/input-group.css' layer(components);
+@import '@heroui/styles/components/popover.css' layer(components);
+@import '@heroui/styles/components/tooltip.css' layer(components);
+@import '@heroui/styles/components/combo-box.css' layer(components);
+@import '@heroui/styles/components/select.css' layer(components);
+@import '@heroui/styles/components/scroll-shadow.css' layer(components);
 @plugin '@tailwindcss/typography';
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -7,7 +33,7 @@
 @theme {
   --color-bg: #ffffff;
   --color-side: #f4f4f5;
-  --color-list: #ffffff;
+  --color-list: #fafafa;
   --color-field: #ffffff;
   --color-line: #e4e4e7;
   --color-ink: #1a1a1a;
@@ -78,7 +104,7 @@
   color-scheme: dark; /* 滚动条、表单控件跟着变深色 */
   --color-bg: #1a1a1c;
   --color-side: #131315;
-  --color-list: #1a1a1c;
+  --color-list: #161618;
   --color-field: #131315;
   --color-line: #2c2c30;
   --color-ink: #eeeef0;
@@ -348,7 +374,6 @@ textarea {
   margin-top: 10px;
   padding-left: 0;
   border-left: 0;
-  animation: verso-pulse 1.4s ease-in-out infinite;
 }
 .verso-article .verso-zh-pending span {
   height: 10px;
@@ -505,26 +530,6 @@ textarea {
     transform: scale(1);
   }
 }
-@keyframes verso-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-@keyframes verso-toast-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-}
 @keyframes verso-slide-up-in {
   from {
     opacity: 0;
@@ -560,12 +565,6 @@ textarea {
 }
 .verso-menu[data-state='open'] {
   animation: verso-menu-in 0.13s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.verso-toast-in {
-  animation: verso-toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.verso-toast-out {
-  animation: verso-toast-out 0.15s ease-in forwards;
 }
 .verso-slide-up {
   animation: verso-slide-up-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
@@ -655,4 +654,20 @@ textarea {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* HeroUI 试用（仅设置页）：把它的主题变量接到 Verso 的语义色，强调色和深色模式照旧生效。 */
+:root,
+.dark {
+  --accent: var(--color-accent);
+  --accent-hover: var(--color-accent-strong);
+  --accent-foreground: var(--color-on-accent);
+  --focus: var(--color-accent);
+  --background: var(--color-bg);
+  --foreground: var(--color-ink);
+  --field-background: var(--color-field);
+  --border: var(--color-line);
+  --muted: var(--color-muted);
+  --danger: var(--color-danger);
+  --default: var(--color-sel);
 }

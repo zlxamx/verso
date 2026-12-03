@@ -1,9 +1,13 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Folder } from '@shared/api'
-import { Button, IconButton, Select, TextInput } from '../../components/ui'
+import { ComboBox, Input, ListBox } from '@heroui/react'
+import { TextInput } from '../../components/hero'
+import { Button, IconButton } from '../../components/ui'
 import { call, errorMessage, verso } from '../../lib/api'
 import { useUi } from '../../stores/ui'
+
+const NONE = 'none'
 
 export interface FolderPickerProps {
   id: string
@@ -120,19 +124,36 @@ export function FolderPicker({
 
   return (
     <div className="flex gap-1.5">
-      <Select
-        id={id}
-        value={value === null ? '' : String(value)}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+      {/* 可输入筛选的文件夹选择；失焦时输入框回到当前选中项 */}
+      <ComboBox
+        aria-label="文件夹"
+        className="min-w-0 flex-1"
+        isDisabled={disabled}
+        selectedKey={value === null ? NONE : String(value)}
+        onSelectionChange={(key) => {
+          if (key == null) return
+          onChange(key === NONE ? null : Number(key))
+        }}
       >
-        <option value="">不放入文件夹</option>
-        {folders.map((folder) => (
-          <option key={folder.id} value={String(folder.id)}>
-            {folder.name}
-          </option>
-        ))}
-      </Select>
+        <ComboBox.InputGroup>
+          <Input id={id} className="text-[13px]" />
+          <ComboBox.Trigger />
+        </ComboBox.InputGroup>
+        <ComboBox.Popover>
+          <ListBox>
+            <ListBox.Item id={NONE} textValue="不放入文件夹" className="text-[13px]">
+              不放入文件夹
+              <ListBox.ItemIndicator />
+            </ListBox.Item>
+            {folders.map((folder) => (
+              <ListBox.Item key={folder.id} id={String(folder.id)} textValue={folder.name} className="text-[13px]">
+                {folder.name}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </ComboBox.Popover>
+      </ComboBox>
       <IconButton
         label="新建文件夹"
         disabled={disabled}

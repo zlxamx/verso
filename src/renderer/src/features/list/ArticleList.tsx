@@ -1,6 +1,7 @@
 // 文章列表：范围标题、刷新、只看未读、全部已读、无标题优雅降级、条目右键菜单、虚拟滚动（对齐 Folo entry-column）
 
 import * as CM from '@radix-ui/react-context-menu'
+import { Skeleton } from '@heroui/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CheckCheck, Circle, CircleDot, Inbox, Languages, PanelLeftOpen, RefreshCw, Rows3, Star } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -48,8 +49,28 @@ function Thumbnail({ src }: { src: string }): React.JSX.Element | null {
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setBroken(true)}
-      className="ml-2 size-20 shrink-0 rounded object-cover"
+      className="ml-2 size-14 shrink-0 rounded object-cover"
     />
+  )
+}
+
+/** 首次加载时的占位行，形状对应普通列表行 */
+function SkeletonRows(): React.JSX.Element {
+  return (
+    <div aria-label="正在加载文章" role="status">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="flex items-start gap-2 border-b border-line/50 py-3.5 pl-5 pr-4">
+          <Skeleton className="size-6 shrink-0 rounded-md" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-2.5 w-1/3 rounded-full" />
+            <Skeleton className="h-3.5 w-11/12 rounded-full" />
+            <Skeleton className="h-3.5 w-2/3 rounded-full" />
+            <Skeleton className="h-2.5 w-4/5 rounded-full" />
+          </div>
+          <Skeleton className="ml-2 size-14 shrink-0 rounded" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -199,7 +220,7 @@ function Row({
           {!item.isRead && <span aria-hidden className="absolute left-2 top-5 size-2 rounded-full bg-accent" />}
           <FeedIcon title={feed?.title ?? ''} iconUrl={feed?.iconUrl ?? null} size={24} />
           <div className="min-w-0 flex-1">
-            <div className={cx('flex items-center gap-1 text-[10px] font-bold leading-4', item.isRead ? 'text-faint/75' : 'text-faint')}>
+            <div className={cx('flex items-center gap-1 text-[11px] font-medium leading-4', item.isRead ? 'text-faint/75' : 'text-faint')}>
               {feed && <span className="min-w-0 truncate">{feed.title}</span>}
               {feed && (
                 <span aria-hidden className="shrink-0">
@@ -225,14 +246,14 @@ function Row({
             ) : (
               <>
                 <div className={cx('relative my-0.5', item.isStarred && 'pr-5')}>
-                  <div className={cx('line-clamp-2 text-sm font-medium leading-tight', item.isRead ? 'text-muted' : 'text-ink')}>
+                  <div className={cx('line-clamp-3 text-sm font-medium leading-tight', item.isRead ? 'text-muted' : 'text-ink')}>
                     {zhOnly ? item.titleZh : item.title}
                   </div>
                   {item.isStarred && <Star size={12} aria-label="已加星标" className="absolute right-0 top-0.5 fill-current text-accent" />}
                 </div>
                 {item.titleZh && !zhOnly && <div className="mt-0.5 line-clamp-2 text-[13px] leading-[19px] text-zh">{item.titleZh}</div>}
                 {item.snippet && (
-                  <div className={cx('mt-1 line-clamp-2 text-[13px] leading-[19px]', item.isRead ? 'text-faint/85' : 'text-muted')}>
+                  <div className={cx('mt-1 line-clamp-1 text-[13px] leading-[19px]', item.isRead ? 'text-faint/85' : 'text-muted')}>
                     {item.snippet}
                   </div>
                 )}
@@ -241,7 +262,7 @@ function Row({
           </div>
 
           {episodePayload ? (
-            <EpisodeCover episode={episodePayload} size={80} className="ml-2" />
+            <EpisodeCover episode={episodePayload} size={56} className="ml-2" />
           ) : (
             item.imageUrl && <Thumbnail src={item.imageUrl} />
           )}
@@ -603,6 +624,8 @@ export function ArticleList({ width = 340, skim = false }: { width?: number; ski
               </Button>
             )}
           </div>
+        ) : !rows.length ? (
+          <SkeletonRows />
         ) : (
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualItems.map((v) => {
@@ -615,7 +638,7 @@ export function ArticleList({ width = 340, skim = false }: { width?: number; ski
             })}
           </div>
         )}
-        {loading && (
+        {loading && rows.length > 0 && (
           <div className="flex justify-center p-3 text-faint">
             <Spinner />
           </div>

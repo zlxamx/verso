@@ -57,26 +57,6 @@ export function formatRate(rate: number): string {
   return `${formatRateNumber(rate)}×`
 }
 
-/** 秒 → 「12 分 40 秒」或「1 小时 2 分 15 秒」 */
-export function formatAriaTime(sec: number): string {
-  const total = Math.max(0, Math.floor(sanitizeTime(sec)))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (h > 0) return `${h} 小时 ${m} 分 ${s} 秒`
-  if (m > 0) return `${m} 分 ${s} 秒`
-  return `${s} 秒`
-}
-
-/** 「12 分 40 秒，共 32 分 15 秒」 */
-export function formatAriaProgress(currentSec: number, durationSec: number): string {
-  const cur = formatAriaTime(currentSec)
-  if (durationSec > 0 && Number.isFinite(durationSec)) {
-    return `${cur}，共 ${formatAriaTime(durationSec)}`
-  }
-  return cur
-}
-
 export function prunePositions(positions: Record<number, SavedPosition>, max = MAX_POSITIONS): Record<number, SavedPosition> {
   const entries = Object.entries(positions)
   if (entries.length <= max) return positions

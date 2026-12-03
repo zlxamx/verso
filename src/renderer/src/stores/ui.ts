@@ -1,11 +1,10 @@
+import { toast as heroToast } from '@heroui/react'
 import { create } from 'zustand'
 import type { ArticleListItem, Scope } from '@shared/api'
 
 export type SettingsTab = 'general' | 'appearance' | 'subscriptions' | 'translation' | 'about'
 
-export interface Toast {
-  id: number
-  message: string
+export interface ToastOptions {
   action?: { label: string; run: () => void }
   /** 毫秒，默认 4000 */
   duration?: number
@@ -29,7 +28,6 @@ interface UiState {
   settings: { open: boolean; tab: SettingsTab }
   addFeedOpen: boolean
   editFeedId: number | null
-  toasts: Toast[]
   /** 只刷新计数（侧栏数字），不重载列表——标已读、加星时用，避免文章当场从列表里消失 */
   countsVersion: number
   /** 列表里对单篇文章的就地修改（已读、星标、翻译状态），切换范围时清空 */
@@ -57,11 +55,7 @@ interface UiState {
   toggleSidebar(): void
   setRefreshing(r: { done: number; total: number } | null): void
   setPrefs(p: Partial<UiPrefs>): void
-  toast(t: Omit<Toast, 'id'>): void
-  dismissToast(id: number): void
 }
-
-let toastSeq = 0
 
 function readInitialCollapsed(): boolean {
   try {
@@ -79,7 +73,6 @@ export const useUi = create<UiState>((set) => ({
   settings: { open: false, tab: 'translation' },
   addFeedOpen: false,
   editFeedId: null,
-  toasts: [],
   countsVersion: 0,
   patches: {},
   sidebarCollapsed: readInitialCollapsed(),
@@ -116,10 +109,22 @@ export const useUi = create<UiState>((set) => ({
       return { sidebarCollapsed: next }
     }),
   setRefreshing: (refreshing) => set({ refreshing }),
-  setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } })),
-  toast: (t) => set((s) => ({ toasts: [...s.toasts, { ...t, id: ++toastSeq }] })),
-  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) }))
+  setPrefs: (p) => set((s) => ({ prefs: { ...s.prefs, ...p } }))
 }))
 
 /** 组件外调用：toast('已复制链接') */
-export const toast = (message: string, extra?: Omit<Toast, 'id' | 'message'>): void => useUi.getState().toast({ message, ...extra })
+export const toast = (message: string, extra?: ToastOptions): void => {
+  const action = extra?.action
+  const key: string = heroToast(message, {
+    timeout: extra?.duration ?? 4000,
+    actionProps: action
+      ? {
+          children: action.label,
+          onPress: () => {
+            action.run()
+            heroToast.close(key)
+          }
+        }
+      : undefined
+  })
+}

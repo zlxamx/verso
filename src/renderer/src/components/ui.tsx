@@ -1,10 +1,10 @@
 // 共用的基础组件。所有界面都用这些，保证和设计稿及 Folo 交互规范一致。
 
+import { Button as HButton, Toast, Tooltip } from '@heroui/react'
 import * as RDialog from '@radix-ui/react-dialog'
 import { Loader2, X } from 'lucide-react'
 import {
   forwardRef,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,7 +14,6 @@ import {
   type ReactNode,
   type SelectHTMLAttributes
 } from 'react'
-import { useUi } from '../stores/ui'
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
@@ -36,44 +35,57 @@ export function MenuKbd({ children }: { children: ReactNode }): React.JSX.Elemen
 
 // ---------- 按钮 ----------
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type ButtonVariant = 'primary' | 'soft' | 'secondary' | 'ghost' | 'danger'
 
-const VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent hover:opacity-90 active:scale-[0.98]',
-  secondary: 'border border-line bg-bg text-ink hover:bg-sel/50 active:scale-[0.98]',
-  ghost: 'text-ink hover:bg-sel/60 active:scale-[0.98]',
-  danger: 'bg-danger text-white hover:opacity-90 active:scale-[0.98]'
-}
+// 全应用统一用 HeroUI 胶囊按钮。Verso 的 secondary（中性次要）对应 HeroUI 的 tertiary；soft 是浅强调色底
+const HERO_VARIANT = { primary: 'primary', soft: 'tertiary', secondary: 'tertiary', ghost: 'ghost', danger: 'danger' } as const
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps {
   variant?: ButtonVariant
   size?: 'sm' | 'md'
   loading?: boolean
   icon?: ReactNode
+  disabled?: boolean
+  onClick?: () => void
+  className?: string
+  /** 悬停提示（禁用时也会显示，用来说明原因） */
+  title?: string
+  'aria-label'?: string
+  children?: ReactNode
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', loading, icon, className, children, disabled, ...rest },
-  ref
-) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      disabled={disabled || loading}
+export function Button({ variant = 'secondary', size = 'md', loading, icon, disabled, onClick, className, title, children, ...aria }: ButtonProps): React.JSX.Element {
+  const button = (
+    <HButton
+      variant={HERO_VARIANT[variant]}
+      size="sm"
+      isPending={loading}
+      isDisabled={disabled}
+      onPress={onClick}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium transition-[background,opacity,transform] duration-150 disabled:cursor-default disabled:opacity-50 disabled:active:scale-100',
-        size === 'sm' ? 'h-[26px] px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
-        VARIANT[variant],
+        'shrink-0 gap-1.5',
+        size === 'sm' ? 'h-[26px] px-2.5 text-xs' : 'h-8 px-3.5 text-[13px]',
+        variant === 'soft' && 'bg-accent-soft text-accent-strong hover:bg-accent/15',
         className
       )}
-      {...rest}
+      {...aria}
     >
-      {loading ? <Loader2 size={14} className="animate-spin" aria-hidden /> : icon}
+      {loading ? <Spinner /> : icon}
       {children}
-    </button>
+    </HButton>
   )
-})
+  if (!title) return button
+  return (
+    <Tooltip delay={400} closeDelay={0}>
+      <Tooltip.Trigger tabIndex={-1} role="presentation" className="inline-flex shrink-0">
+        {button}
+      </Tooltip.Trigger>
+      <Tooltip.Content placement="bottom" className="px-2 py-1 text-xs">
+        {title}
+      </Tooltip.Content>
+    </Tooltip>
+  )
+}
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** 必填：既是 aria-label 也是悬停提示 */
@@ -82,21 +94,28 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, active, className, children, title, ...rest }, ref) {
+  // 悬停提示用 HeroUI Tooltip；外层只负责感应悬停，不参与 Tab 焦点
   return (
-    <button
-      ref={ref}
-      type="button"
-      aria-label={label}
-      title={title ?? label}
-      className={cx(
-        'inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 disabled:opacity-40',
-        active ? 'bg-sel text-ink' : 'text-muted hover:bg-sel/60 hover:text-ink',
-        className
-      )}
-      {...rest}
-    >
-      {children}
-    </button>
+    <Tooltip delay={400} closeDelay={0}>
+      <Tooltip.Trigger tabIndex={-1} role="presentation" className="inline-flex shrink-0">
+        <button
+          ref={ref}
+          type="button"
+          aria-label={label}
+          className={cx(
+            'inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 disabled:opacity-40',
+            active ? 'bg-sel text-ink' : 'text-muted hover:bg-sel/60 hover:text-ink',
+            className
+          )}
+          {...rest}
+        >
+          {children}
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Content placement="bottom" className="px-2 py-1 text-xs">
+        {title ?? label}
+      </Tooltip.Content>
+    </Tooltip>
   )
 })
 
@@ -331,54 +350,8 @@ export function Dialog({ open, onOpenChange, title, width = 560, children, foote
   )
 }
 
-// ---------- 提示条（底部 toast，带平滑滑入与淡出） ----------
-
-function ToastItem({ id, message, action, duration = 4000 }: { id: number; message: string; action?: { label: string; run: () => void }; duration?: number }): React.JSX.Element {
-  const dismiss = useUi((s) => s.dismissToast)
-  const [leaving, setLeaving] = useState(false)
-
-  useEffect(() => {
-    const leaveAt = Math.max(0, duration - 160)
-    const t1 = setTimeout(() => setLeaving(true), leaveAt)
-    const t2 = setTimeout(() => dismiss(id), duration)
-    return () => {
-      clearTimeout(t1)
-      clearTimeout(t2)
-    }
-  }, [id, duration, dismiss])
-
-  return (
-    <div
-      role="status"
-      className={cx(
-        'flex items-center gap-3 rounded-[10px] bg-ink px-4 py-2.5 text-[13px] text-bg shadow-[0_8px_24px_rgba(0,0,0,.2)]',
-        leaving ? 'verso-toast-out' : 'verso-toast-in'
-      )}
-    >
-      <span>{message}</span>
-      {action && (
-        <button
-          type="button"
-          className="cursor-pointer font-semibold text-accent-soft underline-offset-2 hover:underline"
-          onClick={() => {
-            action.run()
-            dismiss(id)
-          }}
-        >
-          {action.label}
-        </button>
-      )}
-    </div>
-  )
-}
+// ---------- 提示条（底部 toast，HeroUI Toast；用 stores/ui 的 toast() 调用） ----------
 
 export function ToastViewport(): React.JSX.Element {
-  const toasts = useUi((s) => s.toasts)
-  return (
-    <div aria-live="polite" className="pointer-events-none fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2 [&>*]:pointer-events-auto">
-      {toasts.map((t) => (
-        <ToastItem key={t.id} {...t} />
-      ))}
-    </div>
-  )
+  return <Toast.Provider placement="bottom" />
 }

@@ -4,7 +4,8 @@ import * as RDialog from '@radix-ui/react-dialog'
 import { BookOpen, Check, Info, Languages, Monitor, Moon, Palette, RefreshCw, Rss, Settings as SettingsIcon, Sun, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { AccentColor, MonthUsage, ReaderFontSize, ReaderLineHeight, Settings } from '@shared/api'
-import { Button, cx, IconButton, SegmentedControl, Select, Switch, TextInput } from '../../components/ui'
+import { SegmentedControl, Select, Switch, TextInput } from '../../components/hero'
+import { Button, cx, IconButton } from '../../components/ui'
 import { ApiError, call, errorMessage, useVersoEvent, verso } from '../../lib/api'
 import { tokens } from '../../lib/format'
 import { useFeeds } from '../../stores/feeds'
@@ -86,13 +87,14 @@ function General({ s, update }: { s: Settings; update(p: Partial<Settings>): voi
             id="refresh-interval"
             className="w-[150px]"
             value={s.refreshIntervalMin}
-            onChange={(e) => update({ refreshIntervalMin: Number(e.target.value) })}
-          >
-            <option value={0}>只手动刷新</option>
-            <option value={15}>每 15 分钟</option>
-            <option value={30}>每 30 分钟</option>
-            <option value={60}>每 60 分钟</option>
-          </Select>
+            onChange={(refreshIntervalMin) => update({ refreshIntervalMin })}
+            options={[
+              { value: 0, label: '只手动刷新' },
+              { value: 15, label: '每 15 分钟' },
+              { value: 30, label: '每 30 分钟' },
+              { value: 60, label: '每 60 分钟' }
+            ]}
+          />
         </SettingRow>
 
         <SettingRow
@@ -221,13 +223,14 @@ function Appearance({ s, update }: { s: Settings; update(p: Partial<Settings>): 
             id="reader-font-size"
             className="w-[150px]"
             value={s.readerFontSize}
-            onChange={(e) => update({ readerFontSize: Number(e.target.value) as ReaderFontSize })}
-          >
-            <option value={15}>紧凑（15px）</option>
-            <option value={16}>默认（16px）</option>
-            <option value={17}>舒适（17px）</option>
-            <option value={18}>大字（18px）</option>
-          </Select>
+            onChange={(readerFontSize) => update({ readerFontSize: readerFontSize as ReaderFontSize })}
+            options={[
+              { value: 15, label: '紧凑（15px）' },
+              { value: 16, label: '默认（16px）' },
+              { value: 17, label: '舒适（17px）' },
+              { value: 18, label: '大字（18px）' }
+            ]}
+          />
         </SettingRow>
 
         <SettingRow label="正文行高" description="调整文章段落内的文本行间距。">

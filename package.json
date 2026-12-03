@@ -17,6 +17,8 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
+    "@heroui/react": "^3.2.8",
+    "@heroui/styles": "^3.2.8",
     "@mozilla/readability": "^0.6.0",
     "dompurify": "^3.5.0",
     "fast-xml-parser": "^5.12.1",

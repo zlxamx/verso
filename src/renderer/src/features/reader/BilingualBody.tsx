@@ -46,7 +46,8 @@ function render(node: HTMLElement, b: BlockView, running: boolean, heading: bool
   } else if (b.status === 'pending' && running) {
     node.setAttribute('role', 'status')
     node.setAttribute('aria-label', '等待翻译')
-    node.innerHTML = '<span></span><span></span>'
+    // 占位条用 HeroUI Skeleton 的闪光样式
+    node.innerHTML = '<span class="skeleton skeleton--shimmer"></span><span class="skeleton skeleton--shimmer"></span>'
   }
 }
 
