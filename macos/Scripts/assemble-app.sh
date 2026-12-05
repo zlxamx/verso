@@ -20,11 +20,21 @@ fi
 cp Sources/VersoDOM/Resources/dom-worker.js "$APP/Contents/Resources/"
 cp Sources/VersoApp/Resources/reader/* "$APP/Contents/Resources/reader/"
 
-IDENTITY="Verso Local Dev"
-if security find-identity -v -p codesigning | grep -q "\"${IDENTITY}\""; then
+# 签名身份：VERSO_SIGN_IDENTITY 可覆盖；默认优先用钥匙串里的 Apple Development 证书（有 Team ID，
+# 钥匙串按 Team ID 记住授权，重编后读 Key 不再弹框，见 CLAUDE.md 坑 13），其次自建的 Verso Local Dev，最后 ad-hoc。
+# 按证书 SHA-1 选，不把证书名（含邮箱）写进仓库。
+IDENTITIES="$(security find-identity -v -p codesigning)"
+IDENTITY="${VERSO_SIGN_IDENTITY:-}"
+if [ -z "${IDENTITY}" ]; then
+  IDENTITY="$(echo "${IDENTITIES}" | grep '"Apple Development:' | head -1 | awk '{print $2}')"
+fi
+if [ -z "${IDENTITY}" ] && echo "${IDENTITIES}" | grep -q '"Verso Local Dev"'; then
+  IDENTITY="Verso Local Dev"
+fi
+if [ -n "${IDENTITY}" ]; then
   codesign --force --sign "${IDENTITY}" --entitlements Config/Verso.entitlements --timestamp=none "$APP"
 else
-  echo "⚠︎ 没有找到证书「${IDENTITY}」，改用 ad-hoc 签名（钥匙串会在每次重编后弹框）。先运行 make setup-cert。" >&2
+  echo "⚠︎ 没有可用的签名证书，改用 ad-hoc 签名（钥匙串会在每次重编后弹框）。先运行 make setup-cert。" >&2
   codesign --force --sign - --entitlements Config/Verso.entitlements "$APP"
 fi
 echo "$APP"
