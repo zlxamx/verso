@@ -148,3 +148,177 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 - 原型不写库：翻译结果、全文抓取结果都只在内存里（S3、S1 实现）。
 - 单段重试、停止后续翻、缺 id 补发、退避重试在原型里没有实现（S3）。
 - 原生图片查看层没做（S2）。
+
+## S1 · 数据与抓取
+
+分支 `claude/swift-s1-b24ec0`（从 S0 分支 `5316864` 切出）。工具链同 S0（Swift 6.4.2，Node 26.13）。
+
+### 结论
+
+**21 条全部通过。** `make build` 零错误零警告；`make test` 117 个测试（另有参数化用例：解析基准 26、URL 58、日期 50、入库 HTML 24）全部通过，含编译 8.4 秒。
+
+最关键的一致性：
+- **订阅源解析**：用户的 23 个真实订阅源（今天抓的 16 MB 正文）、1010 条文章，Swift 与 TS 版解析结果**每个字段都相同**（guid、发布时间、入库 HTML、摘要、词数、首图、音频）。
+- **去重**：在真实库副本上清空 ETag 后让 23 个源全部重新下载解析，**新增重复文章 0 篇**。
+- **库兼容**：原生版打开 v2 老库副本后表结构逐字不变；之后 Electron 版自己的 `openDb` 照常读写这个副本（integrity_check=ok）。
+- S0 的保证没被破坏：重新打包 `dom-worker.js` 后，缓存对账仍 830/830，整库 77,562 段与 TS 版 0 篇不一致。
+
+### 结论总览
+
+| 编号 | 结论 | 关键证据 |
+|---|---|---|
+| S1-01 | ✅ | `MigrationTests.newDatabaseSchema`：新建库的 `sqlite_master`（type/name/tbl_name/sql）与 Node 跑 `src/main/db/client.ts` 新建的库（`Golden/schema/schema.json`）逐字相同；没有 GRDB 自己的迁移表。`migrationsVerbatim`：v1/v2 SQL 与 `migrations.ts` 的模板字符串逐字节相同 |
+| S1-02 | ✅ 自动 + 副本验证 | 自动：`upgradeFromV1`、`openV2Untouched`、`newerVersionIsLeftAlone`。副本：`verso-tool open-db .local/s1-02.db` → `sqlite3 .schema` 前后 `diff` 无差异；`node Scripts/electron-open-check.mjs .local/s1-02.db`（Electron 版的 `openDb` + `SettingsService` + `ArticleService`）读设置、翻两页、标已读再恢复，integrity_check=ok，之后 schema 仍相同 |
+| S1-03 | ✅ | 真实库副本 `'app'` 键：原生版与 Electron 版 `SettingsService.get()` 读出的 19 项逐项相同（含 `price.inputPerM = null` 回到默认价）。写回只改动过的键，不认识的键、`null` 单价都保留（`preservesUnknownKeys`） |
+| S1-04 | ✅ | `SettingsTests.apiKey`：掩码 `sk-••••••••8f2a`；`settings` 表、`UserDefaults` 里搜不到 Key。设置服务只持有 `SecretStoring`，日志不经手 Key |
+| S1-05 | ✅ | `DiscoverTests` 5 个用例（`discover.test.ts` 全部） |
+| S1-06 | ✅ | `ParserTests.matchesTS` 26 个基准（RSS 2.0 / RSS 1.0 / Atom / JSON Feed / 播客 / 120 集播客 / knownGuids / 10 种解析失败）逐字段相同；真实语料 23 源 1010 条全部字段相同（见下） |
+| S1-07 | ✅ 自动 + 真实刷新 | `ParserTests.fallbackGuid` + 基准里的 3 条兜底 guid（含无日期、日期解析失败）；V8 `Date.parse` 50 例逐毫秒相同。真实刷新见下：重复 0 篇 |
+| S1-08 | ✅ | `FeedHTMLGoldenTests` 24 个基准（补路径、srcset 里带逗号、无/坏 base、摘要回退、实体、中英词数、1×1 追踪图、emoji 截断等）逐字节相同 |
+| S1-09 | ✅ | `RefreshTests.refreshDeduplicatesAndPreservesState`、`refreshConditional304`（第二次请求带 If-None-Match / If-Modified-Since，304 不写文章只更新 last_fetched_at） |
+| S1-10 | ✅ | `RefreshTests.badFeedIsolationAndRecovery`、`badFeedLastErrorJsonMatchesTypeScript`（原始列值与 TS 版 JSON 逐字相同）、`KeyAndCursorTests.lastErrorJSON`（含控制字符转义） |
+| S1-11 | ✅ | `RefreshTests.concurrencyLimitsGlobalAndPerHost`（22 源：全局 ≤ 16 且 ≥ 4，同域名 ≤ 2）、`transientNetworkFailureRetriesOnce`、`RefreshLimitsTests.retryDelay`（确实等了间隔；404 不重试）、`defaults`（16 / 2 / 4 / 1 秒） |
+| S1-12 | ✅ | `RefreshTests.podcastKeepsLatest50AndStarred`、`podcastCleanupRunsOn304`；`RefreshLimitsTests.fullTextConcurrency`（9 篇同时抓全文最多 4 个，失败的保留原摘要） |
+| S1-13 | ✅ | `RefreshTests.duplicateFeedThrowsDuplicate`；坏源添加时入库并带 `lastError`（`badFeedIsolationAndRecovery`） |
+| S1-14 | ✅ | `ArticleRepositoryTests.pagination`（60 篇同一时间戳）、`scopesTimesUnreadOnly`（5 种范围 × unreadOnly，每页 2 条逐页翻完与预期完全一致）、`KeyAndCursorTests.cursor`（游标与 Node `base64url` 逐字相同） |
+| S1-15 | ✅ | `ArticleServiceTests.readStarMarkAllReadAndUndoTTL`（假时钟：5 秒内撤销恢复，10.001 秒后无效）、`undoTokenSingleUseAndUnknownTokenIgnored` |
+| S1-16 | ✅ | `CountsTests.sums`、`observeLatency`（markRead 后 `observe()` 推送新值，< 100 ms，实测个位数毫秒） |
+| S1-17 | ✅ | `FolderTests.crud`、`validation`（重名按契约报 VALIDATION） |
+| S1-18 | ✅ | `OPMLTests` 3 个用例 + `OPMLCodecTests.exportMatchesGolden`（导出与 TS 版 `serializeOpmlXml` 逐字节相同，再解析与 TS 版相同）；取消：导入中途取消 Task → `CANCELLED`，已导入的保留 |
+| S1-19 | ✅ | `FullTextTests.manualFetchFullTextAndPaywallFailure`、`translatedArticleDegradesToPartialOnFullTextSuccess`、封面 4 例 |
+| S1-20 | ✅ | `SrcsetTests` 3 例 + `OriginalImageTests` 5 例 |
+| S1-21 | ✅ | 下面的对照表：53 个原用例都有对应的 Swift 测试，没有空行 |
+
+### 详细证据
+
+**真实语料比对（S1-06）**：`verso-tool fetch-corpus .local/rss.db .local/corpus` 把副本库里 23 个源各抓一次存下来（16 MB），`verso-tool parse-corpus` 用 Swift 解析（release，8.0 秒），`node Scripts/compare-parse.mjs` 用 TS 版 `parseFeedContent` 解析同一批正文并逐字段比对：
+```
+✓ https://www.vox.com/rss/index.xml：10 条，全部字段相同
+✓ https://feeds.megaphone.fm/hubermanlab：464 条，全部字段相同
+… 共 23 个源、1010 条，0 个源有差异
+```
+覆盖了 Substack（srcset 里带逗号）、WordPress、Hugo、Atom（codingnow）、FeedBurner、Megaphone 播客（464 集）、中英文混排。
+
+**真实刷新（S1-07）**：`sqlite3 .backup` 生成新副本 `.local/s1-07b.db`，把 23 个源的 `etag` / `last_modified` 清空（强制每个源都返回 200 并完整解析），`verso-tool refresh` 用原生版刷新：
+```
+刷新完成：7.7 秒，新增 0 篇，失败 0 个源
+文章数：745 → 745
+新增文章里与旧文章重复：网址相同 0 篇，标题 + 发布时间相同 0 篇
+```
+刷新后 23 个源都重新写入了 ETag/Last-Modified 和 last_fetched_at（确实走了完整解析）。Electron 版 11 分钟前刚刷新过，所以「新增 0 篇」是正常的；关键是 23 个源当前的全部条目都按 guid 命中了已有文章。另一份不清 ETag 的副本（`.local/s1-07.db`）：5.3 秒、新增 0、失败 0。
+
+**S0 回归**（改了 `dom-worker.js` 后按规则必须跑）：`make reconcile` 830/830 = 100%；`make compare-db` 745 篇、77,562 段，不一致 0 篇。
+
+### 实现要点与偏离
+
+1. **入库 HTML 处理没用 SwiftSoup**，改为在 JavaScriptCore 里跑原版 `html.ts`（`dom-worker.js` 新增 `processArticles / htmlToPlainText / extractFirstHtmlImage / extractHtmlLinks / extractFullText`）。原因：S1-08 要求与 TS 版逐字节相同，而存进库的 HTML 是 linkedom 的序列化结果（htmlparser2 的树、`html-escaper` 的转义），SwiftSoup 是 HTML5 树构建器（会补 `<tbody>`、转义规则不同），做不到逐字节。好处：少一个依赖；入库 HTML、切段、Readability 用同一份 linkedom。一个源的新文章一次 JS 调用批量处理。
+2. **WHATWG URL 用纯 Swift 实现**（`VersoDOM/WHATWGURL.swift`）：JavaScriptCore 没有 `URL`，`html.ts` / `http.ts` / Readability 都要用；库里的 feed_url、文章网址、guid 兜底都是 Node `new URL()` 的序列化结果，必须一致。原计划引入 `swift-url`（WebURL），拉取新依赖被权限检查拦下，于是自己按规范写；DOMWorker 把它注入 JSContext 当 `URL` 垫片。国际化域名用的是 UTS #46 的简化版。
+3. **XML 解析复刻 xml2js + sax 的行为**：`XMLObjectTree`（xml2js 对象模型）、`RSSParserCompat`（rss-parser 3.13 的取值逻辑）、`FeedParser`（parser.ts）。两处输入处理贴近 sax：HTML 命名实体（`&nbsp;` 等 253 个，表由脚本从 sax 生成）先换成数字引用；`\r` 先换成占位字符避免 libxml2 的行尾规范化。Atom 发布时间解析不了时整份解析失败——TS 版就是这样（rss-parser 没捕获 RangeError）。
+4. **V8 `Date.parse` 移植**（`JSDate.swift`，按 V8 dateparser 的 ES5 + legacy 两段式）：没有时区的时间按本地时区，与 Electron 版在同一台电脑上结果一致。
+5. **GRDB 读连接的 busy_timeout 是 10 秒**（DatabasePool 固定的），写连接与 client.ts 相同是 3 秒；WAL 下读不会被写挡住，不影响行为。
+6. **`refresh` 不抛错**：TS 版对不存在的源 id 报 VALIDATION，原生版按契约忽略不存在的 id。
+7. **文件夹重名**：TS 版报 `DUPLICATE`，原生版按契约 §2.2 报 `VALIDATION`（文案相同）。
+8. **设置写回只写改动过的键**（TS 版写补丁里的键 + 整个 price 对象），对 Electron 版读取结果没有影响，并且能保留用户清空的 `null` 单价。
+9. 原型代码：`VersoStorage/Prototype/AppSettingsReader.swift`、`VersoFeeds/Prototype/FullTextExtractor.swift` 仍给 S0 原型界面用，正式接口不依赖它们；`TranslationStyle` 从 `VersoTranslation/Prompt.swift` 移到 `VersoModels`（设置模型的一部分）。
+10. 新增工具：`Scripts/ts-hooks.mjs`（让 Node 直接 import `src/` 下用了 `@shared` 别名和参数属性的 TS）、`Scripts/make-golden-s1.mjs`（S1 基准）、`Scripts/electron-open-check.mjs`、`Scripts/compare-parse.mjs`；`verso-tool open-db / refresh / fetch-corpus / parse-corpus`。
+
+### Gemini 参与情况
+
+| 文件 | 出处 | Claude 的修改 |
+|---|---|---|
+| `Sources/VersoDOM/SrcsetParser.swift` | Gemini | 审查通过，未改逻辑 |
+| `Sources/VersoFeeds/OPML/OPMLCodec.swift` | Gemini | 导出末尾漏了 TS 版的换行（`lines.push(..., '')`），补上 |
+| `Tests/VersoFeedsTests/SrcsetTests.swift`、`OPMLCodecTests.swift` | Gemini | 补上留空的 Substack 补路径用例；导出用例改为带结尾换行、`htmlUrl` 按 WHATWG 规范化为 `%27`；新增与 TS 基准逐字节比对的用例 |
+| `Tests/VersoFeedsTests/RefreshTests.swift`、`DiscoverTests.swift`、`FullTextTests.swift`、`OPMLTests.swift`、`ArticleServiceTests.swift` | Gemini（TS 测试移植初稿） | 补 `await`（GRDB 在 async 上下文选了异步重载）；逐个核对断言没有被放宽（并发、304 请求头、进行中去重、取消后保留） |
+
+其余（模型、存储、迁移、设置、DOMWorker 扩展、WHATWGURL、JSDate、XML/RSS/Atom/JSON 解析、HTTP、刷新调度、全文、发现、站点图标、各服务、基准脚本、存储层和解析基准测试）由 Claude 写。原计划交给 Gemini 的 URL、日期、解析器三块，第一次调用时 Gemini 额度用完（4 个模型共用额度，约 2.5 小时后重置），这三块在关键路径上，由 Claude 写完；额度恢复后把 srcset/OPML 和测试移植交给了 Gemini。测试移植第一次被 Gemini 的 `read_file` 工具权限拦下（后台模式无法授权），在提示词里注明「不要调用工具」后重跑成功；没有使用 `--dangerously-skip-permissions`。
+
+### §8.4 测试对照（细化到用例）
+
+| 原用例 | Swift 测试 |
+|---|---|
+| **tests/feeds/parse-and-refresh.test.ts** | |
+| 正确解析 RSS 2.0（正文优先级、相对路径补全、三级 guid 回退、词数估算） | `VersoFeedsTests/RefreshTests.parseRss20` + `ParserTests.matchesTS(sample-rss)` |
+| 超过 200 字符的正文生成 snippet 时自动截断到最多 200 字符 | `RefreshTests.truncateLongSnippet` + `ParserTests.matchesTS(long-snippet)` |
+| 正确解析 Atom 1.0 与 JSON Feed 1.1 | `RefreshTests.parseAtomAndJsonFeed` + `ParserTests.matchesTS(sample-atom / sample-jsonfeed)` |
+| 正确解析播客的第一个 audio/* enclosure、三种时长格式及封面回退 | `RefreshTests.parsePodcastEnclosuresAndDuration` + `ParserTests.matchesTS(sample-podcast)`、`ParserTests.duration` |
+| 连续刷新两次不重复入库，且保留已读、星标和译文字段（AC-M1-03） | `RefreshTests.refreshDeduplicatesAndPreservesState` |
+| 刷新时发送 ETag / Last-Modified，收到 304 不解析、不写文章，仅更新 last_fetched_at（AC-M1-04） | `RefreshTests.refreshConditional304` |
+| 坏源刷新失败写入 last_error，不影响其他源正常更新，恢复后清空 last_error（AC-M1-05） | `RefreshTests.badFeedIsolationAndRecovery`、`badFeedLastErrorJsonMatchesTypeScript` |
+| 刷新遇到临时断网会重试一次，重试成功就不标红 | `RefreshTests.transientNetworkFailureRetriesOnce`、`RefreshLimitsTests.retryDelay` |
+| 一次刷新一组订阅源，只推送一轮进度和一次完成 | `RefreshTests.batchRefreshEmitsSingleCycle` |
+| 重复订阅同一个 feed_url 抛出 DUPLICATE（AC-M1-06） | `RefreshTests.duplicateFeedThrowsDuplicate` |
+| 全量刷新立即返回且并发受控（总并发上限与单域名限流） | `RefreshTests.concurrencyLimitsGlobalAndPerHost`、`RefreshLimitsTests.defaults` |
+| 同一个源上一轮没结束时再次刷新会被忽略，只发一次请求 | `RefreshTests.inFlightFeedSkippedOnConcurrentRefresh` |
+| 入库时只取最新 50 集；已有的旧节目被清理，星标的保留 | `RefreshTests.podcastKeepsLatest50AndStarred` + `ParserTests.matchesTS(podcast-120--keep-50)` |
+| 源没变化（304）时也会把超出 50 集的旧节目清掉 | `RefreshTests.podcastCleanupRunsOn304` |
+| 按优先级提取 media:content / media:thumbnail → image/* enclosure → 正文首图，并转绝对地址 | `ParserTests.matchesTS(image-priority)` |
+| 过滤 1x1 追踪图和 .gif，回退到下一张有效图片或 null | `ParserTests.matchesTS(tracking-filter)`、`FeedHTMLGoldenTests.process(tiny-images)` |
+| 入库后非播客文章返回 imageUrl，播客文章 imageUrl 为 null 且封面仍在 audio.coverUrl | `RefreshTests.nonPodcastReturnsImageUrlWhilePodcastUsesAudioCover` + `ParserTests.matchesTS(mixed-podcast)` |
+| 从首页 <link rel=icon>（不带引号）取图标 | `RefreshTests.fetchSiteIconFromUnquotedLinkRelIcon` |
+| 首页没声明时退回 /favicon.ico，不是图片则不写 | `RefreshTests.fallbackToFaviconIcoOnlyWhenImage` |
+| **tests/feeds/discover.test.ts** | |
+| 站点首页自动补 https:// 并从 <link rel=alternate> 发现多个订阅源 | `VersoFeedsTests/DiscoverTests.discoverFromSiteAlternateLinks` |
+| 直接填写 RSS 地址时立即识别，并根据平均词数判断 summaryOnly | `DiscoverTests.discoverDirectFeedAndDetectLongForm` |
+| HTML 没有 <link rel=alternate> 时依次按常见路径兜底发现订阅源 | `DiscoverTests.discoverFallbackCommonPaths` |
+| 网址格式错误返回 VALIDATION，找不到订阅源返回 FEED_NOT_FOUND | `DiscoverTests.invalidUrlAndFeedNotFoundErrors`、`URLToolsTests.normalize` |
+| 发现时首页请求超过 30 秒返回 TIMEOUT，网络异常返回 NETWORK | `DiscoverTests.timeoutAndNetworkErrors` |
+| **tests/feeds/articles-folders-counts.test.ts** | |
+| 60 篇文章按默认每页 50 条分两页，不重不漏（含相同时间戳 tie-breaker） | `VersoStorageTests/ArticleRepositoryTests.pagination`、`scopesTimesUnreadOnly` |
+| 已读、星标、markAllRead 与 10 秒内/过期 undo（AC-M1-09 / AC-M1-10） | `VersoFeedsTests/ArticleServiceTests.readStarMarkAllReadAndUndoTTL`、`undoTokenSingleUseAndUnknownTokenIgnored` |
+| counts.unread 等于各源之和，删除文件夹后源保留并变为未分组（AC-M1-11 / AC-M1-12） | `VersoStorageTests/CountsTests.sums`、`FolderTests.crud`、`FolderTests.removeFeedCascades`、`VersoFeedsTests/FeedUpdateTests.updateAndRemove` |
+| **tests/feeds/fulltext-and-opml.test.ts** | |
+| 手动抓取全文：成功时补全相对路径并更新正文与词数，付费墙或短内容返回 FULLTEXT_FAILED | `VersoFeedsTests/FullTextTests.manualFetchFullTextAndPaywallFailure` |
+| always_full_text 源在添加与刷新时自动抓全文，单篇失败保留原内容不报错 | `FullTextTests.alwaysFullTextAutoFetchIgnoresPerItemFailure`、`RefreshLimitsTests.fullTextConcurrency` |
+| 导入包含文件夹的 OPML、跳过已订阅源、推送进度，并在完成后触发全量刷新 | `VersoFeedsTests/OPMLTests.importOpmlSkipsExistingEmitsProgressAndRefreshes` |
+| OPML 导入支持取消对话框返回全 0，也支持 opml.cancel() 中途停止 | `OPMLTests.importZeroOutlinesAndMidwayCancellation`（对话框在界面层，这里测空 OPML 返回全 0 + 取消 Task） |
+| 导出 OPML 后重新导入新库，文件夹与订阅源结构完全一致（AC-M3-02） | `OPMLTests.exportAndReimportPreservesTreeStructure`、`OPMLCodecTests.exportMatchesGolden` |
+| **tests/feeds/cover-after-fulltext.test.ts** | |
+| 旧缩略图取自旧正文（可能补错了地址）时，换成全文里的第一张图 | `VersoFeedsTests/FullTextTests.coverReplacesOldBodyImageWithFirstFullTextImage` |
+| 旧缩略图来自 media:thumbnail 等标签（不在旧正文里）时保留 | `FullTextTests.coverPreservesExternalMediaThumbnail` |
+| 原来没有缩略图时用全文里的第一张图 | `FullTextTests.coverUsesFirstFullTextImageWhenOldCoverNil` |
+| 全文里没有图时保留旧缩略图 | `FullTextTests.coverKeepsOldCoverWhenFullTextHasNoImages` |
+| **tests/feeds/srcset.test.ts** | |
+| 地址里带逗号时不切开 | `VersoFeedsTests/SrcsetTests.keepsCommasInsideUrl` |
+| 补全相对路径时保留 Substack 地址原样 | `SrcsetTests.resolveKeepsSubstack`、`FeedHTMLGoldenTests.process(srcset-commas)` |
+| 识别旧版本切坏的 srcset | `SrcsetTests.detectsBrokenSrcset` |
+| **tests/reader/original-image.test.ts** | |
+| 图片包在原图链接里时用链接地址 | `VersoFeedsTests/OriginalImageTests.usesEnclosingImageLink` |
+| 链接不是图片文件时不用它，改用 srcset 里最大的一张 | `OriginalImageTests.ignoresNonImageLinkAndPicksLargestWidth` |
+| srcset 用倍率描述时取倍率最大的 | `OriginalImageTests.picksLargestDensityDescriptor` |
+| 没有更大的版本时就用正文里那张 | `OriginalImageTests.fallsBackToShownImage` |
+| 没有任何地址时返回 null | `OriginalImageTests.returnsNilWhenNoUrlAvailable` |
+| **tests/settings.test.ts** | |
+| 迁移到最新版本，重复打开不重复执行 | `VersoStorageTests/MigrationTests.migrateOnce` |
+| 冷热分表：直接写入 articles.content_html 会自动迁移至 article_bodies 并清空热表字段 | `MigrationTests.hotColdTrigger` |
+| 写入后能读回，未写的项用默认值 | `VersoStorageTests/SettingsTests.roundTrip`、`decodeRules` |
+| 单价只改一项时另一项保留 | `SettingsTests.pricePartial` |
+| 接口地址必须是 http(s) | `SettingsTests.validation` |
+| API Key 加密保存：库里没有明文，对外只给掩码 | `SettingsTests.apiKey`、`KeyAndCursorTests.mask` |
+| 每个接口都有处理函数 | `VersoFeedsTests/ServiceContractTests.everyServiceImplemented`（协议实现由编译器保证） |
+| 更新开机自启和 Dock 未读角标设置时会联动 AppHooks | `SettingsTests.observe`（原生版由 App 订阅 `observe()`，系统联动在 S4） |
+| 抛错会变成 { ok: false }，不会把异常抛到界面 | `KeyAndCursorTests.wrapsInternal`（typed throws：GRDB 错误包成 INTERNAL） |
+
+新增（没有对应原用例）：`MigrationTests` 的 S1-01/02 系列与 PRAGMA、`SettingsTests.preservesUnknownKeys`、`CountsTests.observeLatency / observeStarred`、`ArticleRepositoryTests.getAndValidation / markReadChunks`、`FolderTests.validation`、`ParserTests` / `JSDateTests` / `URLToolsTests` / `WHATWGURLTests` / `FeedHTMLGoldenTests` 的基准比对、`OPMLCodecTests` 单元测试。
+
+### 建议的契约修改（未改 `docs/`）
+
+1. §4 模块映射：`feeds/html.ts` → 「`DOMWorker.processArticles`（JavaScriptCore 里跑原版 html.ts）」，不再是 SwiftSoup。
+2. §3 `DOMWorker` 加上 `processArticles / htmlToPlainText / extractFirstHtmlImage / extractHtmlLinks / extractFullText` 五个方法，JS 侧 `VersoDOM` 对应五个函数；JSContext 里有 Swift 提供的 `URL` 垫片。「改 segmenter.ts 后要 make dom-worker…」的规则扩展到 `feeds/html.ts`、`feeds/http.ts`。
+3. §2.6 `SettingsService`：S1 实现了 `get / update / observe / setApiKey / clearApiKey`，`testConnection / listModels` 在 S3 随 DeepSeekClient 加；`update` 的字号校验文案「正文字号需要在 15 到 18 之间。」是新加的（TS 版没有这项校验）。
+4. §1 新增 `OPMLImportResult`（`importFile` 的返回值，替代元组以便 `Sendable`）；§2.9 `EventBus` 协议加 `emit(_:)`。
+5. §6.1 补一句：GRDB 读连接池的 busy_timeout 是 10 秒（写连接 3 秒与 client.ts 相同）。
+
+### 未解决 / 留给后续阶段
+
+- 国际化域名（非 ASCII 主机名）用的是 UTS #46 简化版，真实库里没有这种源；遇到再补。
+- xml2js 的属性顺序在 XMLParser 里拿不到（只影响 Atom `type="xhtml"` 正文重建时属性的先后，已按名字排序）。
+- sax 不做的 XML 属性值规范化（属性里的换行/Tab 被 libxml2 换成空格），只影响极少数写法怪异的源。
+- `RefreshCoordinator` 里解析和 HTML 处理共用一个 `DOMWorker`（JSContext 串行）。23 个源全量解析 8 秒（含 464 集播客），日常增量刷新只处理新文章，够用；S4 若导入大批 OPML 觉得慢，可以给刷新单独开一个 DOMWorker。
+
+### 对 S2 的建议
+
+- 侧栏、计数直接订阅 `FeedService.observeTree()` / `CountsService.observe()`，写操作后不要手动刷新（S1-16 实测推送在毫秒级）。
+- App 层装配用 `FeedsKit(db:http:worker:events:)`，刷新和翻译各用一个 `DOMWorker`，避免刷新时阻塞切段。
+- S0-07 遗留的列表切换手感问题照计划在 S2 复测。
+- 原型里的 `AppSettingsReader` / `FullTextExtractor` / `TranslationConfig` 在 S2/S3 换成正式服务后删掉。

@@ -42,8 +42,16 @@
 9. **`webView.pdf()` 输出的是长页**（WebKit 按 14400pt 切成几张），不是 A4 分页。S4 做导出 PDF 时要改用打印操作分页。
 10. **SwiftUI `List` 换范围**：查询只要 2–6 ms，但替换 50 行到下一帧要 50–135 ms（release）；给 List 换 `.id` 强制重建更慢（~200 ms）；去掉缩略图影响不大。S2 若手感不够，按方案把文章列表换成 `NSTableView` 封装。
 11. **SwiftPM 的 `swift test` 不能套 `sandbox-exec`**（它自己用沙盒，不能嵌套）；直接跑测试包又会被 SIP 清掉 `DYLD_*`。测试不联网靠构造保证：HTTP 一律走 `MockURLProtocol`。
-12. **Gemini CLI（`agy`）在本环境会被 Claude Code 的自动权限分类器拦截**（判为未经许可的外部通信）。要用它，需要用户在设置里给 `Bash(~/.local/bin/agy:*)` 加允许规则。
+12. **Gemini CLI（`agy`）**：用户已在设置里允许 `Bash(~/.local/bin/agy:*)`，命令开头必须原样写 `~/.local/bin/agy`。后台模式下它调用 `read_file` 等工具会被自动拒绝、输出为空：提示词开头写明「不要调用任何工具」，把所需内容全部贴进去。所有 Gemini 模型共用一个额度，用完要等几小时。
 13. **签名证书决定钥匙串弹不弹框**：自建证书（Verso Local Dev）没有 Team ID，登录钥匙串按程序哈希分区，每次重编后读 Key 都弹框，把条目设成「允许所有应用」也没用。**用 Apple Development 证书**（有 Team ID）签名，点一次「始终允许」后重编不再弹框。`assemble-app.sh` 默认按证书 SHA-1 自动选 Apple Development 证书（证书名含邮箱，不要写进仓库），可用 `VERSO_SIGN_IDENTITY` 覆盖。用 `Verso --keychain-check` 看耗时判断是否弹了框（几秒以上 = 弹了）。
 14. **用户在 Claude Code 输入框里用 `!` 执行的命令在仓库根目录跑**，要写 `make -C macos …`；给用户的命令里都带上目录。
 15. **别在用户开着原型时重新组装同一个 `build/debug/Verso.app`**：会替换正在运行的程序和签名。
 16. App 目标开了默认主线程隔离：在 App 里写给网络线程回调用的小类型要显式 `nonisolated`（如 `SeenIds`）。
+
+## 踩过的坑（S1）
+
+17. **JavaScriptCore 没有 `URL`**：`dom-worker.js` 开头的垫片用 DOMWorker 注入的 `__versoParseURL`（Swift 的 `WHATWGURL`）实现。改 `WHATWGURL` 要跑 `make test`（`url/whatwg.json` 基准）和 `make compare-db`。
+18. **Node 直接跑 `src/` 下的 TS**：`opml.ts`、`articles.ts` 用了构造函数参数属性，Node 自带的类型擦除不支持；`make-golden*.mjs` 先 `await import('./ts-hooks.mjs')`（esbuild 去类型 + `@shared` 别名 + 补 `.ts` 扩展名），再动态 import `src/` 模块。
+19. **async 测试里直接 `db.writer.read { }` 会选中 GRDB 的异步重载**，要写 `try await`；`#expect(try …)` 放在 GRDB 闭包里会报「errors thrown from here are not handled」，先取值再断言。
+20. **订阅源 XML 不能直接交给 XMLParser**：TS 版的 sax 认 HTML 命名实体、不规范化 `\r`，`XMLObjectTree.prepare` 做了对应的输入处理；body 先按 UTF-8 解码成字符串，再把 XML 声明里的 encoding 改成 UTF-8（与 `Response.text()` 一致）。
+21. **`macos/node_modules` 不在仓库里**：新工作树里 `make dom-worker` / `make golden` 前先 `npm ci`（或从别的工作树拷贝 `macos/node_modules`）。

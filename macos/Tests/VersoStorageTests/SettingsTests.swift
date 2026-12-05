@@ -109,6 +109,8 @@ struct SettingsTests {
     #expect(try secrets.read() == "sk-1234567890abcdef8f2a")
     let dump = try await db.writer.read { try String.fetchAll($0, sql: "SELECT value FROM settings") }.joined()
     #expect(!dump.contains("sk-"))
+    // 原生版不用 UserDefaults 存任何设置或密钥
+    #expect(!"\(UserDefaults.standard.dictionaryRepresentation())".contains("sk-1234567890abcdef8f2a"))
     #expect(try await s.get().1 == out)
     #expect(try await s.clearApiKey() == ApiKeyStatus(configured: false, masked: nil))
     await #expect(throws: VersoError(.validation, "API Key 不能为空。")) { try await s.setApiKey("   ") }
