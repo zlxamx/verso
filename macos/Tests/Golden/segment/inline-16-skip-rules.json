@@ -1,0 +1,44 @@
+{
+  "input": "<p>abc</p><p>https://example.com/x</p><p>12:30 — 14:00</p><p>Hello world</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">abc</p><p data-block-id=\"b1\">https://example.com/x</p><p data-block-id=\"b2\">12:30 — 14:00</p><p data-block-id=\"b3\">Hello world</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "abc",
+        "links": [],
+        "text": "abc",
+        "hash": "ba7816bf8f01cfea",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "https://example.com/x",
+        "links": [],
+        "text": "https://example.com/x",
+        "hash": "54cef8f42f3f31ad",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b2",
+        "source": "12:30 — 14:00",
+        "links": [],
+        "text": "12:30 — 14:00",
+        "hash": "6113d2e3d41a456f",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b3",
+        "source": "Hello world",
+        "links": [],
+        "text": "Hello world",
+        "hash": "64ec88ca00b268e5",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

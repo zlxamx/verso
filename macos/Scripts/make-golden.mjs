@@ -59,7 +59,9 @@ const INLINE_SEGMENT = {
   'inline-12-empty': '',
   'inline-13-whitespace-only': '  \n\t ',
   'inline-14-entities': '<p>Tom &amp; Jerry &lt;3 &quot;quotes&quot; &#169; &nbsp;nbsp&nbsp; &hellip;</p>',
-  'inline-15-lone-surrogate-free-emoji': '<p>Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.</p>'
+  'inline-15-lone-surrogate-free-emoji': '<p>Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.</p>',
+  // segmenter.test.ts 的「shouldSkip 规则」：过短、纯网址、纯时间跳过，普通句子不跳过（S3-23）
+  'inline-16-skip-rules': '<p>abc</p><p>https://example.com/x</p><p>12:30 — 14:00</p><p>Hello world</p>'
 }
 
 const BLOCK = { source: 'See <a data-i="0">this <strong>bold</strong> link</a>.', links: ['https://x.com/a'] }

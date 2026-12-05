@@ -401,3 +401,145 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 - 事件：`AppStore.handle(_:)` 已经订阅 `EventBus`，翻译事件在这里分发给 `ReaderStore` 和列表角标。
 - 恢复 `make smoke-translate`；`reader-bridge.test.mjs` 里已有「去掉译文后 DOM 还原」用例，S3-22 再补「li 带子列表时译文在子列表之前」。
 - 设置窗口加「翻译」页；列表标题翻译按钮（Electron 版列表顶栏的 Languages 按钮）和「只显示译文」模式。
+
+## S3 · 翻译
+
+分支 `claude/swift-s3-6a4f28`（从 S2 分支 `95dbc4e` 切出）。工具链同 S2。
+
+### 结论
+
+**自动部分全部通过，手动条目待用户在真实库副本 `.local/s3.db` 上点测（清单见本节末尾）。** `make build` 零错误零警告；`make test` 161 个测试全过（翻译模块 51 个）；`make test-js` 16 个全过；`make smoke-translate` 恢复，全部检查通过；`make reconcile` 830/830 = 100%。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S3-01 | 自动 ✅ / 手动待测 | 设置「翻译」页：Key 掩码、保存 / 清除、测试连接（测试中按钮禁用 + 转圈，成功「连接正常，模型可用（x.x 秒）」，401「连接失败：API Key 未通过验证（401）…」）；`CoordinatorSettingsTests.testConnectionOkAndAuthError`。mock 下实际窗口截图检查过布局 |
+| S3-02 | 自动 ✅ / 手动待测 | 「刷新模型列表」+ 可手动输入的模型框；`CoordinatorSettingsTests.listModels` |
+| S3-03 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.noKey`：立即抛 NO_KEY，mock 请求数 0；界面蓝色横幅「还没有设置 API Key」+「去设置」直接打开「翻译」页 |
+| S3-04 | ✅ | `make golden` 用 TS 原版 `chat()` + 假 fetch 捕获 6 份完整 body（`prompts/bodies.json`），`PromptGoldenTests` 逐字节相同；把 `0.3` 改成 `0.30` 的变异测试会失败 |
+| S3-05 | ✅ | `CoordinatorCoreTests.priority`（标题 + 视口段在最前，第一批 ≤3）、`concurrencyCap`（峰值 3）、`CoordinatorStopResumeTests.concurrencyCapTwo`、`fullFlow`（每批 ≤2 条时的切法） |
+| S3-06 | ✅ | `ScannerTests`（S0 已有）+ `DeepSeekClientTests.streaming`（切在多字节字符中间） |
+| S3-07 | smoke ✅ / 手动待测 | `make smoke-translate`（本地 mock，首字延迟 0.4 s）：首段 b2 **626 ms** 出现且在视口内，顶栏「正在翻译 N/M 段」+ 进度条，277 段 13 s 翻完。修了一个竞态（见偏离 2） |
+| S3-08 | ✅（自动）/ 手动待测 | 代码块切段时跳过（`segment` 基准）；`fullFlow` 断言 b0 译文里链接地址与原文一致、`<strong>` 保留；smoke 截图里链接可点 |
+| S3-09 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.stopAndContinue`：停止后 partial、剩 4 段，继续只发 b1 b2 b3 b5；smoke 中途停止后 22 段全部仍在页面上 |
+| S3-10 | 手动待测 | `ReaderStore.stopIfLeaving`：切走时调 `stop` 并提示「已停止翻译《前 30 字》，保留已译 N 段」；列表角标随状态事件更新 |
+| S3-11 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.timeoutBatch` / `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`（「请求超时」、done_with_failures、retry_failed 后 done）、`retrySingleBlock`；Vitest「失败段落…点一次后变成『正在重新翻译这一段…』且不能重复点」 |
+| S3-12 | ✅ | `fatal401`、`fatal402KeepsDone`、`retryOn429`（退避 2 s → 5 s 由 `TranslatorOptions.sleep` 注入） |
+| S3-13 | ✅ | `resendDroppedBlockOnce`、`droppedTwiceMarksFailed`、`badJsonRetriesThenFails`、`mangledTagsFallbackToText` |
+| S3-14 | ✅（自动）/ 手动待测 | `alreadyTranslatedSkipsRequests`；smoke 切回 103–114 ms 直接显示；`make reconcile`：Electron 版留下的 830 条译文在原生切段下 100% 命中 |
+| S3-15 | smoke ✅ / 手动待测 | smoke 三种模式切换时锚点段落位移 ≤ 0.5 px；部分已译时也能切（按钮在有译文时就出现） |
+| S3-16 | 手动待测 | 「更多操作 → 重新翻译…」先弹确认框显示预计 tokens；「清除译文…」确认后回到未翻译；`retranslateClearsOld`、`clearResetsToNone` |
+| S3-17 | 手动待测 | 没有可译段落时「翻译」禁用，悬停「这篇文章没有需要翻译的英文段落」；`allChineseHasZeroBlocks` |
+| S3-18 | ✅（自动） | `estimateAndConfirm`；库里没有超过 15000 词的文章，手动无法点测，界面弹框逻辑同 Reader.tsx |
+| S3-19 | 手动待测 | 列表「翻译列表标题」开关 / 设置自动翻译：只翻屏幕上的行，停 300 ms 一次请求；`TitleTests` 7 例 |
+| S3-20 | 手动待测 | 两个开关写回设置，阅读页经 `observe()` 即时生效 |
+| S3-21 | ✅（自动）/ 手动待测 | `PricingTests` 3 例（pricing.test.ts 全部）；`fullFlowWithUsage`；mock 实测「用量」页 7 篇 / 52,494 / 86,703 tokens 与 `usage_log` 直接求和一致 |
+| S3-22 | ✅ | Vitest：li 带子列表时父项译文紧跟 lead、在子 ul 之前；嵌套结构插入 done/failed/pending 后全部还原，innerHTML 完全相同 |
+| S3-23 | ✅ | 下表，无空行 |
+| S3-24 | smoke ✅ / 手动待测 | 日志写出前 `sk-…` 整段换成 `[key]`（App 与 VersoTranslation 两处）；mock 运行与 smoke 日志 `grep -c sk-` = 0 |
+
+### 实现要点与偏离
+
+1. **模块**：`VersoStorage/TranslationRepository`（SQL 与 translator.ts 相同）；`VersoTranslation/TranslationCoordinator`（actor，实现 `TranslationService`，含 `testConnection / listModels`）、`DeepSeekClient`（请求体按 `JSON.stringify` 键序手工拼接，新增 `events()` 异步流，取消迭代即中止请求）、`BatchPlanner`（`TranslationItem` 正文段 / 标题 "t"）、`LiveUsageService`、`Pricing`、`TitleFilter`。契约已同步（`docs:` 提交）。
+2. **视口优先改为确定性（偏离 TS）**：3 批同时流式返回时，较短的后续批次可能先闭合第一个元素，屏幕外的段落先上屏（smoke 实测一次首段是 b10）。现在有优先段时，其余批次等第一批存下一段或结束再发，最多等 1.5 s。TS 版有同样的竞态。
+3. **`testConnection / listModels` 放在 `TranslationService`**（契约原写在 `SettingsService`）：需要 Key 和 `DeepSeekClient`，而 `SettingsService` 在 `VersoStorage`。
+4. **「剩 N 段」总显示**：TS 版只在打开「显示预计 tokens」时显示剩余信息；为满足 S3-09（顶栏「剩 N 段 · 约 X tokens」），部分已译时总显示「剩 N 段」，tokens 部分仍受开关控制。
+5. **重新翻译先确认**：TS 版在菜单项里显示预计 tokens、不确认；按 S3-16 改为确认框显示预计 tokens（估算公式与 Reader.tsx 相同）。
+6. **切段缓存从 ReaderStore 挪进 TranslationCoordinator（3 篇）**，阅读页和翻译共用 reader 的 DOMWorker；打开文章 `articles.get` + `translation.view` 两次读库。
+7. **reader-bridge**：新增 `setTitleZh`；`setRunning(true)` 给所有 pending 段显示骨架（原来只更新已插入的节点）；`setMode` 同时切文章头部（只看译文时标题换成译文）。
+8. **列表标题**：工具栏开关（设置里开了自动翻译、或速览模式时不显示，同 TS）；出错后停止自动请求直到再点一次开关；非致命错误（如 5xx）只记日志、本批不再重试（同 TS）。
+9. **设置窗口**：横幅「去设置」直接打开「翻译」页（`AppStore.settingsTab`）。单价输入非法时就地提示，不像 TS 版静默清空。
+10. `make smoke-translate` 新增检查：首段时间与是否在视口、中途停止后 DOM（每个译文节点有字、不透明、无残留骨架）、继续翻完后 DOM、三种模式锚点、切走再切回。`mock-deepseek.py` 对 `stream: false`（列表标题）回普通 JSON。
+
+### Gemini 参与情况（本阶段由用户按 `macos/gemini-prompts/` 的 5 份提示词让 Gemini 完成，会话本身没有调用 Gemini）
+
+| 提示词 | 文件 | Claude 的修改 |
+|---|---|---|
+| S3-1 | `Sources/VersoTranslation/Pricing.swift`、`Tests/VersoTranslationTests/PricingTests.swift` | 审查通过，与 pricing.ts 逐行一致，未改 |
+| S3-2 | `Scripts/make-golden.mjs`（prompts 段）、`Tests/Golden/prompts/bodies.json`、`Tests/VersoTranslationTests/PromptGoldenTests.swift` | 审查通过；复跑 `make golden` 可复现、其他基准不变、变异测试能抓到一字节差异。后来 Claude 另在 `make-golden.mjs` 加了 `inline-16-skip-rules` 切段基准 |
+| S3-3 | `Views/Settings/TranslationSettingsView.swift`、`UsageSettingsView.swift`、`TranslationSettingsParts.swift` | 测试连接失败文案按 TS 区分 NO_KEY / 401 / 其他；没有 Key 时禁用「测试连接」「刷新模型列表」；grouped Form 里文本框的标题被当成第二个标签显示（重复出现「sk-…」、地址、模型名），改为 `prompt:` + `.labelsHidden()`；模型菜单补无障碍标签 |
+| S3-4 | `Tests/VersoTranslationTests/CoordinatorTests.swift`、`TitleTests.swift` | `TitleTests` **编译不过**（async 读库返回非 Sendable 的 `Row`），改为直接取 `Int64?`；恢复被放宽的断言（`Set(calls[0])` → `calls == [["1","5"]]`，与 TS 相同）。`CoordinatorTests` 审查通过 |
+| S3-5 | `js/reader-bridge.test.mjs`（新增 5 例） | 审查通过，用的是 segment 基准里的真实切段结构，未改 |
+
+Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekClient` 改造、`BatchPlanner`、`UsageService`、`TitleFilter`、测试支撑（`DeepSeekMock`、`TestEnv`）与 `CoordinatorCoreTests`、`ReaderStore` / `ReaderBridge` / `reader-bridge.js` / `reader.css` 改动、翻译界面（`TranslationControls.swift`）、列表标题翻译、`AppStore` 事件分发与设置接口、`Smoke.swift`、`mock-deepseek.py`、日志脱敏、契约修改。
+
+### §8.4 测试对照（S3-23，细化到用例）
+
+| 原用例 | Swift 测试 |
+|---|---|
+| **tests/translation/translator.test.ts** | |
+| 未翻译时：5 段可译、2 段跳过、状态 none | `VersoTranslationTests/CoordinatorNormalFlowTests.untranslatedState` |
+| 翻完整篇：分批请求、逐段事件、保留链接和加粗、写入标题和用量（AC-M2-07/08/19） | `CoordinatorNormalFlowTests.fullFlowWithUsage`、`CoordinatorCoreTests.fullFlow` |
+| 翻过的文章再打开不再请求（AC-M2-14） | `CoordinatorNormalFlowTests.alreadyTranslatedSkipsRequests` |
+| 请求头带 Key，但事件和视图里都没有 Key（AC-M2-20） | `CoordinatorNormalFlowTests.keyOnlyInAuthHeader` |
+| 兼容 ```json 围栏 | `CoordinatorNormalFlowTests.toleratesJsonFence` |
+| 用量：填了单价才算费用 | `CoordinatorNormalFlowTests.usageCostWithPrice` |
+| 停止后保留已完成的段落，继续翻译只发剩下的 | `CoordinatorCoreTests.stopAndContinue` |
+| 同时最多 2 批在途 | `CoordinatorStopResumeTests.concurrencyCapTwo`（另有 `CoordinatorCoreTests.concurrencyCap` 测默认 3） |
+| 翻译另一篇时，前一篇自动停止 | `CoordinatorStopResumeTests.startingAnotherStopsPrevious` |
+| 没有 Key：立即报 NO_KEY，不发请求（AC-M2-04） | `CoordinatorCoreTests.noKey` |
+| 一批超时：自动重试 2 次后标为失败，其他批正常，整体为 done_with_failures | `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`、`CoordinatorCoreTests.timeoutBatch` |
+| 单段重试 | `CoordinatorFailureRetryTests.retrySingleBlock` |
+| 429 退避重试后成功 | `CoordinatorFailureRetryTests.retryOn429` |
+| 401：整篇停止，发出 fatal，不再请求后续批次 | `CoordinatorFailureRetryTests.fatal401`、`CoordinatorCoreTests.fatalAuth` |
+| 402：停止并保留已翻好的段落 | `CoordinatorFailureRetryTests.fatal402KeepsDone` |
+| 模型漏掉某段：只补发那一段一次 | `CoordinatorFailureRetryTests.resendDroppedBlockOnce` |
+| 补发后还漏：标为失败 | `CoordinatorFailureRetryTests.droppedTwiceMarksFailed` |
+| 返回不是 JSON：重试，重试用完标为失败，页面数据仍完整 | `CoordinatorFailureRetryTests.badJsonRetriesThenFails` |
+| 标签被弄乱：退回纯文本，不丢内容 | `CoordinatorFailureRetryTests.mangledTagsFallbackToText` |
+| 重新翻译会清掉旧译文再翻（AC-M2-16） | `CoordinatorManageEstimateTests.retranslateClearsOld` |
+| 清除译文后回到未翻译 | `CoordinatorManageEstimateTests.clearResetsToNone` |
+| 估算：只算剩余段落；超长文章需要确认（AC-M2-18） | `CoordinatorManageEstimateTests.estimateAndConfirm` |
+| 全中文文章没有可译段落（AC-M2-17） | `CoordinatorManageEstimateTests.allChineseHasZeroBlocks` |
+| 测试连接成功返回模型名；401 报 AUTH | `CoordinatorSettingsTests.testConnectionOkAndAuthError` |
+| 模型列表 | `CoordinatorSettingsTests.listModels` |
+| SSE 流式响应：同一批未结束前已完成段落立即落库并推送，中途停止保留已流出段落 | `CoordinatorCoreTests.streamingThenStop` |
+| 传入 priorityBlockIds 时优先翻译视口内段落 | `CoordinatorStreamPriorityTests.priorityBlockIdsFirst`、`CoordinatorCoreTests.priority` |
+| **tests/translation/titles.test.ts** | |
+| 一次请求翻多条，写入 title_zh 并返回；跳过中文、无标题、已有译文 | `TitleTranslationTests.batchTranslateSkipsUnneeded` |
+| 全是不需要翻的标题时不发请求 | `TitleTranslationTests.allSkippedMakesNoRequest` |
+| 超过 30 条分多次请求 | `TitleTranslationTests.splitsOver30` |
+| 可重试的错误会重试；模型漏掉的条目不写入 | `TitleTranslationTests.retriesAndSkipsDropped` |
+| 没有 API Key / Key 无效时抛错 | `TitleTranslationTests.throwsOnNoKeyAndAuth` |
+| 同一批正在翻时重复请求直接跳过 | `TitleTranslationTests.deduplicatesInFlight` |
+| isMostlyChinese（6 个参数） | `TitleFilterTests.checksIsMostlyChinese`（参数化 6 例） |
+| **tests/translation/pricing.test.ts** | |
+| 工作日 9–12、14–18 点（北京时间）是高峰，其余是非高峰 | `PricingTests.peakHours` |
+| 按每条记录所在时段分别计价 | `PricingTests.estimateByPeriod` |
+| 有单价没填时不估算 | `PricingTests.nilWhenPriceMissing` |
+| **tests/translation/segmenter.test.ts**（`VersoDOMTests/GoldenTests` 的 `segment` / `restore` 基准逐字节比对） | |
+| 样本 1：普通段落和标题 | `segment(inline-01-heading-paragraphs)` |
+| 样本 2：blockquote 里套 p 只取里面的 p，不重复 | `segment(inline-02-blockquote-p)` |
+| 样本 3：嵌套列表——li 自己的文字单独成段，子列表各自成段 | `segment(inline-03-nested-list)` + Vitest「S3-22：li 带子列表时…」 |
+| 样本 4：老博客 div + br 分段——双 br 处断开，单 br 不断 | `segment(inline-04-div-br)`、`segment(inline-04-div-single)` |
+| 样本 4b：根节点散装文字 + br 分段 + 夹着 div/blockquote（MacRumors 写法） | `segment(inline-04b-macrumors)` |
+| 样本 5：代码块整体跳过，行内 code 保留在段落里 | `segment(inline-05-code)` |
+| 样本 6：中英混排里中文占多数的段落跳过 | `segment(inline-06-cjk)` |
+| 样本 7：纯图片段、纯数字、过短的段落跳过 | `segment(inline-07-skips)` |
+| 样本 8：没有任何块标签的裸文本整体成段；script 被去掉 | `segment(inline-08-bare-text)` |
+| 行内格式：只保留 a/strong/em/code，链接换成编号 | `segment(inline-09-inline-format)` |
+| 同样的内容 hash 稳定，不同内容 hash 不同 | `segment(inline-10-hash-a)`、`segment(inline-10-hash-b)`、`DOMWorker 行为.para_hash 算法…` |
+| shouldSkip 规则 | `segment(inline-16-skip-rules)`（S3 新增，四个字符串原样） |
+| 去掉标记属性和包裹 span 后，与原文 DOM 一致 | `segment(inline-11-structure)`（同一输入，segmentedHtml 与 TS 逐字节相同）+ Vitest「插入译文后再全部去掉…」 |
+| 标签对得上：还原真实链接 | `restore(ok-links)` |
+| 标签对不上：退回纯文本（AC-M2-13） | `restore(missing-tag)`、`restore(extra-tag)` |
+| 出现不允许的标签：退回纯文本，并转义 | `restore(bad-tag)` |
+| 非 http 链接不还原，只保留文字 | `restore(non-http-link)` |
+
+### 手动点测（用户在 `.local/s3.db` 上用自己的 Key）
+
+清单与结果见下一小节（待用户回报后补）。
+
+### 未解决 / 留给后续阶段
+
+- 窗口被别的窗口完全遮住时，WebKit 暂停 CSS 动画，新上屏的译文停在淡入的第一帧（透明）；窗口重新可见后恢复。只影响后台截图，不影响使用。
+- 列表标题请求非致命失败（5xx 等）后，这些行在本次运行里不再重试（与 TS 相同）。
+- 日志目前只有终端 / os_log；S4 做 JSONL 文件日志和诊断快照时要沿用 `[key]` 脱敏，再按 S3-24 复查一次。
+- 导出 PDF（深色下切浅色）仍是 S4；`make smoke-translate` 暂不测导出。
+
+### 对 S4 的建议
+
+- 全文抓取后要让 `TranslationCoordinator` 的切段缓存失效：缓存按正文比较，正文变了自动重切，不用额外处理；但已译文章要降为 `partial`（fulltext.ts 的规则），记得在 `ArticleRepository.saveManualFullText` 之后发一次翻译状态，让阅读页和列表角标刷新。
+- 文件日志与诊断快照复用 `Log` 的脱敏；`TranslationLog`（VersoTranslation 内的 stderr）也要接进去。
+- 打印分页导出 PDF 时调用 `setPrintMode(true)`，它已去掉骨架和失败提示。

@@ -10,7 +10,7 @@
 | `make test-js` | `reader-bridge.js` 的 Vitest（jsdom）；新工作树先 `npm install` |
 | `make dev [DEV_DB=…]` | 组装 `build/debug/Verso.app`、签名、启动，日志打到终端；默认读 `.local/work.db`，给用户点测时用 `DEV_DB=.local/s2.db` 之类的真实库副本 |
 | `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
-| `make smoke-translate` | （S2 起暂停，S3 恢复）用本地模拟 DeepSeek 跑流式翻译、模式切换、深色下导出 PDF |
+| `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
 | `make reconcile` / `make compare-db` | 真实库副本上的译文缓存对账 / 整库切段与 TS 版逐篇比对 |
 | `make golden` / `make dom-worker` | 重新生成基准文件 / 重新打包 `dom-worker.js`（需要 Node，平时不用） |
@@ -43,7 +43,7 @@
 9. **`webView.pdf()` 输出的是长页**（WebKit 按 14400pt 切成几张），不是 A4 分页。S4 做导出 PDF 时要改用打印操作分页。
 10. **SwiftUI `List` 换范围**：查询只要 2–6 ms，但替换 50 行到下一帧要 50–135 ms（release）；给 List 换 `.id` 强制重建更慢（~200 ms）；去掉缩略图影响不大。S2 若手感不够，按方案把文章列表换成 `NSTableView` 封装。
 11. **SwiftPM 的 `swift test` 不能套 `sandbox-exec`**（它自己用沙盒，不能嵌套）；直接跑测试包又会被 SIP 清掉 `DYLD_*`。测试不联网靠构造保证：HTTP 一律走 `MockURLProtocol`。
-12. **Gemini CLI（`agy`）**：用户已在设置里允许 `Bash(~/.local/bin/agy:*)`，命令开头必须原样写 `~/.local/bin/agy`。后台模式下它调用 `read_file` 等工具会被自动拒绝、输出为空：提示词开头写明「不要调用任何工具」，把所需内容全部贴进去。所有 Gemini 模型共用一个额度，用完要等几小时。
+12. **S3 起会话不再调用 Gemini**：要交给 Gemini 的工作写成 `macos/gemini-prompts/S<阶段>-<序号>-<名称>.md`，由用户自己让 Gemini 做，做完后 Claude 审查 diff。（旧做法：）**Gemini CLI（`agy`）**：用户已在设置里允许 `Bash(~/.local/bin/agy:*)`，命令开头必须原样写 `~/.local/bin/agy`。后台模式下它调用 `read_file` 等工具会被自动拒绝、输出为空：提示词开头写明「不要调用任何工具」，把所需内容全部贴进去。所有 Gemini 模型共用一个额度，用完要等几小时。
 13. **签名证书决定钥匙串弹不弹框**：自建证书（Verso Local Dev）没有 Team ID，登录钥匙串按程序哈希分区，每次重编后读 Key 都弹框，把条目设成「允许所有应用」也没用。**用 Apple Development 证书**（有 Team ID）签名，点一次「始终允许」后重编不再弹框。`assemble-app.sh` 默认按证书 SHA-1 自动选 Apple Development 证书（证书名含邮箱，不要写进仓库），可用 `VERSO_SIGN_IDENTITY` 覆盖。用 `Verso --keychain-check` 看耗时判断是否弹了框（几秒以上 = 弹了）。
 14. **用户在 Claude Code 输入框里用 `!` 执行的命令在仓库根目录跑**，要写 `make -C macos …`；给用户的命令里都带上目录。
 15. **别在用户开着原型时重新组装同一个 `build/debug/Verso.app`**：会替换正在运行的程序和签名。
@@ -67,3 +67,13 @@
 27. **Vitest 不能用 linkedom**：DOMPurify 在 linkedom 下 `isSupported` 为假，`sanitize` 原样返回输入（测试会假通过）。用 jsdom。净化会去掉 `id` 属性，测试里别按 id 找元素。
 28. **`macos/package.json` 的 esbuild 固定 0.25.12**（`dom-worker.js` 打包用，换版本可能改变输出）；vitest 5 要求 esbuild ≥ 0.27，所以用 vitest 3。
 29. **`do { } catch` 在 `Task {}` 里**：闭包推断成 `throws(any Error)`，`catch` 里拿不到 `error.message`，要写 `do throws(VersoError) { … }`。
+
+## 踩过的坑（S3）
+
+30. **WKWebView 所在窗口被完全遮住时，WebKit 暂停 CSS 动画**：新上屏的译文停在淡入第一帧（透明），后台截图看起来像「译文消失、只剩空白」。窗口可见后恢复。判断真假用 `make smoke-translate` 里的 DOM 检查（`Smoke.zhNodes`），不要只看后台截图。
+31. **grouped `Form` 里 `TextField("标题", text:)` 的标题会显示成第二个标签**：要用 `TextField("无障碍名", text:, prompt: Text("占位"))` + `.labelsHidden()`。
+32. **`async let` 遇到 typed throws**：`try await` 一个 `async let` 得到的是 `any Error`，在 `do throws(VersoError)` 里编译不过；改成顺序调用或单独的函数。
+33. **async 测试里从 GRDB 读出 `Row` 返回到闭包外会报「Row 不是 Sendable」**：直接取值（如 `Int64?.fetchAll`）。
+34. **`sqlite3 … ".backup"` 出来的 WAL 库没有 -wal/-shm**，只读打开（`make reconcile`）会报 SQLite error 14；先用 `sqlite3 <库> "select 1"` 打开一次。
+35. **Gemini 报告「已全部完成」不代表能编译**：审查时先 `swift build --build-tests`，再逐条对照 TS 断言有没有被放宽。
+36. 3 批并发流式翻译时，屏幕外的短批次可能先上屏；有视口优先段时其余批次要等第一批（`TranslationCoordinator.Job.holdOthers`）。
