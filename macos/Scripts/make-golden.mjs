@@ -13,6 +13,7 @@ import { goldenS1 } from './make-golden-s1.mjs'
 await import('./ts-hooks.mjs')
 const { restoreTranslation, segment } = await import('../../src/main/services/translation/segmenter.ts')
 const { buildMessages, buildTitleMessages } = await import('../../src/main/services/translation/prompt.ts')
+const { chat } = await import('../../src/main/services/translation/deepseek.ts')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../..')
@@ -113,7 +114,115 @@ async function writeGolden() {
       titles: buildTitleMessages('fluent', items)
     })
   )
-  console.log(`segment ${Object.keys(segInputs).length} 个，restore ${Object.keys(RESTORE).length} 个，readability 2 个 → ${path.relative(process.cwd(), goldenDir)}`)
+  // S3-04：用 TS 原版 chat() + 假 fetch 捕获完整请求 body，供 PromptGoldenTests 逐字节比对
+  const captureBody = async (req) => {
+    let captured = null
+    const fakeFetch = async (_url, init) => {
+      captured = init.body
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '{"translations":[]}' } }], usage: { prompt_tokens: 0, completion_tokens: 0 } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+    await chat(fakeFetch, { ...req, apiKey: 'sk-golden-dummy' })
+    return captured
+  }
+  const bodySpecs = [
+    {
+      name: 'body-fluent',
+      input: {
+        kind: 'body',
+        style: 'fluent',
+        title: 'Understanding RoPE in Transformers',
+        prevContext: 'Earlier we introduced positional encodings.',
+        items: [
+          { id: 't', text: 'Understanding RoPE in Transformers' },
+          { id: 'b0', text: 'See <a data-i="0">this <strong>important</strong> paper</a> and call <code>rotate()</code>.' }
+        ]
+      },
+      request: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', json: true, stream: true, maxTokens: null }
+    },
+    {
+      name: 'body-literal',
+      input: {
+        kind: 'body',
+        style: 'literal',
+        title: 'Rotary Position Embedding',
+        prevContext: null,
+        items: [{ id: 'b0', text: 'Rotary Position Embedding (RoPE) encodes relative positions.' }]
+      },
+      request: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', json: true, stream: true, maxTokens: null }
+    },
+    {
+      name: 'titles-fluent',
+      input: {
+        kind: 'titles',
+        style: 'fluent',
+        title: null,
+        prevContext: null,
+        items: [
+          { id: '101', text: 'A Practical Guide to Swift Concurrency' },
+          { id: '102', text: 'Why SQLite Scales Better Than You Think' }
+        ]
+      },
+      request: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', json: true, stream: false, maxTokens: null }
+    },
+    {
+      name: 'titles-literal',
+      input: {
+        kind: 'titles',
+        style: 'literal',
+        title: null,
+        prevContext: null,
+        items: [{ id: '201', text: 'Zero-Copy Parsing in Modern Compilers' }]
+      },
+      request: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', json: true, stream: false, maxTokens: null }
+    },
+    {
+      name: 'test-connection',
+      input: { kind: 'ping', style: null, title: null, prevContext: null, items: [] },
+      request: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', json: false, stream: false, maxTokens: 1 }
+    },
+    {
+      name: 'escapes',
+      input: {
+        kind: 'body',
+        style: 'fluent',
+        title: 'Quote "A" \\ Slash / 中文 👋',
+        prevContext: 'Line1\nTab\tCtrl\u0001LS\u2028End',
+        items: [{ id: 'b0', text: 'Text with "quotes", \\backslash, \nnewline, \ttab, \u0001ctrl, /slash, 中文, emoji 👋, and \u2028sep.' }]
+      },
+      request: { baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat', json: true, stream: true, maxTokens: null }
+    }
+  ]
+  const bodies = []
+  for (const spec of bodySpecs) {
+    let messages
+    if (spec.input.kind === 'body') {
+      messages = buildMessages(spec.input.style, spec.input.title, spec.input.prevContext, spec.input.items)
+    } else if (spec.input.kind === 'titles') {
+      messages = buildTitleMessages(spec.input.style, spec.input.items)
+    } else {
+      messages = [{ role: 'user', content: 'ping' }]
+    }
+    const reqForChat = {
+      baseUrl: spec.request.baseUrl,
+      model: spec.request.model,
+      messages,
+      ...(spec.request.json ? { json: true } : {}),
+      ...(spec.request.stream ? { stream: true } : {}),
+      ...(spec.request.maxTokens != null ? { maxTokens: spec.request.maxTokens } : {})
+    }
+    const body = await captureBody(reqForChat)
+    bodies.push({
+      name: spec.name,
+      input: spec.input,
+      request: { ...spec.request, messages },
+      body
+    })
+  }
+  await writeFile(path.join(goldenDir, 'prompts', 'bodies.json'), json(bodies))
+  console.log(`segment ${Object.keys(segInputs).length} 个，restore ${Object.keys(RESTORE).length} 个，readability 2 个，prompts/bodies ${bodies.length} 个 → ${path.relative(process.cwd(), goldenDir)}`)
   await goldenS1(goldenDir)
 }
 

@@ -1,0 +1,199 @@
+[
+  {
+    "name": "body-fluent",
+    "input": {
+      "kind": "body",
+      "style": "fluent",
+      "title": "Understanding RoPE in Transformers",
+      "prevContext": "Earlier we introduced positional encodings.",
+      "items": [
+        {
+          "id": "t",
+          "text": "Understanding RoPE in Transformers"
+        },
+        {
+          "id": "b0",
+          "text": "See <a data-i=\"0\">this <strong>important</strong> paper</a> and call <code>rotate()</code>."
+        }
+      ]
+    },
+    "request": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "json": true,
+      "stream": true,
+      "maxTokens": null,
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\n规则：\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\n3. 只输出 json：{\"translations\":[{\"id\":\"b0\",\"text\":\"译文\"}]}"
+        },
+        {
+          "role": "user",
+          "content": "文章标题：Understanding RoPE in Transformers\n上文（仅供参考，不要翻译）：Earlier we introduced positional encodings.\n需要翻译的段落：[{\"id\":\"t\",\"text\":\"Understanding RoPE in Transformers\"},{\"id\":\"b0\",\"text\":\"See <a data-i=\\\"0\\\">this <strong>important</strong> paper</a> and call <code>rotate()</code>.\"}]"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek-flash\",\"temperature\":0.3,\"messages\":[{\"role\":\"system\",\"content\":\"你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\\n规则：\\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\\n3. 只输出 json：{\\\"translations\\\":[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"译文\\\"}]}\"},{\"role\":\"user\",\"content\":\"文章标题：Understanding RoPE in Transformers\\n上文（仅供参考，不要翻译）：Earlier we introduced positional encodings.\\n需要翻译的段落：[{\\\"id\\\":\\\"t\\\",\\\"text\\\":\\\"Understanding RoPE in Transformers\\\"},{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"See <a data-i=\\\\\\\"0\\\\\\\">this <strong>important</strong> paper</a> and call <code>rotate()</code>.\\\"}]\"}],\"response_format\":{\"type\":\"json_object\"},\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+  },
+  {
+    "name": "body-literal",
+    "input": {
+      "kind": "body",
+      "style": "literal",
+      "title": "Rotary Position Embedding",
+      "prevContext": null,
+      "items": [
+        {
+          "id": "b0",
+          "text": "Rotary Position Embedding (RoPE) encodes relative positions."
+        }
+      ]
+    },
+    "request": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "json": true,
+      "stream": true,
+      "maxTokens": null,
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是严谨的英译中技术译者。把用户给出的英文段落忠实地翻成简体中文，句意和信息不增不减；专业术语首次出现时保留英文（如\"旋转位置编码（RoPE）\"），代码、产品名、数字保持原样。\n规则：\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\n3. 只输出 json：{\"translations\":[{\"id\":\"b0\",\"text\":\"译文\"}]}"
+        },
+        {
+          "role": "user",
+          "content": "文章标题：Rotary Position Embedding\n需要翻译的段落：[{\"id\":\"b0\",\"text\":\"Rotary Position Embedding (RoPE) encodes relative positions.\"}]"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek-flash\",\"temperature\":0.3,\"messages\":[{\"role\":\"system\",\"content\":\"你是严谨的英译中技术译者。把用户给出的英文段落忠实地翻成简体中文，句意和信息不增不减；专业术语首次出现时保留英文（如\\\"旋转位置编码（RoPE）\\\"），代码、产品名、数字保持原样。\\n规则：\\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\\n3. 只输出 json：{\\\"translations\\\":[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"译文\\\"}]}\"},{\"role\":\"user\",\"content\":\"文章标题：Rotary Position Embedding\\n需要翻译的段落：[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"Rotary Position Embedding (RoPE) encodes relative positions.\\\"}]\"}],\"response_format\":{\"type\":\"json_object\"},\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+  },
+  {
+    "name": "titles-fluent",
+    "input": {
+      "kind": "titles",
+      "style": "fluent",
+      "title": null,
+      "prevContext": null,
+      "items": [
+        {
+          "id": "101",
+          "text": "A Practical Guide to Swift Concurrency"
+        },
+        {
+          "id": "102",
+          "text": "Why SQLite Scales Better Than You Think"
+        }
+      ]
+    },
+    "request": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "json": true,
+      "stream": false,
+      "maxTokens": null,
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\n规则：\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\n3. 只输出 json：{\"translations\":[{\"id\":\"b0\",\"text\":\"译文\"}]}"
+        },
+        {
+          "role": "user",
+          "content": "下面每一条都是一篇独立文章的标题，逐条翻成简洁的中文标题。\n需要翻译的段落：[{\"id\":\"101\",\"text\":\"A Practical Guide to Swift Concurrency\"},{\"id\":\"102\",\"text\":\"Why SQLite Scales Better Than You Think\"}]"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek-flash\",\"temperature\":0.3,\"messages\":[{\"role\":\"system\",\"content\":\"你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\\n规则：\\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\\n3. 只输出 json：{\\\"translations\\\":[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"译文\\\"}]}\"},{\"role\":\"user\",\"content\":\"下面每一条都是一篇独立文章的标题，逐条翻成简洁的中文标题。\\n需要翻译的段落：[{\\\"id\\\":\\\"101\\\",\\\"text\\\":\\\"A Practical Guide to Swift Concurrency\\\"},{\\\"id\\\":\\\"102\\\",\\\"text\\\":\\\"Why SQLite Scales Better Than You Think\\\"}]\"}],\"response_format\":{\"type\":\"json_object\"}}"
+  },
+  {
+    "name": "titles-literal",
+    "input": {
+      "kind": "titles",
+      "style": "literal",
+      "title": null,
+      "prevContext": null,
+      "items": [
+        {
+          "id": "201",
+          "text": "Zero-Copy Parsing in Modern Compilers"
+        }
+      ]
+    },
+    "request": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "json": true,
+      "stream": false,
+      "maxTokens": null,
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是严谨的英译中技术译者。把用户给出的英文段落忠实地翻成简体中文，句意和信息不增不减；专业术语首次出现时保留英文（如\"旋转位置编码（RoPE）\"），代码、产品名、数字保持原样。\n规则：\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\n3. 只输出 json：{\"translations\":[{\"id\":\"b0\",\"text\":\"译文\"}]}"
+        },
+        {
+          "role": "user",
+          "content": "下面每一条都是一篇独立文章的标题，逐条翻成简洁的中文标题。\n需要翻译的段落：[{\"id\":\"201\",\"text\":\"Zero-Copy Parsing in Modern Compilers\"}]"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek-chat\",\"temperature\":0.3,\"messages\":[{\"role\":\"system\",\"content\":\"你是严谨的英译中技术译者。把用户给出的英文段落忠实地翻成简体中文，句意和信息不增不减；专业术语首次出现时保留英文（如\\\"旋转位置编码（RoPE）\\\"），代码、产品名、数字保持原样。\\n规则：\\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\\n3. 只输出 json：{\\\"translations\\\":[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"译文\\\"}]}\"},{\"role\":\"user\",\"content\":\"下面每一条都是一篇独立文章的标题，逐条翻成简洁的中文标题。\\n需要翻译的段落：[{\\\"id\\\":\\\"201\\\",\\\"text\\\":\\\"Zero-Copy Parsing in Modern Compilers\\\"}]\"}],\"response_format\":{\"type\":\"json_object\"}}"
+  },
+  {
+    "name": "test-connection",
+    "input": {
+      "kind": "ping",
+      "style": null,
+      "title": null,
+      "prevContext": null,
+      "items": []
+    },
+    "request": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "json": false,
+      "stream": false,
+      "maxTokens": 1,
+      "messages": [
+        {
+          "role": "user",
+          "content": "ping"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek-flash\",\"temperature\":0.3,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":1}"
+  },
+  {
+    "name": "escapes",
+    "input": {
+      "kind": "body",
+      "style": "fluent",
+      "title": "Quote \"A\" \\ Slash / 中文 👋",
+      "prevContext": "Line1\nTab\tCtrl\u0001LS End",
+      "items": [
+        {
+          "id": "b0",
+          "text": "Text with \"quotes\", \\backslash, \nnewline, \ttab, \u0001ctrl, /slash, 中文, emoji 👋, and  sep."
+        }
+      ]
+    },
+    "request": {
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "model": "deepseek/deepseek-chat",
+      "json": true,
+      "stream": true,
+      "maxTokens": null,
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\n规则：\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\n3. 只输出 json：{\"translations\":[{\"id\":\"b0\",\"text\":\"译文\"}]}"
+        },
+        {
+          "role": "user",
+          "content": "文章标题：Quote \"A\" \\ Slash / 中文 👋\n上文（仅供参考，不要翻译）：Line1\nTab\tCtrl\u0001LS End\n需要翻译的段落：[{\"id\":\"b0\",\"text\":\"Text with \\\"quotes\\\", \\\\backslash, \\nnewline, \\ttab, \\u0001ctrl, /slash, 中文, emoji 👋, and  sep.\"}]"
+        }
+      ]
+    },
+    "body": "{\"model\":\"deepseek/deepseek-chat\",\"temperature\":0.3,\"messages\":[{\"role\":\"system\",\"content\":\"你是专业的英译中译者。把用户给出的英文段落翻成自然、准确、流畅的简体中文，读起来像中文作者写的，避免翻译腔。产品名、人名、代码、数字保持原样或用通用译法。\\n规则：\\n1. 原样保留输入里的 <a data-i>、<strong>、<em>、<code>、<sup>、<sub> 标签，不增不删；<code> 里的内容不翻。\\n2. 按输入的 id 逐条返回，不合并、不遗漏、不拆分。\\n3. 只输出 json：{\\\"translations\\\":[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"译文\\\"}]}\"},{\"role\":\"user\",\"content\":\"文章标题：Quote \\\"A\\\" \\\\ Slash / 中文 👋\\n上文（仅供参考，不要翻译）：Line1\\nTab\\tCtrl\\u0001LS End\\n需要翻译的段落：[{\\\"id\\\":\\\"b0\\\",\\\"text\\\":\\\"Text with \\\\\\\"quotes\\\\\\\", \\\\\\\\backslash, \\\\nnewline, \\\\ttab, \\\\u0001ctrl, /slash, 中文, emoji 👋, and  sep.\\\"}]\"}],\"response_format\":{\"type\":\"json_object\"},\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+  }
+]
