@@ -25,6 +25,20 @@ struct CoordinatorCoreTests {
     #expect(try c.row("SELECT translation_state FROM articles WHERE id = 1")?["translation_state"] == "done")
   }
 
+  @Test("中文为主的文章：夹着几个英文小标题也标记为中文，界面禁用「翻译」（S3-17）")
+  func chineseArticleFlag() async throws {
+    let zh = [
+      "<p>这是一篇以中文为主的周刊，介绍本周值得分享的科技内容和工具。</p>",
+      "<h3>1、 Entropy</h3>", "<p>一个终端里的随机数可视化工具，可以观察熵的变化。</p>",
+      "<h3>2、 RustNet</h3>", "<p>用 Rust 写的网络监控工具，按进程显示连接。</p>"
+    ].joined()
+    let c = try TestEnv(html: zh)
+    let v = try await c.t.view(1)
+    #expect(v.counts.total > 0)  // 切段器（TS 原码）仍把英文小标题算作可译段
+    #expect(v.sourceIsChinese)
+    #expect(try await TestEnv().t.view(1).sourceIsChinese == false)
+  }
+
   @Test("没有 Key：立即 NO_KEY，请求数为 0（S3-03）")
   func noKey() async throws {
     let c = try TestEnv(key: false)

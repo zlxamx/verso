@@ -145,7 +145,7 @@ public actor TranslationCoordinator: TranslationService {
     let counts = tally(seg, done: { done[$0] != nil }, failed: failed)
     return TranslationView(
       articleId: articleId, segmentedHtml: seg.segmentedHtml, titleZh: a.titleZh, blocks: blocks, status: statusOf(articleId, counts),
-      counts: counts)
+      counts: counts, sourceIsChinese: TitleFilter.isMostlyChinese(seg.blocks.map(\.text).joined(separator: " ")))
   }
 
   public func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate {

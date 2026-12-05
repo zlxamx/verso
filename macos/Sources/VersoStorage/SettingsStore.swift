@@ -37,11 +37,17 @@ public enum SettingsCodec {
     if let v = bool("launchAtLogin") { s.launchAtLogin = v }
     if let v = bool("reduceMotion") { s.reduceMotion = v }
     let p = obj["price"] as? [String: Any] ?? [:]
-    func num(_ k: String) -> Double? { (p[k] as? NSNumber).flatMap { isBool($0) ? nil : $0.doubleValue } }
+    // 缺这个键 → 默认价；显式 null → 用户清空了，不填（S3-21 显示「—」）。
+    // TS 版 settings.ts 用 `??` 把 null 也换回默认价，清空后永远显示不出「—」，这里不照搬。
+    func num(_ k: String, _ fallback: Double?) -> Double? {
+      guard let v = p[k] else { return fallback }
+      if v is NSNull { return nil }
+      return (v as? NSNumber).flatMap { isBool($0) ? fallback : $0.doubleValue } ?? fallback
+    }
     let d = Price.default
     s.price = Price(
-      inputPerM: num("inputPerM") ?? d.inputPerM, outputPerM: num("outputPerM") ?? d.outputPerM,
-      offPeakInputPerM: num("offPeakInputPerM") ?? d.offPeakInputPerM, offPeakOutputPerM: num("offPeakOutputPerM") ?? d.offPeakOutputPerM)
+      inputPerM: num("inputPerM", d.inputPerM), outputPerM: num("outputPerM", d.outputPerM),
+      offPeakInputPerM: num("offPeakInputPerM", d.offPeakInputPerM), offPeakOutputPerM: num("offPeakOutputPerM", d.offPeakOutputPerM))
     return s
   }
 

@@ -286,9 +286,11 @@ public struct TranslationView: Sendable {
   public var blocks: [String: BlockView]
   public var status: TranslationStatus
   public var counts: TranslationCounts
+  /// 全文以中文为主（汉字不少于拉丁字母）：界面禁用「翻译」。切段器只逐段跳过中文段，中文文章里夹的英文小标题仍算可译段
+  public var sourceIsChinese: Bool
   public init(
     articleId: Int64, segmentedHtml: String, titleZh: String?, blocks: [String: BlockView], status: TranslationStatus,
-    counts: TranslationCounts
+    counts: TranslationCounts, sourceIsChinese: Bool = false
   ) {
     self.articleId = articleId
     self.segmentedHtml = segmentedHtml
@@ -296,6 +298,7 @@ public struct TranslationView: Sendable {
     self.blocks = blocks
     self.status = status
     self.counts = counts
+    self.sourceIsChinese = sourceIsChinese
   }
 }
 

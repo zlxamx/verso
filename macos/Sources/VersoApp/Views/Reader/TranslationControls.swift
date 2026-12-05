@@ -53,7 +53,7 @@ struct TranslationToolbarItems: View {
       Label(reader.hasSome ? "继续翻译" : "翻译", systemImage: "translate").labelStyle(.titleAndIcon)
     }
     .disabled(!reader.translatable)
-    .help(reader.translatable ? "" : "这篇文章没有需要翻译的英文段落")
+    .help(reader.translatable ? "" : reader.sourceIsChinese ? "这篇文章是中文的，不需要翻译" : "这篇文章没有需要翻译的英文段落")
   }
 
   /// 部分已译时总显示「剩 N 段」；预计 tokens 只在设置打开「显示预计 tokens」时显示

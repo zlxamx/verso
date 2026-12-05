@@ -69,7 +69,9 @@ final class ReaderStore {
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
   var hasSome: Bool { counts.done > 0 }
-  var translatable: Bool { counts.total > 0 }
+  /// 全文以中文为主时不翻（S3-17）
+  private(set) var sourceIsChinese = false
+  var translatable: Bool { counts.total > 0 && !sourceIsChinese }
   var remaining: Int { estimate?.remainingBlocks ?? 0 }
   var estimatedTokens: Int { (estimate?.inputTokens ?? 0) + (estimate?.outputTokens ?? 0) }
   /// 重新翻译的粗估（与 Reader.tsx 相同：剩余输入 + 每段 120）
@@ -141,6 +143,7 @@ final class ReaderStore {
     status = v.status
     counts = v.counts
     titleZh = v.titleZh
+    sourceIsChinese = v.sourceIsChinese
   }
 
   private func refreshEstimate(_ id: Int64) async {

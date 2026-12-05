@@ -39,6 +39,15 @@ struct SettingsTests {
     #expect(p.inputPerM == 4 && p.outputPerM == 3 && p.offPeakInputPerM == 1)
   }
 
+  @Test("清空的单价读回来仍是不填（显式 null），缺键才用默认价（S3-21）")
+  func priceClearedStaysNil() async throws {
+    let (_, s, _) = try make()
+    _ = try await s.update { $0.price.inputPerM = nil; $0.price.outputPerM = nil }
+    let p = try await s.get().0.price
+    #expect(p.inputPerM == nil && p.outputPerM == nil)
+    #expect(p.offPeakInputPerM == 1 && p.offPeakOutputPerM == 4)
+  }
+
   @Test("接口地址必须是 http(s)；字号 15–18；刷新间隔 ≥ 0")
   func validation() async throws {
     let (db, s, _) = try make()
@@ -50,7 +59,7 @@ struct SettingsTests {
     #expect(stored == nil)
   }
 
-  @Test("S1-03：19 项设置按 TS 版键名读取；缺的键、类型不对、未知枚举值取默认值；单价 null 回到默认价")
+  @Test("S1-03：19 项设置按 TS 版键名读取；缺的键、类型不对、未知枚举值取默认值；单价缺键取默认价、显式 null = 不填（S3 起，与 TS 版不同）")
   func decodeRules() throws {
     let s = SettingsCodec.decode([
       "baseUrl": "https://proxy.example.com", "model": "deepseek-pro", "translationStyle": "literal", "translationQuoteStyle": false,
@@ -78,7 +87,7 @@ struct SettingsTests {
     e.showDockBadge = false
     e.launchAtLogin = true
     e.reduceMotion = true
-    e.price = Price(inputPerM: 3, outputPerM: 8, offPeakInputPerM: 1.5, offPeakOutputPerM: 4)
+    e.price = Price(inputPerM: 3, outputPerM: nil, offPeakInputPerM: 1.5, offPeakOutputPerM: 4)
     #expect(s == e)
     // 类型不对 / 未知值 → 默认
     let d = SettingsCodec.decode(["theme": "sepia", "readerFontSize": "17", "showDockBadge": 1, "refreshIntervalMin": true])
