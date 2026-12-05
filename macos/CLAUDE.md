@@ -7,9 +7,10 @@
 | 命令 | 作用 |
 |---|---|
 | `make build` / `make test [FILTER=…]` | 编译 / 跑测试（不联网、不读真实库，约 4 秒） |
-| `make dev` | 组装 `build/debug/Verso.app`、签名、启动，日志打到终端；读 `.local/work.db` |
+| `make test-js` | `reader-bridge.js` 的 Vitest（jsdom）；新工作树先 `npm install` |
+| `make dev [DEV_DB=…]` | 组装 `build/debug/Verso.app`、签名、启动，日志打到终端；默认读 `.local/work.db`，给用户点测时用 `DEV_DB=.local/s2.db` 之类的真实库副本 |
 | `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
-| `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`）跑流式翻译、模式切换、深色下导出 PDF |
+| `make smoke-translate` | （S2 起暂停，S3 恢复）用本地模拟 DeepSeek 跑流式翻译、模式切换、深色下导出 PDF |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
 | `make reconcile` / `make compare-db` | 真实库副本上的译文缓存对账 / 整库切段与 TS 版逐篇比对 |
 | `make golden` / `make dom-worker` | 重新生成基准文件 / 重新打包 `dom-worker.js`（需要 Node，平时不用） |
@@ -55,3 +56,14 @@
 19. **async 测试里直接 `db.writer.read { }` 会选中 GRDB 的异步重载**，要写 `try await`；`#expect(try …)` 放在 GRDB 闭包里会报「errors thrown from here are not handled」，先取值再断言。
 20. **订阅源 XML 不能直接交给 XMLParser**：TS 版的 sax 认 HTML 命名实体、不规范化 `\r`，`XMLObjectTree.prepare` 做了对应的输入处理；body 先按 UTF-8 解码成字符串，再把 XML 声明里的 encoding 改成 UTF-8（与 `Response.text()` 一致）。
 21. **`macos/node_modules` 不在仓库里**：新工作树里 `make dom-worker` / `make golden` 前先 `npm ci`（或从别的工作树拷贝 `macos/node_modules`）。
+
+## 踩过的坑（S2）
+
+22. **App 访问 http 被 ATS 拦下**：http 的订阅源（如 `feeds.feedburner.com`）和图片在 `.app` 里报 `NSURLErrorDomain -1022`；命令行工具 `verso-tool` 没有 Info.plist，不受限制，所以 S1 的真实刷新没暴露。`Config/Info.plist` 已设 `NSAllowsArbitraryLoads`，别删。
+23. **SwiftUI `List` 行加了 `.draggable` 后 `.help()` 不显示**：侧栏出错源的悬停原因改成把原生 `toolTip` 挂到所属 `NSTableCellView`（`SidebarRows.swift` 的 `RowToolTip`）。
+24. **NSTableView 委托回调里不要同步改表格**：否则 AppKit 报「reentrant operation in its NSTableView delegate」（以后会变成断言）。`ArticleTableView` 往外的回调都推迟一拍，回调进行中收到的更新也推迟。
+25. **`Settings` 重名**：SwiftUI 有 `Settings` 场景，App 里用模型要写 `VersoModels.Settings`。
+26. **`make smoke` 的截图**：`cacheDisplay` 画不出 SwiftUI 的列表文字和材质背景，截图里侧栏发黑、列表只有图标是正常的；要看真实界面，用 computer-use 的窗口截图。
+27. **Vitest 不能用 linkedom**：DOMPurify 在 linkedom 下 `isSupported` 为假，`sanitize` 原样返回输入（测试会假通过）。用 jsdom。净化会去掉 `id` 属性，测试里别按 id 找元素。
+28. **`macos/package.json` 的 esbuild 固定 0.25.12**（`dom-worker.js` 打包用，换版本可能改变输出）；vitest 5 要求 esbuild ≥ 0.27，所以用 vitest 3。
+29. **`do { } catch` 在 `Task {}` 里**：闭包推断成 `throws(any Error)`，`catch` 里拿不到 `error.message`，要写 `do throws(VersoError) { … }`。

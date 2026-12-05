@@ -322,3 +322,82 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 - App 层装配用 `FeedsKit(db:http:worker:events:)`，刷新和翻译各用一个 `DOMWorker`，避免刷新时阻塞切段。
 - S0-07 遗留的列表切换手感问题照计划在 S2 复测。
 - 原型里的 `AppSettingsReader` / `FullTextExtractor` / `TranslationConfig` 在 S2/S3 换成正式服务后删掉。
+
+## S2 · 三栏阅读
+
+分支 `claude/swift-s2-150d85`（从 S1 分支 `c76a08e` 切出）。工具链同 S1。
+
+### 结论
+
+**17 条全部通过。** 自动部分：`make build` 零错误零警告；`make test` 118 个测试全过；新增 `make test-js`（`reader-bridge.js` 的 Vitest，11 个用例）全过；`make verify`、`make smoke` 正常。手动部分：先由 Claude 用 `make smoke` 截图 + 实际窗口点测自查（侧栏、列表、阅读页、速览、图片查看层、添加订阅、设置、深色与强调色、刷新、J/K），再由用户在真实库副本（`.local/s2.db`）上按 17 条清单逐条点测，回报只有「出错源悬停没有原因」一条不通过，修复后全部通过。
+
+点测中发现并修复的真问题：**http 订阅源被 macOS 的 App Transport Security 拦下**（阮一峰的 `http://feeds.feedburner.com/…` 每次刷新都失败并标红；http 的正文图片也会加载失败）。S1 的真实刷新用的是命令行工具 `verso-tool`，没有 Info.plist，不受 ATS 限制，所以当时没暴露。现在 `Info.plist` 设 `NSAllowsArbitraryLoads`，复测刷新后阮一峰正常。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S2-01 | ✅ | `NavigationSplitView` 三栏，列宽 `min/ideal/max` = 侧栏 190/256/360、列表 280/340/520、正文 min 360；窗口 `minWidth 1000, minHeight 600`；`[` 与工具栏按钮收起侧栏（状态记在 UserDefaults）。用户点测通过 |
+| S2-02 | ✅ | 空库（`.local/s2-empty.db`）截图 `build/smoke-empty.png`：列表栏显示「还没有订阅」+「添加订阅」「导入 OPML…」；侧栏也显示「还没有订阅」 |
+| S2-03 | ✅ | 实际窗口：输入 `daringfireball.net` 后 700 ms 自动查找，列出候选（`… · 48 篇文章 · 7 小时前更新`）、名称、文件夹选择器（含当场新建）、「总是抓取全文」开关；已订阅显示「你已经订阅了这个源」+「查看」。用户点测通过 |
+| S2-04 | ✅ | 编辑面板（名称、文件夹、总是抓全文、订阅地址只读）；取消订阅在面板内二次确认；侧栏右键「取消订阅…」用 alert 确认。用户点测通过 |
+| S2-05 | ✅（修复后） | 计数、文件夹折叠（记在 UserDefaults）、拖进拖出（拖到「订阅」标题 = 移出文件夹）、就地重命名、各右键菜单、出错标红 + ✕ 图标。悬停原因：SwiftUI `List` + `.draggable` 下 `.help()` 不触发，改为把原生 `toolTip` 挂到所属 `NSTableCellView`（用户修复，`07de534`）。用户复测通过 |
+| S2-06 | ✅ | 设置窗口两个开关改完立即生效（侧栏订阅 `SettingsService.observe()`）；实测关掉「显示未读数」后数字变小圆点 |
+| S2-07 | ✅ | 见下「列表性能」；行内容、无限滚动、「未读」「星标」里不显示「只看未读」、右键菜单。用户点测通过 |
+| S2-08 | ✅ | 自动：`js/reader-bridge.test.mjs`（jsdom + 真 DOMPurify）恶意 HTML 断言 `<script>`、`onerror`/`onclick`、`iframe`、`style`、表单、`object/embed`、`javascript:`、`style/class/id` 属性都被去掉且注入脚本没执行；另测译文净化、插入位置、骨架/失败/重试、去掉译文后 DOM 还原、头部 textContent、点击消息、setMode、setAppearance。手动：图片、列表、引用、表格、代码块横向滚动正常 |
+| S2-09 | ✅ | 正文链接（含 ⌘ 点击）由脚本 `preventDefault` 后发 `openLink`，Swift 只放行 http(s) 交给 `NSWorkspace`；导航策略只允许 `reader-shell.html` 本身。Vitest 覆盖；用户点测通过 |
+| S2-10 | ✅ | 打开文章后标已读：未读数 12878 → 12877（实测），Dock 角标订阅 `CountsService.observe()`；重启后状态在。用户点测通过 |
+| S2-11 | ✅ | 「已标为已读（N 篇）· 撤销」提示条 10 秒；撤销后列表就地恢复。用户点测通过 |
+| S2-12 | ✅ | 原生查看层（`NSScrollView` 放大 + 拖动 + 双击切换适合窗口/2 倍、Esc 关闭）；按 `SrcsetParser.pickOriginalImage` 选原图，失败退回正文那张。实测打开 MacRumors 文章大图正常 |
+| S2-13 | ✅ | 实测切到深色、青色强调色、衬线、18 号，侧栏、列表、正文全部即时变化；跟随系统 = `NSApp.appearance = nil`。用户点测通过 |
+| S2-14 | ✅ | `NSEvent` 本地监视器（只认主窗口，焦点在输入框/输入法组字、有面板时不拦）。实测 J 两次：切到第 2 篇且两篇都标已读。用户点测全部快捷键通过 |
+| S2-15 | ✅ | 刷新时工具栏转圈、副标题「正在刷新 N/M」；完成后提示「已是最新；1 个订阅源刷新失败，已在侧栏标出」；新文章按发布时间插入，已有行、选中不动，按第一个可见行补偿滚动 |
+| S2-16 | ✅ | 见下「文章切换」；单例 WKWebView 不重新加载页面，旧文章留到新文章上屏，不白屏。用户点测通过 |
+| S2-17 | ✅ | 所有只有图标的按钮都有 `.help` 和 Label（VoiceOver 读标签名）；列表行 `accessibilityLabel` 合并了已读、星标、标题、源、时间。用户点测通过 |
+
+### 性能（release，`.local/work.db` 2 万篇，`VERSO_SMOKE_SWITCH=1`）
+
+**换范围（S2-07）**：从点击到 NSTableView 布局完成后的下一轮主循环。两轮实测：全部 34–70 ms，未读 43–148 ms，星标 23–32 ms，单个源 57–115 ms（多数 < 85 ms）。数据库查询本身约 1 ms（`sqlite3 .timer`），波动来自主线程同时在画侧栏、标题和缩略图。比 S0 的 SwiftUI `List`（单个源 93–135 ms）好，但偶尔超过 100 ms；用户实际使用觉得正常。查询改用 `Task.immediate` 在点击里就发出。
+
+**文章切换（S2-16）**：切段结果缓存最近 8 篇，打开一篇后预切列表里的下一篇。顺序 J 往下：7–40 ms；回看缓存过的：10–15 ms；第一次打开没预切的：约 120 ms（长文 61 段，含 JSContext 切段）。debug 版长文（230–320 段）冷打开 200 ms 左右。
+
+### 实现要点与偏离
+
+1. **文章列表用 `NSTableView` 封装**（方案 §5.3 的回退方案，直接采用）：只为可见行建视图，行是 `NSHostingView` 承载的 SwiftUI 行视图并复用，`usesAutomaticRowHeights`；选中背景用系统「未强调」灰色（不反白文字）；刷新合并时记住第一个可见旧行的位置，插入后恢复。委托回调里不直接改表格（AppKit 会报 reentrant），往外的回调都推迟一拍。
+2. **速览模式**：`NavigationSplitView` 三栏不能单独隐藏中间栏，速览时换成两栏（侧栏 + 宽列表）；单例 WKWebView 由 `ReaderBridge` 持有，回到三栏时直接挂回去。
+3. **文章头部在网页里**：`loadArticle` 增加可选 `header`，脚本用 `textContent` 生成标题、源名、作者、时间、阅读时长和「这篇只提供了摘要 · 抓取全文」，标题和正文一起滚动；新增 `openFeed`、`fetchFullText` 两种消息。契约 §4 已同步。
+4. **S2 不做翻译**：`loadArticle` 的 `blocks` 传空（已有译文也不显示），`applyBlock / setRunning / setMode / setPrintMode` 等接口保持完整，S3 接 `TranslationService.view`。原型里的流式翻译、模式切换、导出 PDF 界面随原型一起删掉，**`make smoke-translate` 暂时不可用**（S3 恢复）。
+5. **两个 DOMWorker**：刷新用 FeedsKit 里那个，阅读页切段用另一个，刷新时打开文章不排队。
+6. **设置窗口**用 SwiftUI `Settings` 场景（⌘, 自动），S2 有「通用」「外观」两页；导入/导出 OPML 放在「通用」和文件菜单里（S4-01 的进度和取消界面还没做）。
+7. **删掉的原型代码**：`AppSettingsReader` / `TranslationConfig`、`ArticleRepository.feedTitles()`、原型的 `ReaderView` / `ArticleListView` / `ArticleRow` / `SettingsSheet` / `ReaderWebView`；`FullTextExtractor` 从 VersoFeeds 移到 `verso-tool`（只给 `verso-tool fulltext` 探针用）。
+8. `make dev` 新增 `DEV_DB=…`（相对或绝对路径），给用户点测真实库副本用；`make test-js`、`js/vitest.config.mjs`、`package.json` 加 `vitest@3`、`jsdom@27`（**esbuild 保持 0.25.12**，vitest 5 要求更新的 esbuild，会动到 `dom-worker.js` 的打包，所以用 vitest 3）。
+
+### Gemini 参与情况
+
+| 文件 | Claude 的修改 |
+|---|---|
+| `Views/Common/FeedIcon.swift` | 审查通过（哈希与 TS 版相同：按码点取第一个 UTF-16 码元、`*31` 回绕） |
+| `Views/ArticleList/ArticleRowView.swift`（行、速览行、表头） | 行内选中参数固定传 false（选中背景是浅灰，不需要反白圆点） |
+| `Views/Common/ToastView.swift`、`EmptyStateView.swift` | 审查通过 |
+| `Views/Feeds/AddFeedSheet.swift`、`EditFeedSheet.swift`、`FolderPicker.swift` | 审查通过；实际窗口里点测发现过程正常 |
+| `Views/Reader/ImageViewer.swift` | 图片原来按「像素 ÷ 屏幕倍率」排版，显示只有 Electron 版的一半大；改成 1 像素 = 1pt（与浏览器一致） |
+| `Views/Settings/AppearanceSettingsView.swift`、`GeneralSettingsView.swift` | `Settings` 与 SwiftUI 的 `Settings` 场景重名，改写成 `VersoModels.Settings` |
+| `Resources/reader/reader.css` | 去掉 `html { scroll-behavior: smooth }`（换文章回到顶部会有动画）和一条没用的规则 |
+
+`reader-bridge.js` 的 Vitest 原计划交给 Gemini，调用时额度用完（约 3 小时 20 分后重置），在 S2-08 的关键路径上，由 Claude 写。Store、`NavigationSplitView` 结构、NSTableView 封装、阅读页桥接、快捷键、侧栏、列表栏、正文栏由 Claude 写。没有使用 `--dangerously-skip-permissions`。
+
+### 未解决 / 留给后续阶段
+
+- 换范围偶尔超过 100 ms（主线程同时画侧栏和缩略图）；用户觉得可以接受。S5 做性能时可以再看缩略图解码和侧栏重绘。
+- 图片查看层只盖住窗口内容区，工具栏仍可见、可点。
+- 标题里的 HTML 实体（如 `&#8217;`）原样显示，与 Electron 版相同（库里存的就是这样）。
+- `make smoke-translate` 随原型一起停用，S3 接上 `TranslationService` 后恢复。
+- OPML 导入只有完成提示，没有进度和取消界面（S4-01）。
+- `npm install` 报 3 个依赖漏洞（vitest/jsdom 的开发依赖，不进 App）。
+
+### 对 S3 的建议
+
+- 阅读页：`ReaderStore.load` 里把 `blocks: [:]` 换成 `TranslationService.view` 的结果；切段缓存可以挪进 `TranslationService`（方案里的「3 篇切段缓存」），App 层的缓存和预切下一篇随之删掉或改为调 `view`。
+- 事件：`AppStore.handle(_:)` 已经订阅 `EventBus`，翻译事件在这里分发给 `ReaderStore` 和列表角标。
+- 恢复 `make smoke-translate`；`reader-bridge.test.mjs` 里已有「去掉译文后 DOM 还原」用例，S3-22 再补「li 带子列表时译文在子列表之前」。
+- 设置窗口加「翻译」页；列表标题翻译按钮（Electron 版列表顶栏的 Languages 按钮）和「只显示译文」模式。
