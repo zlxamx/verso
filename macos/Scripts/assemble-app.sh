@@ -13,7 +13,7 @@ cp "$BIN" "$APP/Contents/MacOS/Verso"
 cp Config/Info.plist "$APP/Contents/Info.plist"
 # 开发构建用单独的 Bundle ID：Electron 版（local.verso.reader）开着时，同 ID 的新进程完不成启动登记，一个窗口都不出（S0 实测）。
 # 正式包（make dmg，S5）仍用 local.verso.reader。Keychain 条目的 service 写死在代码里，不受 Bundle ID 影响。
-if [ "$CONFIG" = "debug" ]; then
+if [ "$CONFIG" = "debug" ] || [ -n "${VERSO_DEV_ID:-}" ]; then
   plutil -replace CFBundleIdentifier -string local.verso.reader.dev "$APP/Contents/Info.plist"
   plutil -replace CFBundleName -string "Verso Dev" "$APP/Contents/Info.plist"
 fi

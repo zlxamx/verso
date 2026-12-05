@@ -191,8 +191,8 @@ final class ReaderStore {
 
   func setMode(_ m: ReadMode) async {
     mode = m
-    if let shift = await bridge.setMode(m) {
-      let line = String(format: "切换到「%@」：锚点段落位移 %.1f px", m.label, shift)
+    if let r = await bridge.setMode(m) {
+      let line = String(format: "切换到「%@」：锚点段落 %@ 位移 %.1f px%@", m.label, r.anchorId, r.shift, r.clampedAtBottom ? "（已到页面底部，无法补偿）" : "")
       metrics.append(line)
       Log.info(line)
     }

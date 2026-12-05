@@ -30,6 +30,10 @@ enum Smoke {
     await reader.bridge.call("window.scrollTo(0, document.body.scrollHeight * 0.4)")
     try? await Task.sleep(for: .milliseconds(300))
     for m in [ReadMode.original, .zh, .bilingual] { await reader.setMode(m) }
+    // 靠近文末再切一次：只看译文时页面变短，验证位移是否只出现在被底部顶住的情况
+    await reader.bridge.call("window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight * 1.5)")
+    try? await Task.sleep(for: .milliseconds(300))
+    for m in [ReadMode.zh, .bilingual, .original, .zh] { await reader.setMode(m) }
     NSApp.appearance = NSAppearance(named: .darkAqua)
     try? await Task.sleep(for: .milliseconds(300))
     let pdf = URL(filePath: output).deletingPathExtension().appendingPathExtension("pdf")

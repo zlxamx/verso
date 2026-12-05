@@ -88,13 +88,23 @@ final class ReaderBridge: NSObject {
 
   func setRunning(_ running: Bool) async { await call("VersoReader.setRunning(r)", ["r": running]) }
 
-  /// 返回切换前后锚点段落在视口里的位移（像素），用来验证「切换时滚动位置不动」
-  func setMode(_ mode: ReadMode) async -> Double? {
+  struct ModeShift {
+    var shift: Double
+    var anchorId: String
+    /// 页面变短、滚动被底部顶住，无法补偿
+    var clampedAtBottom: Bool
+  }
+
+  /// 切换前后锚点段落在视口里的位移（像素），用来验证「切换时滚动位置不动」
+  func setMode(_ mode: ReadMode) async -> ModeShift? {
     let js = """
       const a = VersoReader.anchor(); VersoReader.setMode(m);
-      if (!a) return null; const b = VersoReader.anchorTopOf(a.id); return b === null ? null : b - a.top
+      if (!a) return null; const b = VersoReader.anchorTopOf(a.id); if (b === null) return null;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      return { shift: b - a.top, id: a.id, clamped: window.scrollY >= max - 1 }
       """
-    return await call(js, ["m": mode.rawValue]) as? Double
+    guard let r = await call(js, ["m": mode.rawValue]) as? [String: Any], let shift = r["shift"] as? Double else { return nil }
+    return ModeShift(shift: shift, anchorId: r["id"] as? String ?? "", clampedAtBottom: (r["clamped"] as? Bool) ?? false)
   }
 
   func visibleBlockIds() async -> [String] {

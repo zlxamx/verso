@@ -3,7 +3,7 @@ SHELL := /bin/bash
 FILTER ?=
 WORK_DB := $(CURDIR)/.local/work.db
 
-.PHONY: setup-cert build test app dev smoke smoke-translate verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
+.PHONY: setup-cert build test app dev dev-release smoke smoke-translate verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -22,6 +22,10 @@ verify: app            ## S0-03：签名校验 + 从 Contents/Resources 读资�
 
 dev: app work-db       ## 组装、签名、启动，终端输出日志（读 .local/work.db 副本）
 	VERSO_DB="$(WORK_DB)" build/debug/Verso.app/Contents/MacOS/Verso
+
+dev-release: work-db   ## 同 make dev，但用 release 优化构建（测性能、手感用）
+	@VERSO_DEV_ID=1 Scripts/assemble-app.sh release
+	VERSO_DB="$(WORK_DB)" build/release/Verso.app/Contents/MacOS/Verso
 
 smoke: app work-db     ## 启动、加载第一篇文章、截图到 build/smoke.png 后退出
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke.png" build/debug/Verso.app/Contents/MacOS/Verso
