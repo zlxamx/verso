@@ -3,7 +3,7 @@ SHELL := /bin/bash
 FILTER ?=
 WORK_DB := $(CURDIR)/.local/work.db
 
-.PHONY: setup-cert build test app dev smoke verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
+.PHONY: setup-cert build test app dev smoke smoke-translate verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -25,6 +25,11 @@ dev: app work-db       ## 组装、签名、启动，终端输出日志（读 .l
 
 smoke: app work-db     ## 启动、加载第一篇文章、截图到 build/smoke.png 后退出
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke.png" build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-translate: app work-db  ## 用本地模拟 DeepSeek 跑一遍流式翻译、模式切换、深色下导出 PDF（不访问真实接口）
+	@python3 Scripts/mock-deepseek.py 8765 & PID=$$!; sleep 0.5; \
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-translate.png" VERSO_SMOKE_ARTICLE=113 \
+	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8765 build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
 
 golden:                ## 用 Node 跑 TS 版代码重新生成 Tests/Golden（只在改基准时用）
 	node Scripts/make-golden.mjs

@@ -45,7 +45,6 @@ final class ArticleListStore {
   private(set) var scopeOptions: [ScopeOption] = [.all, .unread, .starred]
   private(set) var scope: ScopeOption = .all
   private(set) var lastSwitch: String = ""
-  private(set) var totalLoaded = 0
   var selection: Int64?
 
   private let repo: ArticleRepository?
@@ -88,7 +87,7 @@ final class ArticleListStore {
   private func load(cursor: String?) -> (map: [ArticleRowModel], next: String?) {
     guard let repo else { return ([], nil) }
     do {
-      let page = try repo.list(ListQuery(scope: scope.scope, unreadOnly: false, cursor: cursor, limit: 100))
+      let page = try repo.list(ListQuery(scope: scope.scope, unreadOnly: false, cursor: cursor, limit: 50))
       return (page.items.map(row), page.nextCursor)
     } catch {
       Log.error("读取列表失败：\(error.detail ?? error.message)")

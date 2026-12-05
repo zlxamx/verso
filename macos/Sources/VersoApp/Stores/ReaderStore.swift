@@ -31,6 +31,7 @@ final class ReaderStore {
     bridge.onRetryBlock = { [weak self] id in self?.retry(id) }
   }
 
+  var isIdle: Bool { !running }
   var translatable: Int { segmented?.blocks.filter { !$0.skipped }.count ?? 0 }
   var doneCount: Int { blocks.values.filter { $0.status == .done }.count }
 
@@ -71,18 +72,22 @@ final class ReaderStore {
 
   // MARK: - 翻译
 
-  func translate() {
+  /// override：只给 make smoke 的模拟服务器用（不读钥匙串、不读设置里的接口地址）
+  func translate(override: (baseUrl: String, key: String)? = nil) {
     guard !running, let a = article, let seg = segmented else { return }
-    let key: String?
-    do { key = try env.secrets.read() } catch {
-      banner = error.message
-      return
+    var key: String? = override?.key
+    if key == nil {
+      do { key = try env.secrets.read() } catch {
+        banner = error.message
+        return
+      }
     }
     guard let key, !key.isEmpty else {
       banner = "还没有设置 API Key。点右上角「设置」填写。"
       return
     }
-    guard let cfg = try? env.db?.translationConfig() else { return }
+    guard var cfg = try? env.db?.translationConfig() else { return }
+    if let o = override { cfg.baseUrl = o.baseUrl }
     running = true
     banner = nil
     translateStart = .now
