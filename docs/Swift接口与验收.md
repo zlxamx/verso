@@ -282,7 +282,8 @@ func setVolume(_ v: Float); func setMuted(_ m: Bool)
 func close()                         // 停止、收起卡片，记住进度
 ```
 
-- 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。
+- 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。格式与解析规则见 `PlayerCodec`（S4；宽松解析同 `storage.ts`）：`playerState` = `{"episode": {articleId, audioUrl, title, feedTitle, coverUrl, durationSec} | null, "currentTime", "duration", "rate", "volume", "muted"}`；`playerPositions` = `{"<articleId>": {"time": 秒, "updatedAt": 毫秒}}`（也接受旧的 `{"<articleId>": 秒}`），超过 200 条按 `updatedAt` 淘汰最旧的；播完（距结尾 1.5 秒内）记为 0。
+- 依赖注入（S4）：`PlayerController(backend: AudioBackend, persistence: PlayerPersisting?, nowPlaying: NowPlayingPublishing?)`；正式实现是 `AVAudioBackend`（AVPlayer，`audioTimePitchAlgorithm = .spectral`）、App 里的 `DBPlayerPersistence`（`VersoStorage.KeyValueStore`）、`NowPlayingCenter`（封面由 App 注入加载闭包，因为 `VersoPlayer` 不能用 AppKit）。另有 `play(_:at:)`（在没在播的那一集上拖进度 / ±10 秒）、`flush()`（退出前写盘）。开始加载 30 秒内没开始播放 → `failed("音频加载超时，请检查网络后重试")`（S4-13）。
 - 启动时恢复为 `paused`，**不发音频请求**，点播放时才加载并跳到上次位置。
 - 接入 `MPNowPlayingInfoCenter`（标题、播客名、封面、进度）和 `MPRemoteCommandCenter`（播放、暂停、切换、±10 秒、拖动进度）。
 
@@ -377,7 +378,7 @@ public actor DOMWorker {
 | `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量；`accent` 是强调色名（`blue` / `orange` …），写到 `<html data-accent>`，浅色 / 深色色值由 `reader.css` 决定；深浅色跟随 WKWebView 的外观 |
 | `visibleBlockIds()` | → `[String]` | 当前视口内的段落 id，按文档顺序 |
 | `scrollPage(dir)` | `'down' \| 'up'` | 空格 / ⇧空格 翻页 |
-| `setPrintMode(on)` | `Bool` | 导出 PDF 前切成浅色、去掉骨架和失败提示 |
+| `setPrintMode(on)` | `Bool` | 导出 PDF 前切成浅色、去掉骨架和失败提示。S4：`PDFExport` 先调它、并把 WKWebView 的 `appearance` 临时设为浅色，再用 `printOperation(with:)` 按 A4（595.28×841.89pt）分页存文件，结束后恢复 |
 
 ### 4.2 JS → Swift（`webkit.messageHandlers.verso.postMessage`）
 
@@ -442,8 +443,9 @@ public actor DOMWorker {
 |---|---|
 | API Key | Keychain：service `local.verso.reader`，account `deepseek-api-key` |
 | 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak` |
-| 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，保留 3 个） |
-| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json` |
+| 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，轮转为 `verso.1.log`、`verso.2.log`，共 3 个）。每行 `{"cat","level","msg","ts"}`；`sk-…` 换成 `[key]`。实现：`VersoStorage.VersoLog` / `JSONLLogFile`，App 和 `VersoTranslation` 共用 |
+| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json`（⇧⌘D；当前文章原始 HTML、切段结果、段落状态、逐字段设置、窗口尺寸、播放器状态；整份过一遍 `sk-` 脱敏） |
+| 开发版 | 「数据目录」= `VERSO_DB` 所在目录，日志和快照写在它下面的 `logs/`（不碰正式目录） |
 
 ### 6.4 命令（`macos/Makefile`）
 
@@ -454,6 +456,7 @@ public actor DOMWorker {
 | `make test [FILTER=…]` | `swift test`，不访问真实网络，不读真实数据库 |
 | `make dev` | 组装 `build/dev/Verso.app`、签名、启动，终端输出日志 |
 | `make smoke` | 用样本库启动，截图到 `build/smoke.png` 后退出，退出码 0 |
+| `make smoke-pdf` | 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观和打印模式恢复（S4） |
 | `make dmg` | 产出 `dist/Verso-arm64.dmg` |
 | `make golden` | 用 Node 跑 TS 版代码重新生成基准文件（只在改基准时用） |
 
@@ -626,7 +629,7 @@ public actor DOMWorker {
 
 - **HTTP mock**：`URLProtocol` 子类，可配置固定响应、ETag/304、延迟、错误，并记录并发数和请求内容。订阅抓取和 DeepSeek 都用它。
 - **DeepSeek 场景**：正常、流式、超时、401、402、429、坏 JSON、缺 id、标签不对。自动测试**不调用真实接口**。
-- **假时钟**：撤销过期、峰谷计价、定时刷新都注入时钟。
+- **假时钟**：撤销过期、峰谷计价、定时刷新都注入时钟（定时刷新是 `VersoFeeds.RefreshScheduler`，注入 `sleep`；唤醒补刷由 App 收到 `NSWorkspace.didWakeNotification` 后调 `didWake()`；启动后间隔 > 0 时先等 5 秒刷一次，同 `src/main/index.ts`）。
 - **真实库副本**：`make` 脚本把 `rss.db*` 复制到 `macos/.local/`（已加入 `.gitignore`），只读使用；任何测试都不碰正在用的库。
 
 ### 8.4 测试对照
