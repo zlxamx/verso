@@ -503,10 +503,7 @@ public enum TitleFilter {
   }
 }
 
-/// 核心模块不依赖 App 的日志；只写 stderr，不含 Key（错误信息里本来就没有）
+/// 写进 JSONL 文件日志（VersoLog 负责 `sk-` 脱敏，S4-19）
 enum TranslationLog {
-  static func error(_ s: String) {
-    let safe = s.replacingOccurrences(of: #"sk-[A-Za-z0-9_\-•*]*"#, with: "[key]", options: .regularExpression)
-    FileHandle.standardError.write(Data("[verso.translation] \(safe)\n".utf8))
-  }
+  static func error(_ s: String) { VersoLog.error("translation", s) }
 }

@@ -14,10 +14,15 @@ struct MainView: View {
     }
     .frame(minWidth: 1000, minHeight: 600)
     .overlay(alignment: .bottom) { toast }
-    .overlay { if let item = app.image { ImageViewerOverlay(item: item) { app.image = nil } } }
+    .onChange(of: app.image) { _, item in
+      if let item {
+        ImageViewerPanel.shared.show(item, over: KeyboardShortcuts.shared.mainWindow) { app.image = nil }
+      } else {
+        ImageViewerPanel.shared.close()
+      }
+    }
     .overlay { if let e = app.env.startupError { StartupErrorView(text: e) } }
     .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: app.toast)
-    .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.15), value: app.image)
     .transaction { if app.settings.reduceMotion { $0.disablesAnimations = true } }
     .tint(app.settings.accentColor.color(dark: scheme == .dark))
     .modifier(FeedSheets(app: app))

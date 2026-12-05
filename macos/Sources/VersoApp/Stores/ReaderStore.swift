@@ -6,6 +6,7 @@ import AppKit
 import Foundation
 import VersoDOM
 import VersoModels
+import VersoPlayer
 import VersoTranslation
 
 /// 对照 / 只看译文 / 只看原文
@@ -68,6 +69,8 @@ final class ReaderStore {
   }
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
+  /// 当前文章是播客时的节目（正文顶部播放器用）
+  var episode: Episode? { article.flatMap { Episode(item: $0.item, feedTitle: feed?.title ?? "") } }
   var hasSome: Bool { counts.done > 0 }
   /// 全文以中文为主时不翻（S3-17）
   private(set) var sourceIsChinese = false
@@ -322,9 +325,11 @@ final class ReaderStore {
       do throws(VersoError) {
         _ = try await articles.fetchFullText(a.id)
         app?.show("已抓取全文")
+        app?.list.fullTextSaved(a.id)
         if article?.id == a.id { await load(a.id, markRead: false) }
       } catch {
-        app?.show(error.message, action: "在浏览器中打开") { self.app?.openExternal(a.url) }
+        Log.error("抓取全文失败 article=\(a.id)：\(error.detail ?? error.message)", "fulltext")
+        app?.show(error.message, action: "在浏览器中打开", duration: .seconds(8)) { self.app?.openExternal(a.url) }
       }
     }
   }

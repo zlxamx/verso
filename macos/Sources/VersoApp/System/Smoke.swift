@@ -3,8 +3,10 @@
 // VERSO_SMOKE_SKIM=1 截速览模式；VERSO_SMOKE_SCHEME=dark 截深色。
 // VERSO_MOCK_DEEPSEEK=<本地模拟地址>（make smoke-translate）：清掉这篇的译文后流式翻译整篇，核对首段时间、视口优先、
 // 进度、模式切换时锚点不动、切走再切回直接显示译文；任何一项不过退出码 1。
+// VERSO_SMOKE_PDF=<路径>（make smoke-pdf）：深色下导出 PDF，检查 A4、浅色、外观恢复。
 
 import AppKit
+import PDFKit
 import WebKit
 
 enum Smoke {
@@ -22,6 +24,7 @@ enum Smoke {
     await waitUntil { app.reader.article != nil || app.reader.error != nil }
     if env["VERSO_SMOKE_SKIM"] != nil { app.skimMode = true }
     if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
+    if let pdf = env["VERSO_SMOKE_PDF"] { await exportPDF(app, to: URL(filePath: pdf)) }
     try? await Task.sleep(for: .seconds(2))
     await capture(app: app, output: output)
   }
@@ -123,6 +126,31 @@ enum Smoke {
       return JSON.stringify({ n: n, bad: bad.slice(0, 5) })
       """
     return (await reader.bridge.call(js) as? String) ?? "-"
+  }
+
+  /// make smoke-pdf：深色下导出 PDF（不弹保存框），检查 A4 分页、浅色背景、导出后外观恢复
+  static func exportPDF(_ app: AppStore, to url: URL) async {
+    guard let window = KeyboardShortcuts.shared.mainWindow ?? NSApp.mainWindow else { return fail("没有窗口") }
+    let before = app.reader.bridge.webView.appearance
+    do { try await PDFExport.export(bridge: app.reader.bridge, to: url, window: window) } catch { return fail("导出 PDF 失败：\(error)") }
+    guard let doc = PDFDocument(url: url), let first = doc.page(at: 0) else { return fail("PDF 打不开") }
+    let box = first.bounds(for: .mediaBox)
+    check(abs(box.width - 595.28) < 2 && abs(box.height - 841.89) < 2, "A4 页面 \(Int(box.width))×\(Int(box.height)) pt")
+    check(doc.pageCount >= 1, "共 \(doc.pageCount) 页")
+    let text = (first.string ?? "").prefix(40).replacingOccurrences(of: "\n", with: " ")
+    check(!text.isEmpty, "第一页有文字：\(text)")
+    let thumb = first.thumbnail(of: NSSize(width: 120, height: 170), for: .mediaBox)
+    if let tiff = thumb.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let c = rep.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB) {
+      check(c.brightnessComponent > 0.9, String(format: "背景是浅色（亮度 %.2f）", c.brightnessComponent))
+    } else {
+      check(false, "取不到第一页像素")
+    }
+    check(app.reader.bridge.webView.appearance == before, "导出后阅读页外观恢复")
+    let printClass = await app.reader.bridge.call("return document.documentElement.classList.contains('verso-print')") as? Bool
+    try? await Task.sleep(for: .milliseconds(200))
+    let after = await app.reader.bridge.call("return document.documentElement.classList.contains('verso-print')") as? Bool
+    check(after == false, "导出后退出打印模式（导出刚结束时 \(printClass.map(String.init) ?? "-")）")
+    if failed { exit(1) }
   }
 
   @MainActor private static var failed = false

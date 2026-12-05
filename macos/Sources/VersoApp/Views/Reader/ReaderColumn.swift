@@ -92,6 +92,10 @@ private struct ReaderToolbar: ToolbarContent {
       if let a, !ArticleListStore.isUntitled(a.item.title) {
         Button("复制标题") { app.copy(a.item.title, done: "已复制标题") }
       }
+      Button(reader.fetchingFullText ? "正在抓取全文…" : (a?.isFullText == true ? "重新抓取全文" : "抓取全文")) { reader.fetchFullText() }
+        .disabled(a?.url == nil || reader.fetchingFullText)
+      Button("导出 PDF…") { app.exportPDF() }.disabled(app.exportingPDF)
+      Divider()
       if let feed = reader.feed {
         Button("查看「\(feed.title)」全部文章") { app.select(.feed(feed.id)) }
         Button("编辑订阅…") { app.editingFeed = feed }

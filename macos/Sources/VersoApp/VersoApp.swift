@@ -41,6 +41,14 @@ struct AppCommands: Commands {
       Divider()
       Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
       Button("导出 OPML…") { app.exportOPML() }
+      Divider()
+      Button("导出 PDF…") { app.exportPDF() }
+        .keyboardShortcut("e", modifiers: [.command, .shift])
+        .disabled(app.reader.article == nil || app.exportingPDF)
+    }
+    CommandGroup(after: .help) {
+      Button("生成诊断快照") { app.writeDiagnosticSnapshot() }.keyboardShortcut("d", modifiers: [.command, .shift])
+      Button("打开数据目录") { app.openDataDir() }
     }
   }
 }

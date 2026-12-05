@@ -3,6 +3,7 @@
 
 import Foundation
 import VersoModels
+import VersoPlayer
 import VersoTranslation
 
 @MainActor
@@ -144,7 +145,8 @@ final class ArticleListStore {
       timeText: TimeText.relative(it.publishedAt), fullDateText: TimeText.fullDate(it.publishedAt),
       isRead: it.isRead, isStarred: it.isStarred,
       badge: it.translationState == .done ? "已翻译" : it.translationState == .partial ? "部分已译" : nil,
-      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl : it.imageUrl).flatMap(URL.init(string:)))
+      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl ?? it.imageUrl : it.imageUrl).flatMap(URL.init(string:)),
+      episode: Episode(item: it, feedTitle: feed?.title ?? ""))
   }
 
   static func isUntitled(_ title: String) -> Bool {
@@ -161,6 +163,13 @@ final class ArticleListStore {
     guard let i = items.firstIndex(where: { $0.id == id }) else { return }
     if let titleZh { items[i].titleZh = titleZh }
     if let c = counts { items[i].translationState = c.done == 0 ? .none : c.done == c.total ? .done : .partial }
+    rows[i] = makeRow(items[i])
+  }
+
+  /// 抓全文后：正文变了，已翻译（含部分）的降为「部分已译」，与 ArticleRepository.saveManualFullText 相同
+  func fullTextSaved(_ id: Int64) {
+    guard let i = items.firstIndex(where: { $0.id == id }), items[i].translationState != .none else { return }
+    items[i].translationState = .partial
     rows[i] = makeRow(items[i])
   }
 

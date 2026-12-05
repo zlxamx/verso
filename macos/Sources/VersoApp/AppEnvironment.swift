@@ -5,6 +5,7 @@ import Foundation
 import VersoDOM
 import VersoFeeds
 import VersoModels
+import VersoPlayer
 import VersoStorage
 import VersoTranslation
 
@@ -18,8 +19,14 @@ final class AppEnvironment {
   let readerWorker: DOMWorker?
   let startupError: String?
   let smokePath: String?
+  /// 数据目录：库文件所在目录（正式版是 ~/Library/Application Support/Verso；开发时是 VERSO_DB 所在目录），logs/ 在它下面
+  let dataDir: URL?
+  let player: PlayerController
 
   init() {
+    let dbPath = ProcessInfo.processInfo.environment["VERSO_DB"] ?? ""
+    dataDir = dbPath.isEmpty ? nil : URL(filePath: dbPath).standardizedFileURL.deletingLastPathComponent()
+    if let dataDir { VersoLog.configure(directory: dataDir.appending(path: "logs")) }
     // 截图路径走环境变量：命令行里的裸参数会被 AppKit 当成「要打开的文件」，SwiftUI 就不建默认窗口
     smokePath = ProcessInfo.processInfo.environment["VERSO_SMOKE"]
     var problems: [String] = []
@@ -54,6 +61,9 @@ final class AppEnvironment {
       usage = nil
     }
     self.readerWorker = readerWorker
+    player = PlayerController(
+      backend: AVAudioBackend(), persistence: db.map { DBPlayerPersistence(store: KeyValueStore($0)) },
+      nowPlaying: NowPlayingCenter(artworkLoader: Artwork.load))
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
     Log.info("启动：db=\(ProcessInfo.processInfo.environment["VERSO_DB"] ?? "") \(startupError ?? "")")
   }
@@ -72,6 +82,21 @@ final class AppEnvironment {
     do { return try LibraryDatabase.open(path: path) } catch {
       problems.append("数据库：\(error.detail ?? error.message)")
       return nil
+    }
+  }
+}
+
+/// playerState / playerPositions 存在 settings 表（契约 §6.2）
+struct DBPlayerPersistence: PlayerPersisting {
+  let store: KeyValueStore
+
+  func load() -> (state: String?, positions: String?) {
+    (try? store.get("playerState"), try? store.get("playerPositions"))
+  }
+
+  func save(state: String, positions: String) {
+    do throws(VersoError) { try store.set(["playerState": state, "playerPositions": positions]) } catch {
+      Log.error("保存播放进度失败：\(error.detail ?? error.message)", "player")
     }
   }
 }

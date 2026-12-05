@@ -30,10 +30,24 @@ extension AppStore {
     Task {
       do throws(VersoError) {
         _ = try await articles.fetchFullText(id)
+        list.fullTextSaved(id)
         show("已抓取全文")
       } catch {
-        show(error.message)
+        Log.error("抓取全文失败 article=\(id)：\(error.detail ?? error.message)", "fulltext")
+        show(error.message, action: "在浏览器中打开", duration: .seconds(8)) { self.openArticleExternal(id) }
       }
+    }
+  }
+}
+
+extension AppStore {
+  /// 角落播放器点标题 / ↗：打开该节目（不在当前列表里也能打开），速览模式先回到三栏（S4-07）
+  func showEpisode(_ articleId: Int64) {
+    if skimMode { skimMode = false }
+    if list.selectedId == articleId, reader.article?.id != articleId {
+      reader.open(articleId)
+    } else {
+      list.select(articleId)
     }
   }
 }

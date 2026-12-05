@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import VersoFeeds
 import VersoModels
+import VersoPlayer
 import VersoStorage
 
 @MainActor
@@ -46,15 +47,27 @@ final class AppStore {
   private var toastTask: Task<Void, Never>?
   private(set) var refreshing: (done: Int, total: Int)?
   private var manualRefresh = false
-  private(set) var importingOPML = false
+  /// OPML 导入进度（nil = 没在导入；total 为 0 时还在读文件）
+  var opmlProgress: (done: Int, total: Int)?
+  @ObservationIgnored var opmlTask: Task<Void, Never>?
+  var importingOPML: Bool { opmlProgress != nil }
+  var exportingPDF = false
+  @ObservationIgnored let scheduler: RefreshScheduler?
+  @ObservationIgnored var systemStarted = false
+  @ObservationIgnored var scheduleStarted = false
+  /// 只在翻译状态变化时写日志（进度事件每段都发）
+  @ObservationIgnored var loggedStatus: [Int64: TranslationStatus] = [:]
 
   init(env: AppEnvironment) {
     self.env = env
     list = ArticleListStore(articles: env.kit?.articles, translation: env.translation)
     reader = ReaderStore(articles: env.kit?.articles, translation: env.translation)
+    scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
     list.app = self
     reader.app = self
   }
+
+  var player: PlayerController { env.player }
 
   var isReady: Bool { env.kit != nil }
   var feedsById: [Int64: Feed] { Dictionary(uniqueKeysWithValues: tree.feeds.map { ($0.id, $0) }) }
@@ -65,6 +78,7 @@ final class AppStore {
   func observeAll() async {
     guard let kit = env.kit, let settingsService = env.settings else { return }
     if let (s, _) = try? await settingsService.get() { apply(settings: s) }
+    startSystemIntegration()
     list.reload()
     await withTaskGroup(of: Void.self) { group in
       group.addTask { for await t in kit.feeds.observeTree() { await self.apply(tree: t) } }
@@ -95,6 +109,7 @@ final class AppStore {
     if !old.autoTranslateTitles, s.autoTranslateTitles { list.requestTitles() }
     reader.applyAppearance(s)
     DockBadge.update(unread: counts.unread, enabled: s.showDockBadge)
+    if old.refreshIntervalMin != s.refreshIntervalMin || !scheduleStarted { applySchedule(s) }
   }
 
   func updateSettings(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) {
@@ -185,6 +200,12 @@ final class AppStore {
   }
 
   private func handle(_ e: VersoEvent) {
+    if case .translationStatus(let id, let st, _) = e {
+      if loggedStatus[id] != st { logEvent(e) }
+      loggedStatus[id] = st
+    } else {
+      logEvent(e)
+    }
     switch e {
     case .refreshProgress(let done, let total):
       refreshing = done < total ? (done, total) : nil
@@ -206,7 +227,8 @@ final class AppStore {
       if status != .running { list.patchTranslation(id, titleZh: nil, counts: counts) }
     case .translationFatal(let id, let error):
       reader.translationFatal(id, error)
-    case .opmlProgress: break
+    case .opmlProgress(let done, let total):
+      if opmlTask != nil { opmlProgress = (done, total) }
     }
   }
 
@@ -301,41 +323,6 @@ final class AppStore {
 
   func editCurrentFeed() {
     if case .feed(let id) = selection, let feed = feedsById[id] { editingFeed = feed }
-  }
-
-  // MARK: - OPML
-
-  func importOPML() {
-    guard let kit = env.kit, !importingOPML else { return }
-    let panel = NSOpenPanel()
-    panel.allowedContentTypes = [.xml, .init(filenameExtension: "opml") ?? .xml]
-    panel.allowsMultipleSelection = false
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    importingOPML = true
-    Task {
-      defer { importingOPML = false }
-      do throws(VersoError) {
-        let r = try await kit.opml.importFile(url)
-        show("已导入 \(r.feeds) 个订阅、\(r.folders) 个文件夹\(r.skipped > 0 ? "，跳过 \(r.skipped) 个已订阅的" : "")")
-      } catch where error.code != .cancelled {
-        show(error.message)
-      } catch {}
-    }
-  }
-
-  func exportOPML() {
-    guard let kit = env.kit else { return }
-    let panel = NSSavePanel()
-    panel.nameFieldStringValue = "Verso.opml"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    Task {
-      do throws(VersoError) {
-        try await kit.opml.exportFile(to: url)
-        show("已导出 OPML")
-      } catch {
-        show(error.message)
-      }
-    }
   }
 
   // MARK: - 系统
