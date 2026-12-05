@@ -1,0 +1,26 @@
+{
+  "input": "<div>First paragraph of an old blog.<br>Same paragraph.<br><br>Second paragraph here.</div>",
+  "output": {
+    "segmentedHtml": "<div><span data-block-id=\"b0\" data-verso-lead=\"\">First paragraph of an old blog.<br>Same paragraph.</span><br><br><span data-block-id=\"b1\" data-verso-lead=\"\">Second paragraph here.</span></div>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "First paragraph of an old blog.Same paragraph.",
+        "links": [],
+        "text": "First paragraph of an old blog. Same paragraph.",
+        "hash": "fe3f540aa74dfbd1",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Second paragraph here.",
+        "links": [],
+        "text": "Second paragraph here.",
+        "hash": "64629c0869b80122",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "input": {
+    "translated": "  多余   空白\n换行  ",
+    "source": "extra space",
+    "links": []
+  },
+  "output": {
+    "html": "多余 空白 换行",
+    "plainFallback": false
+  }
+}

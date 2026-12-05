@@ -1,0 +1,17 @@
+{
+  "input": "Just some plain text in a feed.<script>alert(1)</script>",
+  "output": {
+    "segmentedHtml": "<div data-block-id=\"b0\">Just some plain text in a feed.</div>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Just some plain text in a feed.",
+        "links": [],
+        "text": "Just some plain text in a feed.",
+        "hash": "16f1a3e1e26f2739",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

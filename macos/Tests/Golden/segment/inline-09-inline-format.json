@@ -1,0 +1,19 @@
+{
+  "input": "<p>See <a href=\"https://x.com/a\" class=\"c\">this <b>bold</b> link</a> and <span style=\"x\">plain</span> <i>it</i>.</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">See <a href=\"https://x.com/a\" class=\"c\">this <b>bold</b> link</a> and <span style=\"x\">plain</span> <i>it</i>.</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "See <a data-i=\"0\">this <strong>bold</strong> link</a> and plain <em>it</em>.",
+        "links": [
+          "https://x.com/a"
+        ],
+        "text": "See this bold link and plain it .",
+        "hash": "31f223c958530bcc",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

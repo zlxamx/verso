@@ -1,0 +1,10 @@
+{
+  "input": {
+    "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Paywalled Article</title>\n  </head>\n  <body>\n    <main>\n      <article>\n        <h1>Paywalled Article</h1>\n        <p>Subscribe to continue reading.</p>\n      </article>\n    </main>\n  </body>\n</html>\n",
+    "url": "https://example.com/post"
+  },
+  "output": {
+    "title": "Paywalled Article",
+    "contentHtml": "<DIV class=\"page\" id=\"readability-page-1\"><DIV>\n      <article>\n        \n        <p>Subscribe to continue reading.</p>\n      </article>\n    </DIV></DIV>"
+  }
+}

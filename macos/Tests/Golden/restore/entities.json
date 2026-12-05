@@ -1,0 +1,11 @@
+{
+  "input": {
+    "translated": "A &amp; B &lt;tag&gt; “引号”",
+    "source": "A &amp; B",
+    "links": []
+  },
+  "output": {
+    "html": "A &amp; B &lt;tag&gt; “引号”",
+    "plainFallback": false
+  }
+}

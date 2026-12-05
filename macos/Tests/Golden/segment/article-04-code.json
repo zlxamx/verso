@@ -1,0 +1,73 @@
+{
+  "input": "<h3>Rotary position embeddings</h3>\n<p>Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href=\"https://arxiv.org/abs/2104.09864\">RoFormer paper</a>.</p>\n<pre><code class=\"language-python\">def apply_rope(q, k, pos):\n    # rotate pairs of dims\n    cos, sin = freqs(pos)\n    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin\n</code></pre>\n<p>The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>\n<pre>plain pre block\n  with <b>bold</b> inside and   multiple   spaces</pre>\n<div class=\"highlight\"><pre><span class=\"k\">import</span> torch</pre></div>\n<p>x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>\n",
+  "output": {
+    "segmentedHtml": "<h3 data-block-id=\"b0\">Rotary position embeddings</h3>\n<p data-block-id=\"b1\">Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href=\"https://arxiv.org/abs/2104.09864\">RoFormer paper</a>.</p>\n<pre data-block-id=\"b2\"><code class=\"language-python\">def apply_rope(q, k, pos):\n    # rotate pairs of dims\n    cos, sin = freqs(pos)\n    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin\n</code></pre>\n<p data-block-id=\"b3\">The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>\n<pre data-block-id=\"b4\">plain pre block\n  with <b>bold</b> inside and   multiple   spaces</pre>\n<div class=\"highlight\"><pre data-block-id=\"b5\"><span class=\"k\">import</span> torch</pre></div>\n<p data-block-id=\"b6\">x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Rotary position embeddings",
+        "links": [],
+        "text": "Rotary position embeddings",
+        "hash": "e9fa98e646a08447",
+        "kind": "heading",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a data-i=\"0\">RoFormer paper</a>.",
+        "links": [
+          "https://arxiv.org/abs/2104.09864"
+        ],
+        "text": "Call apply_rope(q, k, pos) before computing attention scores; see the RoFormer paper .",
+        "hash": "ec8f36c592a69a22",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "6a6aa38d75293e97",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b3",
+        "source": "The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.",
+        "links": [],
+        "text": "The shape of q is [batch, heads, seq, dim] . Note that <T> generics & entities survive.",
+        "hash": "05d04a4bf61b8e3e",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "423b17c94e55d65d",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b5",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "cf1070d3a16f24b2",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b6",
+        "source": "x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.",
+        "links": [],
+        "text": "x i and e = mc 2 are written with sub and sup tags in this sentence.",
+        "hash": "b8ae79d4bae0bd36",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

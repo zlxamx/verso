@@ -1,0 +1,17 @@
+{
+  "input": "<div><p>Same text here.</p></div>",
+  "output": {
+    "segmentedHtml": "<div><p data-block-id=\"b0\">Same text here.</p></div>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Same text here.",
+        "links": [],
+        "text": "Same text here.",
+        "hash": "e3d7dc95ff45edbe",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

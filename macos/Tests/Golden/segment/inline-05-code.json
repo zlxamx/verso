@@ -1,0 +1,26 @@
+{
+  "input": "<p>Call <code>rotate()</code> first.</p><pre><code>q = rotate(q)\n</code></pre>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">Call <code>rotate()</code> first.</p><pre data-block-id=\"b1\"><code>q = rotate(q)\n</code></pre>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Call <code>rotate()</code> first.",
+        "links": [],
+        "text": "Call rotate() first.",
+        "hash": "bfb689b3a3c45c40",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "6b332d8c2b0d66bf",
+        "kind": "text",
+        "skipped": true
+      }
+    ]
+  }
+}

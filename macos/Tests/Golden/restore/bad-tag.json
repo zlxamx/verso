@@ -1,0 +1,13 @@
+{
+  "input": {
+    "translated": "<img src=x onerror=alert(1)>看<a data-i=\"0\">这个<strong>加粗</strong>链接</a> &lt;b&gt;",
+    "source": "See <a data-i=\"0\">this <strong>bold</strong> link</a>.",
+    "links": [
+      "https://x.com/a"
+    ]
+  },
+  "output": {
+    "html": "看这个加粗链接 &lt;b&gt;",
+    "plainFallback": true
+  }
+}

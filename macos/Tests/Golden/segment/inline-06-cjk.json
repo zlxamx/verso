@@ -1,0 +1,26 @@
+{
+  "input": "<p>这一段主要是中文内容，只夹了一个 API 词。</p><p>This one is English.</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">这一段主要是中文内容，只夹了一个 API 词。</p><p data-block-id=\"b1\">This one is English.</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "这一段主要是中文内容，只夹了一个 API 词。",
+        "links": [],
+        "text": "这一段主要是中文内容，只夹了一个 API 词。",
+        "hash": "0e174016c17c5295",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "This one is English.",
+        "links": [],
+        "text": "This one is English.",
+        "hash": "46a64ff823a9841f",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

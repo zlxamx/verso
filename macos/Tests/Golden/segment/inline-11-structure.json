@@ -1,0 +1,82 @@
+{
+  "input": "<h2>T</h2><p>A <a href=\"https://x.com\">b</a></p><ul><li>Lead text<ul><li>Child</li></ul></li></ul><pre><code>x</code></pre>Loose text one.<br><br>Loose <b>two</b>.<div><p>In div</p></div>",
+  "output": {
+    "segmentedHtml": "<h2 data-block-id=\"b0\">T</h2><p data-block-id=\"b1\">A <a href=\"https://x.com\">b</a></p><ul><li><span data-block-id=\"b2\" data-verso-lead=\"\">Lead text</span><ul><li data-block-id=\"b3\">Child</li></ul></li></ul><pre data-block-id=\"b4\"><code>x</code></pre><span data-block-id=\"b5\" data-verso-lead=\"\">Loose text one.</span><br><br><span data-block-id=\"b6\" data-verso-lead=\"\">Loose <b>two</b>.</span><div><p data-block-id=\"b7\">In div</p></div>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "T",
+        "links": [],
+        "text": "T",
+        "hash": "e632b7095b0bf32c",
+        "kind": "heading",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "A <a data-i=\"0\">b</a>",
+        "links": [
+          "https://x.com"
+        ],
+        "text": "A b",
+        "hash": "ca05e0e89e61f047",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b2",
+        "source": "Lead text",
+        "links": [],
+        "text": "Lead text",
+        "hash": "adc68f4da9c6809e",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "Child",
+        "links": [],
+        "text": "Child",
+        "hash": "8053321281f5d162",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "2d711642b726b044",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b5",
+        "source": "Loose text one.",
+        "links": [],
+        "text": "Loose text one.",
+        "hash": "5fb59ecde588a567",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b6",
+        "source": "Loose <strong>two</strong>.",
+        "links": [],
+        "text": "Loose two .",
+        "hash": "70c5b1da4c01073f",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b7",
+        "source": "In div",
+        "links": [],
+        "text": "In div",
+        "hash": "a1037390cbbd221c",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

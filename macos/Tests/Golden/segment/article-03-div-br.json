@@ -1,0 +1,64 @@
+{
+  "input": "<div class=\"post-body\">First paragraph of an old Blogger post, written in 2009.<br>It continues on the same paragraph after a single break.<br><br>Second paragraph after a double break, with a <a href=\"http://old.example.com/link\">link</a>.<br />\n<br />\n<div style=\"text-align:center\"><img src=\"http://old.example.com/photo.jpg\" width=\"400\"></div><br>\nThird paragraph after the centered image.<br><br><div>A nested div with enough text to be its own block of content.</div>\nTrailing loose text at the end of the container.</div>\n<div>Short</div>\n<div><span>Text wrapped in spans only, long enough to count as a block.</span><br/><span>Second line.</span></div>\n",
+  "output": {
+    "segmentedHtml": "<div class=\"post-body\"><span data-block-id=\"b0\" data-verso-lead=\"\">First paragraph of an old Blogger post, written in 2009.<br>It continues on the same paragraph after a single break.</span><br><br><span data-block-id=\"b1\" data-verso-lead=\"\">Second paragraph after a double break, with a <a href=\"http://old.example.com/link\">link</a>.</span><br>\n<br>\n<div style=\"text-align:center\"><img src=\"http://old.example.com/photo.jpg\" width=\"400\"></div><br><span data-block-id=\"b2\" data-verso-lead=\"\">\nThird paragraph after the centered image.</span><br><br><div data-block-id=\"b3\">A nested div with enough text to be its own block of content.</div><span data-block-id=\"b4\" data-verso-lead=\"\">\nTrailing loose text at the end of the container.</span></div>\n<div>Short</div>\n<div data-block-id=\"b5\"><span>Text wrapped in spans only, long enough to count as a block.</span><br><span>Second line.</span></div>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "First paragraph of an old Blogger post, written in 2009.It continues on the same paragraph after a single break.",
+        "links": [],
+        "text": "First paragraph of an old Blogger post, written in 2009. It continues on the same paragraph after a single break.",
+        "hash": "458f8f3beb1f296d",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Second paragraph after a double break, with a <a data-i=\"0\">link</a>.",
+        "links": [
+          "http://old.example.com/link"
+        ],
+        "text": "Second paragraph after a double break, with a link .",
+        "hash": "7ec38ef357f615eb",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Third paragraph after the centered image.",
+        "links": [],
+        "text": "Third paragraph after the centered image.",
+        "hash": "9adabcd958130c09",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "A nested div with enough text to be its own block of content.",
+        "links": [],
+        "text": "A nested div with enough text to be its own block of content.",
+        "hash": "cb181a1c8426792e",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "Trailing loose text at the end of the container.",
+        "links": [],
+        "text": "Trailing loose text at the end of the container.",
+        "hash": "02d5af4fb85b10bc",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "Text wrapped in spans only, long enough to count as a block.Second line.",
+        "links": [],
+        "text": "Text wrapped in spans only, long enough to count as a block. Second line.",
+        "hash": "7ac0d838dcf7958b",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

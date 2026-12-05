@@ -1,0 +1,35 @@
+{
+  "input": "<ul><li>Parent item text<ul><li>Child item one</li><li>Child item two</li></ul></li></ul>",
+  "output": {
+    "segmentedHtml": "<ul><li><span data-block-id=\"b0\" data-verso-lead=\"\">Parent item text</span><ul><li data-block-id=\"b1\">Child item one</li><li data-block-id=\"b2\">Child item two</li></ul></li></ul>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Parent item text",
+        "links": [],
+        "text": "Parent item text",
+        "hash": "ce7fd7fe1e58dd20",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Child item one",
+        "links": [],
+        "text": "Child item one",
+        "hash": "1705be1e836db281",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Child item two",
+        "links": [],
+        "text": "Child item two",
+        "hash": "58c3b4c199e6912d",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

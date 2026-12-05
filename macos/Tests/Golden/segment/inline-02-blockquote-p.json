@@ -1,0 +1,26 @@
+{
+  "input": "<blockquote><p>Quoted one.</p><p>Quoted two.</p></blockquote>",
+  "output": {
+    "segmentedHtml": "<blockquote><p data-block-id=\"b0\">Quoted one.</p><p data-block-id=\"b1\">Quoted two.</p></blockquote>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Quoted one.",
+        "links": [],
+        "text": "Quoted one.",
+        "hash": "d9e931e22f928611",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Quoted two.",
+        "links": [],
+        "text": "Quoted two.",
+        "hash": "77625eb6f780007f",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

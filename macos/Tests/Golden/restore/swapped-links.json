@@ -1,0 +1,14 @@
+{
+  "input": {
+    "translated": "先<a data-i=\"1\">第二</a>后<a data-i=\"0\">第一</a>",
+    "source": "<a data-i=\"0\">first</a> then <a data-i=\"1\">second</a>",
+    "links": [
+      "https://a.example/1",
+      "https://b.example/2"
+    ]
+  },
+  "output": {
+    "html": "先<a href=\"https://b.example/2\">第二</a>后<a href=\"https://a.example/1\">第一</a>",
+    "plainFallback": false
+  }
+}

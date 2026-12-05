@@ -1,0 +1,84 @@
+{
+  "input": "<p>The interview opened with a long quote that is worth reading in full.</p>\n<blockquote><p>“We didn’t set out to build a database,” she said. “We set out to stop losing data.”</p><p>The second paragraph of the quote continues — with an em dash — and a footnote.<sup><a href=\"#fn1\" id=\"ref1\">1</a></sup></p></blockquote>\n<blockquote>A bare quote without paragraphs, spanning a single line of text.</blockquote>\n<blockquote>Lead text of a quote<blockquote><p>A nested quote inside the outer one.</p></blockquote>and some tail text after it.</blockquote>\n<blockquote class=\"twitter-tweet\"><p lang=\"en\" dir=\"ltr\">Shipping today 🚀 <a href=\"https://t.co/abc\">pic.twitter.com/abc</a></p>&mdash; Someone (@someone) <a href=\"https://twitter.com/someone/status/1\">May 1, 2026</a></blockquote>\n<p id=\"fn1\">1. The footnote text, which should be translated like a normal paragraph.</p>\n",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">The interview opened with a long quote that is worth reading in full.</p>\n<blockquote><p data-block-id=\"b1\">“We didn’t set out to build a database,” she said. “We set out to stop losing data.”</p><p data-block-id=\"b2\">The second paragraph of the quote continues — with an em dash — and a footnote.<sup><a href=\"#fn1\" id=\"ref1\">1</a></sup></p></blockquote>\n<blockquote data-block-id=\"b3\">A bare quote without paragraphs, spanning a single line of text.</blockquote>\n<blockquote><span data-block-id=\"b4\" data-verso-lead=\"\">Lead text of a quote</span><blockquote><p data-block-id=\"b5\">A nested quote inside the outer one.</p></blockquote>and some tail text after it.</blockquote>\n<blockquote class=\"twitter-tweet\"><p data-block-id=\"b6\" lang=\"en\" dir=\"ltr\">Shipping today 🚀 <a href=\"https://t.co/abc\">pic.twitter.com/abc</a></p>— Someone (@someone) <a href=\"https://twitter.com/someone/status/1\">May 1, 2026</a></blockquote>\n<p data-block-id=\"b7\" id=\"fn1\">1. The footnote text, which should be translated like a normal paragraph.</p>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "The interview opened with a long quote that is worth reading in full.",
+        "links": [],
+        "text": "The interview opened with a long quote that is worth reading in full.",
+        "hash": "ad126505eae6ef46",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "“We didn’t set out to build a database,” she said. “We set out to stop losing data.”",
+        "links": [],
+        "text": "“We didn’t set out to build a database,” she said. “We set out to stop losing data.”",
+        "hash": "05d0bb050afc4d25",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "The second paragraph of the quote continues — with an em dash — and a footnote.<sup><a data-i=\"0\">1</a></sup>",
+        "links": [
+          "#fn1"
+        ],
+        "text": "The second paragraph of the quote continues — with an em dash — and a footnote. 1",
+        "hash": "0f3292d95b569a71",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "A bare quote without paragraphs, spanning a single line of text.",
+        "links": [],
+        "text": "A bare quote without paragraphs, spanning a single line of text.",
+        "hash": "e4a81be718ea56fc",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "Lead text of a quote",
+        "links": [],
+        "text": "Lead text of a quote",
+        "hash": "25331aa80cd5ce84",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "A nested quote inside the outer one.",
+        "links": [],
+        "text": "A nested quote inside the outer one.",
+        "hash": "d999da2f0f8cb519",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b6",
+        "source": "Shipping today 🚀 <a data-i=\"0\">pic.twitter.com/abc</a>",
+        "links": [
+          "https://t.co/abc"
+        ],
+        "text": "Shipping today 🚀 pic.twitter.com/abc",
+        "hash": "34cb51ff9c0111e3",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b7",
+        "source": "1. The footnote text, which should be translated like a normal paragraph.",
+        "links": [],
+        "text": "1. The footnote text, which should be translated like a normal paragraph.",
+        "hash": "a1d1457a0916c0b9",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

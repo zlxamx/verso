@@ -1,0 +1,17 @@
+{
+  "input": "<p>Tom &amp; Jerry &lt;3 &quot;quotes&quot; &#169; &nbsp;nbsp&nbsp; &hellip;</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">Tom &amp; Jerry &lt;3 \"quotes\" © &#160;nbsp&#160; …</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Tom &amp; Jerry &lt;3 \"quotes\" © &#160;nbsp&#160; …",
+        "links": [],
+        "text": "Tom & Jerry < 3 \" quotes \" © nbsp …",
+        "hash": "3b3e89decb593515",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "input": "<p><img src=\"a.png\"></p><p>2026</p><p>Ok.</p><p>A real sentence here.</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\"><img src=\"a.png\"></p><p data-block-id=\"b1\">2026</p><p data-block-id=\"b2\">Ok.</p><p data-block-id=\"b3\">A real sentence here.</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "e3b0c44298fc1c14",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "2026",
+        "links": [],
+        "text": "2026",
+        "hash": "158a323a7ba44870",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b2",
+        "source": "Ok.",
+        "links": [],
+        "text": "Ok.",
+        "hash": "d87d3680146bd7ab",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b3",
+        "source": "A real sentence here.",
+        "links": [],
+        "text": "A real sentence here.",
+        "hash": "bd8d4cbde1ce391b",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

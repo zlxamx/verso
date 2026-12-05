@@ -1,0 +1,78 @@
+{
+  "input": "<article><header><h1>On the economics of caching</h1><p class=\"byline\">By A. Writer · 12 min read</p></header>\n<section><p>Caches trade memory for time.<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote-ref\">1</a></sup> The trade is rarely free.<sup id=\"fnref:2\"><a href=\"#fn:2\">2</a></sup></p>\n<p>Consider the <abbr title=\"least recently used\">LRU</abbr> policy, the <mark>default</mark> in most libraries, and its <span class=\"smallcaps\">surprising</span> failure modes.</p>\n<hr>\n<aside><p>Sidebar: an aside paragraph that some themes render in the margin.</p></aside>\n</section>\n<footer><div class=\"footnotes\"><ol><li id=\"fn:1\"><p>See Belady (1966) for the optimal policy.&nbsp;<a href=\"#fnref:1\" class=\"reversefootnote\">&#8617;</a></p></li><li id=\"fn:2\"><p>Memory is cheap; <em>cache misses</em> are not.&nbsp;<a href=\"#fnref:2\">&#8617;</a></p></li></ol></div></footer></article>\n",
+  "output": {
+    "segmentedHtml": "<article><header><h1 data-block-id=\"b0\">On the economics of caching</h1><p data-block-id=\"b1\" class=\"byline\">By A. Writer · 12 min read</p></header>\n<section><p data-block-id=\"b2\">Caches trade memory for time.<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote-ref\">1</a></sup> The trade is rarely free.<sup id=\"fnref:2\"><a href=\"#fn:2\">2</a></sup></p>\n<p data-block-id=\"b3\">Consider the <abbr title=\"least recently used\">LRU</abbr> policy, the <mark>default</mark> in most libraries, and its <span class=\"smallcaps\">surprising</span> failure modes.</p>\n<hr>\n<aside><p data-block-id=\"b4\">Sidebar: an aside paragraph that some themes render in the margin.</p></aside>\n</section>\n<footer><div class=\"footnotes\"><ol><li id=\"fn:1\"><p data-block-id=\"b5\">See Belady (1966) for the optimal policy.&#160;<a href=\"#fnref:1\" class=\"reversefootnote\">↩</a></p></li><li id=\"fn:2\"><p data-block-id=\"b6\">Memory is cheap; <em>cache misses</em> are not.&#160;<a href=\"#fnref:2\">↩</a></p></li></ol></div></footer></article>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "On the economics of caching",
+        "links": [],
+        "text": "On the economics of caching",
+        "hash": "6f3634fc0fe23908",
+        "kind": "heading",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "By A. Writer · 12 min read",
+        "links": [],
+        "text": "By A. Writer · 12 min read",
+        "hash": "832b4009478558d6",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Caches trade memory for time.<sup><a data-i=\"0\">1</a></sup> The trade is rarely free.<sup><a data-i=\"1\">2</a></sup>",
+        "links": [
+          "#fn:1",
+          "#fn:2"
+        ],
+        "text": "Caches trade memory for time. 1 The trade is rarely free. 2",
+        "hash": "f726b503ddad067e",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "Consider the LRU policy, the default in most libraries, and its surprising failure modes.",
+        "links": [],
+        "text": "Consider the LRU policy, the default in most libraries, and its surprising failure modes.",
+        "hash": "a818752118fdcdca",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "Sidebar: an aside paragraph that some themes render in the margin.",
+        "links": [],
+        "text": "Sidebar: an aside paragraph that some themes render in the margin.",
+        "hash": "b36f5faf3161d40c",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "See Belady (1966) for the optimal policy.&#160;<a data-i=\"0\">↩</a>",
+        "links": [
+          "#fnref:1"
+        ],
+        "text": "See Belady (1966) for the optimal policy. ↩",
+        "hash": "dbeda6d1f7deb18f",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b6",
+        "source": "Memory is cheap; <em>cache misses</em> are not.&#160;<a data-i=\"0\">↩</a>",
+        "links": [
+          "#fnref:2"
+        ],
+        "text": "Memory is cheap; cache misses are not. ↩",
+        "hash": "90e89763300b1792",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}
