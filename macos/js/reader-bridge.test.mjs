@@ -208,4 +208,123 @@ describe('reader-bridge.js', () => {
     expect(root.getAttribute('data-zh-quote')).toBe('off')
     expect(root.getAttribute('data-reduce-motion')).toBe('on')
   })
+
+  it('S3-22：li 带子列表时，父项译文紧跟 lead span 在子 ul 之前，子项译文在子 li 内部末尾', () => {
+    const ctx = setup()
+    const golden = JSON.parse(readFileSync(new URL('../Tests/Golden/segment/inline-03-nested-list.json', import.meta.url), 'utf8'))
+    load(ctx, golden.output.segmentedHtml)
+    ctx.reader.applyBlock('b0', { status: 'done', html: '父项译文' }, false)
+    ctx.reader.applyBlock('b1', { status: 'done', html: '子项一译文' }, false)
+    ctx.reader.applyBlock('b2', { status: 'done', html: '子项二译文' }, false)
+
+    const lead = article(ctx).querySelector('[data-block-id="b0"]')
+    expect(lead.hasAttribute('data-verso-lead')).toBe(true)
+    const parentZh = lead.nextElementSibling
+    expect(parentZh.getAttribute('data-verso-for')).toBe('b0')
+    expect(parentZh.textContent).toBe('父项译文')
+    expect(parentZh.nextElementSibling.tagName).toBe('UL')
+
+    const child1 = article(ctx).querySelector('[data-block-id="b1"]')
+    expect(child1.lastElementChild.getAttribute('data-verso-for')).toBe('b1')
+    expect(child1.lastElementChild.textContent).toBe('子项一译文')
+    const child2 = article(ctx).querySelector('[data-block-id="b2"]')
+    expect(child2.lastElementChild.getAttribute('data-verso-for')).toBe('b2')
+    expect(child2.lastElementChild.textContent).toBe('子项二译文')
+  })
+
+  it('S3-22：嵌套列表、标题、段落混合插入 done / failed / pending 后全部还原，DOM 与插入前完全相同', () => {
+    const ctx = setup()
+    const golden = JSON.parse(readFileSync(new URL('../Tests/Golden/segment/inline-11-structure.json', import.meta.url), 'utf8'))
+    load(ctx, golden.output.segmentedHtml)
+    const before = article(ctx).innerHTML
+
+    ctx.reader.applyBlock('b0', { status: 'done', html: '标题译文' }, true)
+    ctx.reader.applyBlock('b1', { status: 'failed', error: { code: 'TIMEOUT', message: '请求超时' } }, true)
+    ctx.reader.applyBlock('b2', { status: 'done', html: '父项译文' }, true)
+    ctx.reader.applyBlock('b3', { status: 'pending' }, true)
+    ctx.reader.applyBlock('b5', { status: 'done', html: '散落段落一' }, true)
+    ctx.reader.applyBlock('b6', { status: 'failed', error: { code: 'UPSTREAM', message: '出错' } }, true)
+    ctx.reader.applyBlock('b7', { status: 'pending' }, true)
+    expect(article(ctx).innerHTML).not.toBe(before)
+
+    for (const id of ['b0', 'b1', 'b2', 'b3', 'b5', 'b6', 'b7']) {
+      ctx.reader.applyBlock(id, { status: 'pending' }, true)
+    }
+    ctx.reader.setRunning(false)
+    expect(article(ctx).innerHTML).toBe(before)
+  })
+
+  it('setRunning(true) 给所有待翻 pending 段落显示骨架，setRunning(false) 后清空且不影响 done', () => {
+    const ctx = setup()
+    ctx.reader.loadArticle({
+      articleId: 1,
+      segmentedHtml: '<p data-block-id="b0">Zero</p><p data-block-id="b1">One</p><p data-block-id="b2">Two</p>',
+      blocks: {
+        b0: { status: 'done', html: '零' },
+        b1: { status: 'pending' },
+        b2: { status: 'pending' }
+      },
+      running: false,
+      mode: 'bilingual',
+      lang: 'en',
+      header: null
+    })
+    expect(article(ctx).querySelector('[data-verso-for="b0"]').textContent).toBe('零')
+    expect(article(ctx).querySelector('[data-verso-for="b1"]')).toBeNull()
+    expect(article(ctx).querySelector('[data-verso-for="b2"]')).toBeNull()
+
+    ctx.reader.setRunning(true)
+    expect(article(ctx).querySelector('[data-verso-for="b1"]').className).toContain('verso-zh-pending')
+    expect(article(ctx).querySelector('[data-verso-for="b2"]').className).toContain('verso-zh-pending')
+    expect(article(ctx).querySelector('[data-verso-for="b0"]').textContent).toBe('零')
+
+    ctx.reader.setRunning(false)
+    expect(article(ctx).querySelector('[data-verso-for="b1"]')).toBeNull()
+    expect(article(ctx).querySelector('[data-verso-for="b2"]')).toBeNull()
+    expect(article(ctx).querySelector('[data-verso-for="b0"]').textContent).toBe('零')
+  })
+
+  it('setTitleZh 只更新头部标题译文，按纯文本显示且空串时移除', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">Hello</p>', {
+      title: 'Original Title', titleZh: null, url: 'https://ok.example/a', feedId: 1, feedTitle: 'Feed',
+      feedIcon: null, author: null, dateText: '刚刚', dateTitle: '', readingText: '', summaryOnly: false
+    })
+    const header = ctx.document.getElementById('verso-header')
+    expect(header.querySelector('.verso-title-zh')).toBeNull()
+
+    ctx.reader.setTitleZh('中文标题')
+    const zh = header.querySelector('.verso-title-zh')
+    expect(zh).not.toBeNull()
+    expect(zh.textContent).toBe('中文标题')
+
+    ctx.reader.setTitleZh('<b>x</b>')
+    const zhEscaped = header.querySelector('.verso-title-zh')
+    expect(zhEscaped.textContent).toBe('<b>x</b>')
+    expect(zhEscaped.querySelector('b')).toBeNull()
+
+    ctx.reader.setTitleZh('')
+    expect(header.querySelector('.verso-title-zh')).toBeNull()
+  })
+
+  it('setMode 同步切换文章头部的 verso-only-zh 与 verso-hide-zh', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">x</p>', {
+      title: 'Original', titleZh: '中文', url: null, feedId: 1, feedTitle: 'Feed',
+      feedIcon: null, author: null, dateText: '刚刚', dateTitle: '', readingText: '', summaryOnly: false
+    })
+    const header = ctx.document.getElementById('verso-header')
+
+    ctx.reader.setMode('zh')
+    expect(header.classList.contains('verso-only-zh')).toBe(true)
+    expect(header.classList.contains('verso-hide-zh')).toBe(false)
+
+    ctx.reader.setMode('original')
+    expect(header.classList.contains('verso-hide-zh')).toBe(true)
+    expect(header.classList.contains('verso-only-zh')).toBe(false)
+
+    ctx.reader.setMode('bilingual')
+    expect(header.classList.contains('verso-hide-zh')).toBe(false)
+    expect(header.classList.contains('verso-only-zh')).toBe(false)
+  })
 })
