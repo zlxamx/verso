@@ -408,38 +408,40 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 
 ### 结论
 
-**自动部分全部通过，手动条目待用户在真实库副本 `.local/s3.db` 上点测（清单见本节末尾）。** `make build` 零错误零警告；`make test` 161 个测试全过（翻译模块 51 个）；`make test-js` 16 个全过；`make smoke-translate` 恢复，全部检查通过；`make reconcile` 830/830 = 100%。
+**24 条全部通过。** 自动部分由测试和 `make smoke-translate` 覆盖；手动部分由用户在真实库副本 `.local/s3.db` 上用自己的 Key 逐条点测，第一轮第 10 步（S3-17）、第 13 步（S3-21）不通过，修复后复测全部通过。`make build` 零错误零警告；`make test` 163 个测试全过（翻译模块 52 个）；`make test-js` 16 个全过；`make smoke-translate` 恢复，全部检查通过；`make reconcile` 830/830 = 100%。
 
 ### 结论总览
 
 | 编号 | 结论 | 证据 |
 |---|---|---|
-| S3-01 | 自动 ✅ / 手动待测 | 设置「翻译」页：Key 掩码、保存 / 清除、测试连接（测试中按钮禁用 + 转圈，成功「连接正常，模型可用（x.x 秒）」，401「连接失败：API Key 未通过验证（401）…」）；`CoordinatorSettingsTests.testConnectionOkAndAuthError`。mock 下实际窗口截图检查过布局 |
-| S3-02 | 自动 ✅ / 手动待测 | 「刷新模型列表」+ 可手动输入的模型框；`CoordinatorSettingsTests.listModels` |
-| S3-03 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.noKey`：立即抛 NO_KEY，mock 请求数 0；界面蓝色横幅「还没有设置 API Key」+「去设置」直接打开「翻译」页 |
+| S3-01 | 自动 ✅ / 用户点测 ✅ | 设置「翻译」页：Key 掩码、保存 / 清除、测试连接（测试中按钮禁用 + 转圈，成功「连接正常，模型可用（x.x 秒）」，401「连接失败：API Key 未通过验证（401）…」）；`CoordinatorSettingsTests.testConnectionOkAndAuthError`。mock 下实际窗口截图检查过布局 |
+| S3-02 | 自动 ✅ / 用户点测 ✅ | 「刷新模型列表」+ 可手动输入的模型框；`CoordinatorSettingsTests.listModels` |
+| S3-03 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.noKey`：立即抛 NO_KEY，mock 请求数 0；界面蓝色横幅「还没有设置 API Key」+「去设置」直接打开「翻译」页 |
 | S3-04 | ✅ | `make golden` 用 TS 原版 `chat()` + 假 fetch 捕获 6 份完整 body（`prompts/bodies.json`），`PromptGoldenTests` 逐字节相同；把 `0.3` 改成 `0.30` 的变异测试会失败 |
 | S3-05 | ✅ | `CoordinatorCoreTests.priority`（标题 + 视口段在最前，第一批 ≤3）、`concurrencyCap`（峰值 3）、`CoordinatorStopResumeTests.concurrencyCapTwo`、`fullFlow`（每批 ≤2 条时的切法） |
 | S3-06 | ✅ | `ScannerTests`（S0 已有）+ `DeepSeekClientTests.streaming`（切在多字节字符中间） |
-| S3-07 | smoke ✅ / 手动待测 | `make smoke-translate`（本地 mock，首字延迟 0.4 s）：首段 b2 **626 ms** 出现且在视口内，顶栏「正在翻译 N/M 段」+ 进度条，277 段 13 s 翻完。修了一个竞态（见偏离 2） |
-| S3-08 | ✅（自动）/ 手动待测 | 代码块切段时跳过（`segment` 基准）；`fullFlow` 断言 b0 译文里链接地址与原文一致、`<strong>` 保留；smoke 截图里链接可点 |
-| S3-09 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.stopAndContinue`：停止后 partial、剩 4 段，继续只发 b1 b2 b3 b5；smoke 中途停止后 22 段全部仍在页面上 |
-| S3-10 | 手动待测 | `ReaderStore.stopIfLeaving`：切走时调 `stop` 并提示「已停止翻译《前 30 字》，保留已译 N 段」；列表角标随状态事件更新 |
-| S3-11 | ✅（自动）/ 手动待测 | `CoordinatorCoreTests.timeoutBatch` / `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`（「请求超时」、done_with_failures、retry_failed 后 done）、`retrySingleBlock`；Vitest「失败段落…点一次后变成『正在重新翻译这一段…』且不能重复点」 |
+| S3-07 | smoke ✅ / 用户点测 ✅ | `make smoke-translate`（本地 mock，首字延迟 0.4 s）：首段 b2 **626 ms** 出现且在视口内，顶栏「正在翻译 N/M 段」+ 进度条，277 段 13 s 翻完。修了一个竞态（见偏离 2） |
+| S3-08 | ✅（自动）/ 用户点测 ✅ | 代码块切段时跳过（`segment` 基准）；`fullFlow` 断言 b0 译文里链接地址与原文一致、`<strong>` 保留；smoke 截图里链接可点 |
+| S3-09 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.stopAndContinue`：停止后 partial、剩 4 段，继续只发 b1 b2 b3 b5；smoke 中途停止后 22 段全部仍在页面上 |
+| S3-10 | 用户点测 ✅ | `ReaderStore.stopIfLeaving`：切走时调 `stop` 并提示「已停止翻译《前 30 字》，保留已译 N 段」；列表角标随状态事件更新 |
+| S3-11 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.timeoutBatch` / `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`（「请求超时」、done_with_failures、retry_failed 后 done）、`retrySingleBlock`；Vitest「失败段落…点一次后变成『正在重新翻译这一段…』且不能重复点」 |
 | S3-12 | ✅ | `fatal401`、`fatal402KeepsDone`、`retryOn429`（退避 2 s → 5 s 由 `TranslatorOptions.sleep` 注入） |
 | S3-13 | ✅ | `resendDroppedBlockOnce`、`droppedTwiceMarksFailed`、`badJsonRetriesThenFails`、`mangledTagsFallbackToText` |
-| S3-14 | ✅（自动）/ 手动待测 | `alreadyTranslatedSkipsRequests`；smoke 切回 103–114 ms 直接显示；`make reconcile`：Electron 版留下的 830 条译文在原生切段下 100% 命中 |
-| S3-15 | smoke ✅ / 手动待测 | smoke 三种模式切换时锚点段落位移 ≤ 0.5 px；部分已译时也能切（按钮在有译文时就出现） |
-| S3-16 | 手动待测 | 「更多操作 → 重新翻译…」先弹确认框显示预计 tokens；「清除译文…」确认后回到未翻译；`retranslateClearsOld`、`clearResetsToNone` |
-| S3-17 | 手动待测 | 没有可译段落时「翻译」禁用，悬停「这篇文章没有需要翻译的英文段落」；`allChineseHasZeroBlocks` |
+| S3-14 | ✅（自动）/ 用户点测 ✅ | `alreadyTranslatedSkipsRequests`；smoke 切回 103–114 ms 直接显示；`make reconcile`：Electron 版留下的 830 条译文在原生切段下 100% 命中 |
+| S3-15 | smoke ✅ / 用户点测 ✅ | smoke 三种模式切换时锚点段落位移 ≤ 0.5 px；部分已译时也能切（按钮在有译文时就出现） |
+| S3-16 | 用户点测 ✅ | 「更多操作 → 重新翻译…」先弹确认框显示预计 tokens；「清除译文…」确认后回到未翻译；`retranslateClearsOld`、`clearResetsToNone` |
+| S3-17 | ✅（修复后） | 第一轮不通过：阮一峰周刊里 13 个以英文产品名为主的小标题被切段器（TS 原码，不能改）算作可译段，「翻译」可点（Electron 版同样如此）。改为按全文判断：汉字不少于拉丁字母 → `TranslationView.sourceIsChinese`，按钮禁用、悬停「这篇文章是中文的，不需要翻译」；真实库只有中文源被判为中文。`CoordinatorCoreTests.chineseArticleFlag`、`allChineseHasZeroBlocks`；用户复测通过 |
 | S3-18 | ✅（自动） | `estimateAndConfirm`；库里没有超过 15000 词的文章，手动无法点测，界面弹框逻辑同 Reader.tsx |
-| S3-19 | 手动待测 | 列表「翻译列表标题」开关 / 设置自动翻译：只翻屏幕上的行，停 300 ms 一次请求；`TitleTests` 7 例 |
-| S3-20 | 手动待测 | 两个开关写回设置，阅读页经 `observe()` 即时生效 |
-| S3-21 | ✅（自动）/ 手动待测 | `PricingTests` 3 例（pricing.test.ts 全部）；`fullFlowWithUsage`；mock 实测「用量」页 7 篇 / 52,494 / 86,703 tokens 与 `usage_log` 直接求和一致 |
+| S3-19 | 用户点测 ✅ | 列表「翻译列表标题」开关 / 设置自动翻译：只翻屏幕上的行，停 300 ms 一次请求；`TitleTests` 7 例 |
+| S3-20 | 用户点测 ✅ | 两个开关写回设置，阅读页经 `observe()` 即时生效 |
+| S3-21 | ✅（修复后） | 第一轮不通过：清空单价后仍计费——清空存为 `null`，读回时又换成默认价（TS 版 `??` 的老问题）。改为缺键取默认价、显式 `null` = 不填（`SettingsTests.priceClearedStaysNil`，S1 的 `decodeRules` 同步改）；用户复测通过。`PricingTests` 3 例（pricing.test.ts 全部）；`fullFlowWithUsage`；mock 实测「用量」页 7 篇 / 52,494 / 86,703 tokens 与 `usage_log` 直接求和一致 |
 | S3-22 | ✅ | Vitest：li 带子列表时父项译文紧跟 lead、在子 ul 之前；嵌套结构插入 done/failed/pending 后全部还原，innerHTML 完全相同 |
 | S3-23 | ✅ | 下表，无空行 |
-| S3-24 | smoke ✅ / 手动待测 | 日志写出前 `sk-…` 整段换成 `[key]`（App 与 VersoTranslation 两处）；mock 运行与 smoke 日志 `grep -c sk-` = 0 |
+| S3-24 | smoke ✅ / 用户点测 ✅ | 日志写出前 `sk-…` 整段换成 `[key]`（App 与 VersoTranslation 两处）；mock 运行与 smoke 日志 `grep -c sk-` = 0 |
 
 ### 实现要点与偏离
+
+0. **用户点测后的两处修复**见结论总览 S3-17、S3-21（都与 TS 版行为不同，契约已同步）。
 
 1. **模块**：`VersoStorage/TranslationRepository`（SQL 与 translator.ts 相同）；`VersoTranslation/TranslationCoordinator`（actor，实现 `TranslationService`，含 `testConnection / listModels`）、`DeepSeekClient`（请求体按 `JSON.stringify` 键序手工拼接，新增 `events()` 异步流，取消迭代即中止请求）、`BatchPlanner`（`TranslationItem` 正文段 / 标题 "t"）、`LiveUsageService`、`Pricing`、`TitleFilter`。契约已同步（`docs:` 提交）。
 2. **视口优先改为确定性（偏离 TS）**：3 批同时流式返回时，较短的后续批次可能先闭合第一个元素，屏幕外的段落先上屏（smoke 实测一次首段是 b10）。现在有优先段时，其余批次等第一批存下一段或结束再发，最多等 1.5 s。TS 版有同样的竞态。
@@ -529,7 +531,9 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 
 ### 手动点测（用户在 `.local/s3.db` 上用自己的 Key）
 
-清单与结果见下一小节（待用户回报后补）。
+14 步清单（S3-01/02/03/07/08/09/10/11/14/15/16/17/19/20/21/24）。第一轮：第 10 步（S3-17 中文文章仍可翻译）、第 13 步（S3-21 清空单价仍计费）不通过，其余通过；修复（`2dbb69d`）后复测全部通过。S3-11 的失败段落用真实接口难以造出，由自动测试和 Vitest 覆盖；S3-18 库里没有超过 15000 词的文章，由自动测试覆盖。
+
+**与 Electron 版的可见差异**：真实库 `price` 里两个高峰单价是 `null`（用户以前在 Electron 版清空过，Electron 仍显示 2 / 8）；原生版显示为空、费用「—」，填上即恢复。契约 §1 解码规则已注明。
 
 ### 未解决 / 留给后续阶段
 
