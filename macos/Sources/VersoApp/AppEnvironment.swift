@@ -6,10 +6,13 @@ import VersoDOM
 import VersoFeeds
 import VersoModels
 import VersoStorage
+import VersoTranslation
 
 final class AppEnvironment {
   let kit: FeedsKit?
   let settings: LiveSettingsService?
+  let translation: TranslationCoordinator?
+  let usage: LiveUsageService?
   let events = LocalEventBus()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
   let readerWorker: DOMWorker?
@@ -29,12 +32,26 @@ final class AppEnvironment {
       problems.append("dom-worker：\(error.message) \(error.detail ?? "")")
     }
     let db = Self.openDatabase(&problems)
-    if let db, let refreshWorker {
+    if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
-      settings = LiveSettingsService(db, secrets: KeychainSecretStore())
+      // make smoke-translate：指向本地模拟 DeepSeek，用假 Key，不读钥匙串
+      let mock = ProcessInfo.processInfo.environment["VERSO_MOCK_DEEPSEEK"]
+      let secrets: any SecretStoring = mock == nil ? KeychainSecretStore() : InMemorySecretStore("sk-smoke-0000")
+      let svc = LiveSettingsService(db, secrets: secrets)
+      settings = svc
+      let read: @Sendable () throws(VersoError) -> VersoModels.Settings = {
+        var s = try svc.settings()
+        if let mock { s.baseUrl = mock }
+        return s
+      }
+      // 翻译和阅读页切段共用一个 DOMWorker（切段缓存在 TranslationCoordinator 里）
+      translation = TranslationCoordinator(db: db, worker: readerWorker, client: DeepSeekClient(), secrets: secrets, settings: read, events: events)
+      usage = LiveUsageService(db: db, settings: read)
     } else {
       kit = nil
       settings = nil
+      translation = nil
+      usage = nil
     }
     self.readerWorker = readerWorker
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")

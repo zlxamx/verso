@@ -3,12 +3,14 @@
 
 import Foundation
 import VersoModels
+import VersoTranslation
 
 @MainActor
 @Observable
 final class ArticleListStore {
   weak var app: AppStore?
   private let articles: (any ArticleService)?
+  private let translation: (any TranslationService)?
 
   private(set) var items: [ArticleListItem] = []
   private(set) var rows: [ArticleRowModel] = []
@@ -26,8 +28,19 @@ final class ArticleListStore {
   private var requestSeq = 0
   private var feeds: [Int64: Feed] = [:]
 
-  init(articles: (any ArticleService)?) {
+  // MARK: 列表标题翻译（ArticleList.tsx：只翻屏幕上的行，滚动到哪翻到哪）
+  /// 工具栏「翻译列表标题」开关（设置里打开了自动翻译时不显示这个按钮）
+  private(set) var titlesOn = false
+  private(set) var titlesPending = 0
+  /// 出错（没有 Key、Key 无效等）后停止自动请求，直到用户再点一次开关
+  private var titlesBlocked = false
+  @ObservationIgnored private var titlesRequested = Set<Int64>()
+  @ObservationIgnored private var visibleIds: [Int64] = []
+  @ObservationIgnored private var titlesTimer: Task<Void, Never>?
+
+  init(articles: (any ArticleService)?, translation: (any TranslationService)?) {
     self.articles = articles
+    self.translation = translation
   }
 
   private var query: ListQuery? {
@@ -140,6 +153,59 @@ final class ArticleListStore {
   }
 
   func item(_ id: Int64) -> ArticleListItem? { items.first { $0.id == id } }
+
+  // MARK: - 翻译
+
+  /// 翻译结束、标题译出、清除译文后就地更新行（titleZh 传 .none = 不改；counts 为 nil = 不改角标）
+  func patchTranslation(_ id: Int64, titleZh: String??, counts: TranslationCounts?) {
+    guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+    if let titleZh { items[i].titleZh = titleZh }
+    if let c = counts { items[i].translationState = c.done == 0 ? .none : c.done == c.total ? .done : .partial }
+    rows[i] = makeRow(items[i])
+  }
+
+  var titlesActive: Bool {
+    guard let app else { return false }
+    return (app.settings.autoTranslateTitles || titlesOn || app.skimMode) && !titlesBlocked
+  }
+
+  func toggleTitles() {
+    titlesBlocked = false
+    titlesOn.toggle()
+    requestTitles()
+  }
+
+  /// 表格滚动或换数据后报告屏幕上的行
+  func visibleChanged(_ ids: [Int64]) {
+    visibleIds = ids
+    requestTitles()
+  }
+
+  /// 屏幕上还没译的标题，停 300 ms 后一次请求（服务端每 30 条一批）
+  func requestTitles() {
+    titlesTimer?.cancel()
+    guard titlesActive, let translation else { return }
+    let ids = visibleIds.compactMap { item($0) }
+      .filter { $0.titleZh == nil && !Self.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) && !titlesRequested.contains($0.id) }
+      .map(\.id)
+    guard !ids.isEmpty else { return }
+    titlesTimer = Task {
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      titlesRequested.formUnion(ids)
+      titlesPending += 1
+      defer { titlesPending -= 1 }
+      do throws(VersoError) {
+        let res = try await translation.translateTitles(ids)
+        for (id, zh) in res { patchTranslation(id, titleZh: .some(zh), counts: nil) }
+      } catch {
+        titlesRequested.subtract(ids)
+        titlesOn = false
+        titlesBlocked = true
+        app?.show("翻译标题失败：\(error.message)")
+      }
+    }
+  }
 
   // MARK: - 选中与导航
 

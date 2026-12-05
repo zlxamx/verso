@@ -107,6 +107,9 @@ final class ReaderBridge: NSObject {
 
   func setRunning(_ running: Bool) async { await call("VersoReader.setRunning(r)", ["r": running]) }
 
+  /// 标题译文到了：只重画文章头部（S3 起）
+  func setTitleZh(_ text: String?) async { await call("VersoReader.setTitleZh(t)", ["t": text ?? ""]) }
+
   func setMode(_ mode: String) async { await call("VersoReader.setMode(m)", ["m": mode]) }
 
   func setAppearance(_ a: Appearance) async {

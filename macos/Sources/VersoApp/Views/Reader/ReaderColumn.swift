@@ -1,5 +1,5 @@
 // 正文栏：单例 WKWebView（ReaderBridge 持有，视图重建不重新加载页面）+ 工具栏。
-// 没选文章时盖一层占位；换文章时旧文章留着直到新文章上屏，不白屏。
+// 没选文章时盖一层占位；换文章时旧文章留着直到新文章上屏，不白屏。翻译的横幅、按钮、进度条、确认框在 TranslationControls.swift。
 
 import SwiftUI
 import VersoModels
@@ -10,13 +10,21 @@ struct ReaderColumn: View {
   private var reader: ReaderStore { app.reader }
 
   var body: some View {
-    ZStack {
-      ReaderWebView(bridge: reader.bridge)
-        .opacity(reader.article == nil ? 0 : 1)
-        .accessibilityLabel("正文")
-      placeholder
+    VStack(spacing: 0) {
+      if let banner = reader.banner, reader.article != nil {
+        TranslationBanner(reader: reader, error: banner)
+        Divider()
+      }
+      ZStack(alignment: .top) {
+        ReaderWebView(bridge: reader.bridge)
+          .opacity(reader.article == nil ? 0 : 1)
+          .accessibilityLabel("正文")
+        placeholder
+        TranslationProgressBar(reader: reader)
+      }
     }
     .toolbar { ReaderToolbar(app: app) }
+    .modifier(TranslationDialogs(reader: reader))
   }
 
   @ViewBuilder private var placeholder: some View {
@@ -45,6 +53,9 @@ private struct ReaderToolbar: ToolbarContent {
 
   var body: some ToolbarContent {
     // 没打开文章时也放出（禁用的）按钮，工具栏布局不跳动
+    ToolbarItem(placement: .primaryAction) {
+      TranslationToolbarItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
+    }
     ToolbarItemGroup(placement: .primaryAction) {
       let a = reader.article
       Button { if let a { app.list.toggleRead(a.id) } } label: {
@@ -77,6 +88,7 @@ private struct ReaderToolbar: ToolbarContent {
 
   private func moreMenu(_ a: Article?) -> some View {
     Menu {
+      TranslationMenuItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
       if let a, !ArticleListStore.isUntitled(a.item.title) {
         Button("复制标题") { app.copy(a.item.title, done: "已复制标题") }
       }

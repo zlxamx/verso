@@ -31,6 +31,8 @@ final class AppStore {
   var collapsedFolders: Set<Int64> = Set(UserDefaults.standard.array(forKey: "verso.collapsed") as? [Int64] ?? []) {
     didSet { UserDefaults.standard.set(Array(collapsedFolders), forKey: "verso.collapsed") }
   }
+  /// 设置窗口当前页（横幅「去设置」直接打开「翻译」页）
+  var settingsTab = "general"
   var showAddFeed = false
   var editingFeed: Feed?
   var renamingFolder: Int64?
@@ -48,8 +50,8 @@ final class AppStore {
 
   init(env: AppEnvironment) {
     self.env = env
-    list = ArticleListStore(articles: env.kit?.articles)
-    reader = ReaderStore(articles: env.kit?.articles, worker: env.readerWorker)
+    list = ArticleListStore(articles: env.kit?.articles, translation: env.translation)
+    reader = ReaderStore(articles: env.kit?.articles, translation: env.translation)
     list.app = self
     reader.app = self
   }
@@ -90,6 +92,7 @@ final class AppStore {
     settings = s
     Appearance.apply(theme: s.theme)
     if old.listTitleMode != s.listTitleMode { list.feedsChanged(feedsById) }
+    if !old.autoTranslateTitles, s.autoTranslateTitles { list.requestTitles() }
     reader.applyAppearance(s)
     DockBadge.update(unread: counts.unread, enabled: s.showDockBadge)
   }
@@ -131,6 +134,7 @@ final class AppStore {
   func toggleSkim() {
     if skimMode { list.select(nil) }
     skimMode.toggle()
+    list.requestTitles()
   }
 
   // MARK: - 提示条
@@ -195,7 +199,14 @@ final class AppStore {
       } else if manual {
         show(summary.added > 0 ? "刷新完成，\(found)" : found)
       }
-    default: break
+    case .translationBlock(let id, let blockId, let block):
+      reader.translationBlock(id, blockId, block)
+    case .translationStatus(let id, let status, let counts):
+      reader.translationStatus(id, status, counts)
+      if status != .running { list.patchTranslation(id, titleZh: nil, counts: counts) }
+    case .translationFatal(let id, let error):
+      reader.translationFatal(id, error)
+    case .opmlProgress: break
     }
   }
 

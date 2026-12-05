@@ -15,6 +15,8 @@ struct ArticleTableView: NSViewRepresentable {
   let onOpen: (Int64) -> Void
   let onToggleStar: (Int64) -> Void
   var onRendered: (Int) -> Void = { _ in }
+  /// 屏幕上的行（列表标题翻译用）
+  var onVisible: ([Int64]) -> Void = { _ in }
   let menu: (ArticleRowModel) -> [ContextMenuItem]
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -70,6 +72,7 @@ struct ArticleTableView: NSViewRepresentable {
     private var generation = -1
     private var skim = false
     private var syncingSelection = false
+    private var lastVisible: [Int64] = []
 
     /// 正在执行 NSTableView 的委托回调时为 true：这期间不能改表格（AppKit 会报「reentrant operation」）
     private var inCallback = false
@@ -101,6 +104,7 @@ struct ArticleTableView: NSViewRepresentable {
         insertPreservingScroll(old: old)
       }
       syncSelection(p.selectedId)
+      DispatchQueue.main.async { [weak self] in self?.scrolled() }
     }
 
     /// 刷新合并：已有行顺序不变、只插入新行。记住第一个可见的旧行在视口里的位置，插入后恢复
@@ -193,6 +197,12 @@ struct ArticleTableView: NSViewRepresentable {
       if visible.location + visible.length >= rows.count - 10 {
         let onLoadMore = parent.onLoadMore
         DispatchQueue.main.async { onLoadMore() }
+      }
+      let ids = rows[min(visible.location, rows.count)..<min(visible.location + visible.length, rows.count)].map(\.id)
+      if ids != lastVisible {
+        lastVisible = ids
+        let onVisible = parent.onVisible
+        DispatchQueue.main.async { onVisible(ids) }
       }
     }
 

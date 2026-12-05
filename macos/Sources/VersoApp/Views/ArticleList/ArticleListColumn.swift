@@ -40,6 +40,7 @@ struct ArticleListColumn: View {
       },
       onToggleStar: list.toggleStar,
       onRendered: list.rendered,
+      onVisible: list.visibleChanged,
       menu: { ArticleMenu.items(app: app, row: $0) })
   }
 
@@ -94,6 +95,7 @@ private struct ListToolbar: ToolbarContent {
         Label(skim ? "退出速览" : "速览模式", systemImage: "list.bullet.rectangle")
       }
       .help(skim ? "退出速览（L）" : "速览模式（L）")
+      if !app.settings.autoTranslateTitles && !skim { titlesToggle }
       if app.selection != .unread && app.selection != .starred {
         Toggle(isOn: Binding(get: { app.unreadOnly }, set: { app.setUnreadOnly($0) })) {
           Label("只看未读", systemImage: app.unreadOnly ? "circle.inset.filled" : "circle")
@@ -103,6 +105,18 @@ private struct ListToolbar: ToolbarContent {
       Button { app.markAllRead(app.selection) } label: { Label("全部标为已读", systemImage: "checkmark.circle") }
         .help("全部标为已读（可撤销）")
     }
+  }
+}
+
+extension ListToolbar {
+  /// 「翻译列表标题」开关（ArticleList.tsx 的 Languages 按钮）；请求中显示转圈
+  @ViewBuilder var titlesToggle: some View {
+    let list = app.list
+    let label = list.titlesOn ? "停止翻译标题" : "翻译列表标题"
+    Toggle(isOn: Binding(get: { list.titlesOn }, set: { _ in list.toggleTitles() })) {
+      if list.titlesPending > 0 { ProgressView().controlSize(.small) } else { Label(label, systemImage: "character.book.closed") }
+    }
+    .help(label).accessibilityLabel(label)
   }
 }
 

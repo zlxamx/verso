@@ -1,6 +1,8 @@
 // make smoke：启动 → 等列表加载 → 打开第一篇 → 把窗口（含 WKWebView 内容）画到 PNG → 退出。
 // VERSO_SMOKE_ARTICLE=<id> 打开指定文章；VERSO_SMOKE_SWITCH=1 轮流切换范围和文章，日志里记耗时（S2-07 / S2-16）；
 // VERSO_SMOKE_SKIM=1 截速览模式；VERSO_SMOKE_SCHEME=dark 截深色。
+// VERSO_MOCK_DEEPSEEK=<本地模拟地址>（make smoke-translate）：清掉这篇的译文后流式翻译整篇，核对首段时间、视口优先、
+// 进度、模式切换时锚点不动、切走再切回直接显示译文；任何一项不过退出码 1。
 
 import AppKit
 import WebKit
@@ -19,6 +21,7 @@ enum Smoke {
     await app.reader.bridge.waitUntilReady()
     await waitUntil { app.reader.article != nil || app.reader.error != nil }
     if env["VERSO_SMOKE_SKIM"] != nil { app.skimMode = true }
+    if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
     try? await Task.sleep(for: .seconds(2))
     await capture(app: app, output: output)
   }
@@ -42,6 +45,65 @@ enum Smoke {
       await waitUntil { app.reader.article?.id == row.id }
       try? await Task.sleep(for: .milliseconds(300))
     }
+  }
+
+  /// make smoke-translate 的检查项
+  static func translate(_ app: AppStore) async {
+    let reader = app.reader
+    guard let id = reader.article?.id, let t = app.env.translation else { return fail("没有打开文章") }
+    try? await t.clear(id)
+    app.list.select(nil)
+    app.list.select(id)
+    await waitUntil { reader.article?.id == id && reader.status == .none }
+    try? await Task.sleep(for: .milliseconds(300))
+    await reader.bridge.call("window.scrollTo(0, 600)")
+    try? await Task.sleep(for: .milliseconds(200))
+    let visible = await reader.bridge.visibleBlockIds()
+    let t0 = ContinuousClock.now
+    reader.translate()
+    if reader.confirmLong { reader.confirmLong = false; reader.start(.continue) }
+    await waitUntil { reader.counts.done > 0 }
+    let firstMs = millis(since: t0)
+    let first = reader.firstDoneBlockId ?? "-"
+    Log.info(String(format: "smoke-translate：首段 %@ %.0f ms，视口内段落 %@", first, firstMs, visible.prefix(6).joined(separator: ",")))
+    check(firstMs < 4000, "首段在 4 秒内出现")
+    check(visible.contains(first), "首段在视口内")
+    check(reader.status == .running, "顶栏处于翻译中")
+    for _ in 0..<600 where reader.status == .running { try? await Task.sleep(for: .milliseconds(100)) }
+    Log.info("smoke-translate：结束 \(reader.status.rawValue) \(reader.counts.done)/\(reader.counts.total)，用时 \(Int(millis(since: t0))) ms")
+    check(reader.status == .done, "整篇翻完")
+    for mode in ["zh", "original", "bilingual"] {
+      let before = await reader.bridge.call("return VersoReader.anchor()") as? [String: Any]
+      reader.cycleMode()
+      try? await Task.sleep(for: .milliseconds(300))
+      guard let aid = before?["id"] as? String, let top = (before?["top"] as? NSNumber)?.doubleValue else { continue }
+      let after = (await reader.bridge.call("return VersoReader.anchorTopOf(id)", ["id": aid]) as? NSNumber)?.doubleValue ?? .nan
+      Log.info(String(format: "smoke-translate：切到 %@，锚点 %@ 位置 %.1f → %.1f", mode, aid, top, after))
+      check(abs(after - top) < 2, "切到 \(mode) 时锚点不动")
+    }
+    // 切走再切回：直接显示译文（缓存）
+    if let other = app.list.rows.first(where: { $0.id != id })?.id {
+      app.list.select(other)
+      await waitUntil { reader.article?.id == other }
+      let t1 = ContinuousClock.now
+      app.list.select(id)
+      await waitUntil { reader.article?.id == id }
+      Log.info(String(format: "smoke-translate：切回 %.0f ms，状态 %@", millis(since: t1), reader.status.rawValue))
+      check(reader.status == .done && reader.counts.done == reader.counts.total, "切回后译文直接显示")
+    }
+    if failed { exit(1) }
+  }
+
+  @MainActor private static var failed = false
+
+  static func check(_ ok: Bool, _ what: String) {
+    Log.info("smoke-translate：\(ok ? "通过" : "失败") \(what)")
+    if !ok { failed = true }
+  }
+
+  static func fail(_ s: String) {
+    Log.error("smoke-translate：\(s)")
+    exit(1)
   }
 
   static func capture(app: AppStore, output: String) async {

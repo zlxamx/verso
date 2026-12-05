@@ -222,6 +222,23 @@ button {
   overflow-wrap: anywhere;
 }
 
+.verso-header.verso-hide-zh .verso-title-zh {
+  display: none;
+}
+
+/* 只看译文：有标题译文时用它当大标题 */
+.verso-header.verso-only-zh .verso-title:has(+ .verso-title-zh) {
+  display: none;
+}
+
+.verso-header.verso-only-zh .verso-title-zh {
+  margin-top: 0;
+  font-size: 27px;
+  font-weight: 700;
+  line-height: normal;
+  color: var(--color-ink);
+}
+
 .verso-meta {
   display: flex;
   flex-wrap: wrap;

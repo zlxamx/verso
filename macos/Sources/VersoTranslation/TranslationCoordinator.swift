@@ -495,6 +495,7 @@ public enum TitleFilter {
 /// 核心模块不依赖 App 的日志；只写 stderr，不含 Key（错误信息里本来就没有）
 enum TranslationLog {
   static func error(_ s: String) {
-    FileHandle.standardError.write(Data("[verso.translation] \(s)\n".utf8))
+    let safe = s.replacingOccurrences(of: #"sk-[A-Za-z0-9_\-•*]*"#, with: "[key]", options: .regularExpression)
+    FileHandle.standardError.write(Data("[verso.translation] \(safe)\n".utf8))
   }
 }

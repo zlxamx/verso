@@ -7,8 +7,8 @@ enum Log {
   nonisolated static func info(_ s: String) { emit("INFO", s) }
   nonisolated static func error(_ s: String) { emit("ERROR", s) }
   nonisolated private static func emit(_ level: String, _ s: String) {
-    // 任何日志都不允许出现 Key
-    let safe = s.replacingOccurrences(of: #"sk-[A-Za-z0-9_\-]+"#, with: "sk-•••", options: .regularExpression)
+    // 任何日志都不允许出现 Key（S3-24：日志里 grep sk- 必须为空，替换成不含 sk- 的占位）
+    let safe = s.replacingOccurrences(of: #"sk-[A-Za-z0-9_\-•*]*"#, with: "[key]", options: .regularExpression)
     let line = "\(Date().formatted(.iso8601.time(includingFractionalSeconds: true))) [\(level)] \(safe)\n"
     FileHandle.standardError.write(Data(line.utf8))
     logger.log("\(safe, privacy: .public)")

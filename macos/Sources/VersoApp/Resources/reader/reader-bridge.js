@@ -70,6 +70,7 @@
   var INSIDE = { LI: 1, TD: 1, TH: 1, DT: 1, DD: 1 }
   var root = null
   var header = null
+  var headerData = null
   var articleId = null
   var running = false
   var blocks = {}
@@ -167,8 +168,11 @@
   }
 
   function setModeClass(mode) {
-    root.classList.toggle('verso-hide-zh', mode === 'original')
-    root.classList.toggle('verso-only-zh', mode === 'zh')
+    // 头部也跟着切：只看原文时不显示标题译文，只看译文时标题换成译文
+    ;[root, header].forEach(function (n) {
+      n.classList.toggle('verso-hide-zh', mode === 'original')
+      n.classList.toggle('verso-only-zh', mode === 'zh')
+    })
   }
 
   // ---------- 文章头部 ----------
@@ -193,6 +197,7 @@
 
   /** 标题、源、作者、时间：全部用 textContent，不拼 HTML */
   function renderHeader(h) {
+    headerData = h || null
     header.textContent = ''
     if (!h) return
     if (h.title) {
@@ -316,11 +321,21 @@
       apply(id, block)
     },
 
+    /** 开始翻译时给所有待翻段落显示骨架，停止时清掉 */
     setRunning: function (isRunning) {
       running = !!isRunning
-      inserted.forEach(function (_, id) {
+      var els = root.querySelectorAll('[data-block-id]')
+      for (var i = 0; i < els.length; i++) {
+        var id = els[i].getAttribute('data-block-id')
         apply(id, blocks[id])
-      })
+      }
+    },
+
+    /** 标题译文到了（S3 起）：只重画头部，不动正文 */
+    setTitleZh: function (text) {
+      if (!headerData) return
+      headerData.titleZh = text || null
+      renderHeader(headerData)
     },
 
     setMode: function (mode) {
