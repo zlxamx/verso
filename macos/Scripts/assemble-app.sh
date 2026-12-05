@@ -21,10 +21,10 @@ cp Sources/VersoDOM/Resources/dom-worker.js "$APP/Contents/Resources/"
 cp Sources/VersoApp/Resources/reader/* "$APP/Contents/Resources/reader/"
 
 IDENTITY="Verso Local Dev"
-if security find-identity -v -p codesigning | grep -q "\"$IDENTITY\""; then
-  codesign --force --sign "$IDENTITY" --entitlements Config/Verso.entitlements --timestamp=none "$APP"
+if security find-identity -v -p codesigning | grep -q "\"${IDENTITY}\""; then
+  codesign --force --sign "${IDENTITY}" --entitlements Config/Verso.entitlements --timestamp=none "$APP"
 else
-  echo "⚠︎ 没有找到证书「$IDENTITY」，改用 ad-hoc 签名（钥匙串会在每次重编后弹框）。先运行 make setup-cert。" >&2
+  echo "⚠︎ 没有找到证书「${IDENTITY}」，改用 ad-hoc 签名（钥匙串会在每次重编后弹框）。先运行 make setup-cert。" >&2
   codesign --force --sign - --entitlements Config/Verso.entitlements "$APP"
 fi
 echo "$APP"
