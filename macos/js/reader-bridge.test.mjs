@@ -15,6 +15,9 @@ function setup() {
   const { window } = dom
   const posted = []
   window.webkit = { messageHandlers: { verso: { postMessage: (m) => posted.push(m) } } }
+  // jsdom 没有布局和滚动，loadArticle 里的 scrollTo 换成空函数
+  window.scrollTo = () => {}
+  window.scrollBy = () => {}
   if (!window.CSS || !window.CSS.escape) window.CSS = { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }
   window.eval(purify)
   window.eval(bridge)
