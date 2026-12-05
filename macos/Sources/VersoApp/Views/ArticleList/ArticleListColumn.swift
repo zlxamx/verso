@@ -60,7 +60,8 @@ struct ArticleListColumn: View {
   }
 
   private var subtitle: String {
-    switch app.selection {
+    if let r = app.refreshing { return "正在刷新 \(r.done)/\(r.total)" }
+    return switch app.selection {
     case .all, .unread: app.counts.unread > 0 ? "\(app.counts.unread) 篇未读" : ""
     case .starred: app.counts.starred > 0 ? "\(app.counts.starred) 篇" : ""
     case .feed(let id): (app.counts.byFeed[id] ?? 0) > 0 ? "\(app.counts.byFeed[id]!) 篇未读" : ""

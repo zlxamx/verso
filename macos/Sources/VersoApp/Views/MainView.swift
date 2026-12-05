@@ -31,7 +31,7 @@ struct MainView: View {
     } content: {
       ArticleListColumn(app: app, skim: false).navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 520)
     } detail: {
-      ReaderColumn(app: app)
+      ReaderColumn(app: app).navigationSplitViewColumnWidth(min: 360, ideal: 680)
     }
   }
 
