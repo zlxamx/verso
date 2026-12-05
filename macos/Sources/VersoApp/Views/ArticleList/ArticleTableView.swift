@@ -4,6 +4,7 @@
 
 import AppKit
 import SwiftUI
+import VersoPlayer
 
 struct ArticleTableView: NSViewRepresentable {
   let rows: [ArticleRowModel]
@@ -18,6 +19,8 @@ struct ArticleTableView: NSViewRepresentable {
   /// 屏幕上的行（列表标题翻译用）
   var onVisible: ([Int64]) -> Void = { _ in }
   let menu: (ArticleRowModel) -> [ContextMenuItem]
+  /// 播客行的封面播放键、进度条要读播放器状态（单例，行视图自己观察）
+  var player: PlayerController?
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -167,7 +170,7 @@ struct ArticleTableView: NSViewRepresentable {
         return cell
       }
       let cell = HostingCell<ArticleRowView>.make(in: tableView, id: "row")
-      cell.set(ArticleRowView(row: r, selected: selected))
+      cell.set(ArticleRowView(row: r, selected: selected, player: parent.player))
       return cell
     }
 
