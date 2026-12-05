@@ -161,22 +161,24 @@ describe('reader-bridge.js', () => {
 
   it('链接（含 ⌘ 点击）只交给 Swift 打开，页面不跳转；图片按 Reader.tsx 的规则打开查看层', () => {
     const ctx = setup()
-    load(ctx, '<p data-block-id="b0"><a id="l" href="https://ok.example/x">link</a> <img id="plain" src="https://img.example/a.jpg" srcset="https://img.example/a.jpg 1x, https://img.example/a@2x.jpg 2x"> <a href="https://site.example/post"><img id="inlink" src="https://img.example/b.jpg"></a> <a href="https://img.example/full.png"><img id="wrapped" src="https://img.example/c.jpg"></a></p>')
+    load(ctx, '<p data-block-id="b0"><a href="https://ok.example/x">link</a> <img src="https://img.example/a.jpg" srcset="https://img.example/a.jpg 1x, https://img.example/a@2x.jpg 2x"> <a href="https://site.example/post"><img src="https://img.example/b.jpg"></a> <a href="https://img.example/full.png"><img src="https://img.example/c.jpg"></a></p>')
+    // 净化会去掉 id 属性，按地址选取
     const $ = (s) => ctx.document.querySelector(s)
-    expect(click(ctx, $('#l')).defaultPrevented).toBe(true)
-    expect(click(ctx, $('#l'), { metaKey: true }).defaultPrevented).toBe(true)
+    const link = 'a[href="https://ok.example/x"]'
+    expect(click(ctx, $(link)).defaultPrevented).toBe(true)
+    expect(click(ctx, $(link), { metaKey: true }).defaultPrevented).toBe(true)
     expect(ctx.posted.filter((m) => m.type === 'openLink')).toEqual([
       { type: 'openLink', url: 'https://ok.example/x' },
       { type: 'openLink', url: 'https://ok.example/x' }
     ])
     ctx.posted.length = 0
-    click(ctx, $('#plain'))
+    click(ctx, $('img[src="https://img.example/a.jpg"]'))
     expect(ctx.posted).toEqual([{ type: 'openImage', src: 'https://img.example/a.jpg', srcset: 'https://img.example/a.jpg 1x, https://img.example/a@2x.jpg 2x', linkHref: null }])
     ctx.posted.length = 0
-    click(ctx, $('#inlink'))
+    click(ctx, $('img[src="https://img.example/b.jpg"]'))
     expect(ctx.posted).toEqual([{ type: 'openLink', url: 'https://site.example/post' }])
     ctx.posted.length = 0
-    click(ctx, $('#wrapped'))
+    click(ctx, $('img[src="https://img.example/c.jpg"]'))
     expect(ctx.posted).toEqual([{ type: 'openImage', src: 'https://img.example/c.jpg', srcset: '', linkHref: 'https://img.example/full.png' }])
   })
 
