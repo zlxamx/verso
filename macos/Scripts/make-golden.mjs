@@ -8,6 +8,7 @@ import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
 import { restoreTranslation, segment } from '../../src/main/services/translation/segmenter.ts'
+import { buildMessages, buildTitleMessages } from '../../src/main/services/translation/prompt.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../..')
@@ -77,7 +78,7 @@ const RESTORE = {
 const json = (v) => JSON.stringify(v, null, 2) + '\n'
 
 async function writeGolden() {
-  for (const d of ['segment', 'restore', 'readability']) {
+  for (const d of ['segment', 'restore', 'readability', 'prompts']) {
     await rm(path.join(goldenDir, d), { recursive: true, force: true })
     await mkdir(path.join(goldenDir, d), { recursive: true })
   }
@@ -98,6 +99,16 @@ async function writeGolden() {
     const input = { html, url: 'https://example.com/post' }
     await writeFile(path.join(goldenDir, 'readability', f.replace(/\.html$/, '.json')), json({ input, output: readabilityTS(html) }))
   }
+  // 提示词：S0 先放一个覆盖转义规则的样例，S3 补齐全部批次（契约 §8.1 prompts/*.json）
+  const items = [{ id: 'b0', text: 'See <a data-i="0">this</a> "quote" \\ back\nslash\ttab \u0001 / 中文 👋' }, { id: 'b1', text: 'Second' }]
+  await writeFile(
+    path.join(goldenDir, 'prompts', 's0-probe.json'),
+    json({
+      fluent: buildMessages('fluent', 'A "Title" / 标题', 'Prev text', items),
+      literal: buildMessages('literal', 'T', null, items),
+      titles: buildTitleMessages('fluent', items)
+    })
+  )
   console.log(`segment ${Object.keys(segInputs).length} 个，restore ${Object.keys(RESTORE).length} 个，readability 2 个 → ${path.relative(process.cwd(), goldenDir)}`)
 }
 

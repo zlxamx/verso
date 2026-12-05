@@ -1,0 +1,67 @@
+/* 阅读页样式：从 src/renderer/src/index.css 的 .verso-article 部分移植（S0 子集）。 */
+:root {
+  --color-bg: #ffffff; --color-line: #e4e4e7; --color-ink: #1a1a1a; --color-muted: #525252;
+  --color-faint: #737373; --color-zh: #404040; --color-accent: #3150c9; --color-skel: #ececee;
+  --color-code: #f4f4f5; --color-danger: #b42318;
+  --font-sans: -apple-system, 'PingFang SC', system-ui, sans-serif;
+  --font-serif: 'Iowan Old Style', Georgia, 'Songti SC', serif;
+  --font-mono: 'SF Mono', ui-monospace, monospace;
+  --reader-font: var(--font-sans); --reader-font-size: 16px; --reader-line-height: 1.75;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.verso-print) {
+    --color-bg: #1a1a1c; --color-line: #2c2c30; --color-ink: #eeeef0; --color-muted: #a1a1aa;
+    --color-faint: #8b8b93; --color-zh: #c8c8cc; --color-accent: #7c93f0; --color-skel: #2a2a2e;
+    --color-code: #232326; --color-danger: #f87171;
+  }
+}
+/* 导出 PDF：强制浅色，去掉骨架和失败提示 */
+:root.verso-print { color-scheme: light; }
+.verso-print .verso-zh-pending, .verso-print .verso-zh-failed { display: none !important; }
+
+html, body { margin: 0; background: var(--color-bg); }
+#verso-page { max-width: 720px; margin: 0 auto; padding: 32px 40px 120px; }
+
+.verso-article { font-family: var(--reader-font); font-size: var(--reader-font-size); line-height: var(--reader-line-height); color: var(--color-ink); overflow-wrap: anywhere; }
+.verso-article > * + *, .verso-article p + p, .verso-article p + *, .verso-article * + p { margin-top: 18px; }
+.verso-article p { margin: 0; }
+.verso-article h1, .verso-article h2, .verso-article h3, .verso-article h4 { font-weight: 600; line-height: 1.35; margin: 28px 0 10px; }
+.verso-article h1 { font-size: 26px; } .verso-article h2 { font-size: 22px; } .verso-article h3 { font-size: 19px; }
+.verso-article a { color: var(--color-accent); font-weight: 500; text-decoration: none; }
+.verso-article a:hover { text-decoration: underline; }
+.verso-article img { cursor: zoom-in; } .verso-article a img { cursor: pointer; }
+.verso-article img, .verso-article video { display: block; max-width: 100%; height: auto; margin: 20px auto; border-radius: 8px; }
+.verso-article figure { margin: 24px 0; }
+.verso-article figcaption { font-size: 13px; line-height: 20px; color: var(--color-faint); text-align: center; }
+.verso-article blockquote { margin: 20px 0; padding: 2px 0 2px 18px; border-left: 3px solid var(--color-line); color: var(--color-muted); }
+.verso-article ul, .verso-article ol { padding-left: 1.4em; margin: 16px 0; }
+.verso-article li + li { margin-top: 6px; }
+.verso-article code { font-family: var(--font-mono); font-size: 0.85em; background: var(--color-code); border-radius: 4px; padding: 1px 4px; }
+.verso-article pre { font-family: var(--font-mono); font-size: 13px; line-height: 21px; background: var(--color-code); border-radius: 10px; padding: 14px 16px; overflow-x: auto; white-space: pre; }
+.verso-article pre code { background: none; padding: 0; font-size: inherit; }
+.verso-article table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 15px; }
+.verso-article td, .verso-article th { border: 1px solid var(--color-line); padding: 6px 10px; }
+.verso-article hr { border: 0; border-top: 1px solid var(--color-line); margin: 28px 0; }
+
+/* 译文 */
+.verso-article .verso-zh { display: block; margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--color-line); font-family: 'PingFang SC', var(--font-sans); font-size: 15px; line-height: 1.7; font-weight: 400; color: var(--color-zh); }
+.verso-article .verso-zh-heading { font-size: 17px; font-weight: 500; margin-top: -4px; margin-bottom: 10px; }
+.verso-article .verso-zh-pending { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; padding-left: 0; border-left: 0; }
+.verso-article .verso-zh-pending span { height: 10px; border-radius: 5px; background: var(--color-skel); width: 92%; animation: verso-pulse 1.4s ease-in-out infinite; }
+.verso-article .verso-zh-pending span + span { width: 64%; }
+.verso-article .verso-zh-failed { display: flex; align-items: center; gap: 8px; padding-left: 0; border-left: 0; font-size: 13px; color: var(--color-danger); }
+.verso-article .verso-zh-failed button { height: 26px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: 6px; background: transparent; color: var(--color-ink); font: 500 12px var(--font-sans); cursor: pointer; }
+.verso-article span[data-verso-lead] + .verso-zh { margin-bottom: 6px; }
+.verso-hide-zh .verso-zh { display: none !important; }
+:root[data-zh-quote='off'] .verso-article .verso-zh { padding-left: 0; border-left: 0; }
+@keyframes verso-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+:root[data-reduce-motion='on'] .verso-zh-pending span { animation: none; }
+
+/* 只看译文 */
+.verso-only-zh [data-verso-has-zh]:not(li, td, th, dt, dd) { display: none; }
+.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh] { font-size: 0; }
+.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh]::marker { font-size: var(--reader-font-size); }
+.verso-only-zh .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) { margin: 0 0 1em; padding-left: 0; border-left: 0; font-size: var(--reader-font-size); line-height: var(--reader-line-height); color: var(--color-ink); }
+.verso-only-zh :is(li, td, th, dt, dd) > .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) { margin-bottom: 0; }
+.verso-only-zh .verso-zh.verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) { margin: 1.4em 0 0.6em; font-size: 1.35em; font-weight: 600; }
