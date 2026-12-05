@@ -20,6 +20,7 @@ enum Smoke {
       exit(app.env.startupError == nil && !app.list.rows.isEmpty ? 0 : 1)
     }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
+    if let ids = env["VERSO_SMOKE_OPEN_IDS"] { await openTranslated(app, ids.split(separator: ",").compactMap { Int64($0) }) }
     if let id = env["VERSO_SMOKE_ARTICLE"].flatMap(Int64.init) {
       app.list.select(id)
     } else if let first = app.list.rows.first {
@@ -160,6 +161,23 @@ enum Smoke {
   }
 
   @MainActor private static var failed = false
+
+  /// S5-03：逐篇打开 Electron 版翻过的文章，译文应直接显示（状态 done、段落全部 done），不发请求
+  /// （脚本把 VERSO_MOCK_DEEPSEEK 指向一个不存在的端口，任何请求都会失败并记进日志）
+  static func openTranslated(_ app: AppStore, _ ids: [Int64]) async {
+    for id in ids {
+      let t0 = ContinuousClock.now
+      app.list.select(id)
+      await waitUntil { app.reader.article?.id == id }
+      let ms = millis(since: t0)
+      let r = app.reader
+      let shown = await r.bridge.call("return document.querySelectorAll('.verso-zh:not(.verso-zh-pending):not(.verso-zh-failed)').length") as? Int ?? -1
+      check(r.status == .done && r.counts.done == r.counts.total && shown == r.counts.total,
+        String(format: "文章 %lld：%@ %d/%d 段，页面上 %d 段译文，打开 %.0f ms", id, r.status.rawValue, r.counts.done, r.counts.total, shown, ms))
+    }
+    try? await Task.sleep(for: .seconds(1))
+    exit(failed ? 1 : 0)
+  }
 
   static func exitIfFailed() { if failed { exit(1) } }
 
