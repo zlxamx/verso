@@ -148,7 +148,7 @@ public struct TranslationView: Sendable {
 }
 
 public struct Estimate: Sendable { var remainingBlocks: Int; var inputTokens: Int; var outputTokens: Int; var needsConfirm: Bool }   // needsConfirm: 剩余正文 > 15000 词
-public enum TranslateMode: Sendable { case `continue`, retryFailed, retranslate }
+public enum TranslateMode: String, Sendable { case `continue`, retryFailed = "retry_failed", retranslate }
 
 // ---------- 设置 ----------
 public struct Price: Codable, Equatable, Sendable {           // 元 / 百万 tokens
@@ -234,14 +234,15 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 | `stop(_ articleId:)` | → `Void` | 中止未返回的请求，已完成的段落保留 |
 | `clear(_ articleId:)` | → `Void` | 删除该文章全部译文和 `titleZh`，状态回到 `none` |
 | `translateTitles(_ ids:)` | `[Int64]` → `[Int64: String]` | 每次请求最多 30 条；跳过已有 `titleZh`、无标题、本来就是中文的；返回本次新译出的 |
+| `testConnection()` / `listModels()` | 见 §2.6 | S3 起放在 `TranslationService` 上（需要 Key 和 `DeepSeekClient`，`SettingsService` 在 `VersoStorage` 里拿不到），与 TS 版 `translator.ts` 相同 |
 
-同一时间只有一篇文章在翻译。
+同一时间只有一篇文章在翻译。实现是 `VersoTranslation` 的 `TranslationCoordinator`（actor）；SQL 在 `VersoStorage` 的 `TranslationRepository`。
 
 ### 2.6 设置与用量 `SettingsService` / `UsageService`
 
 | 方法 | 说明 |
 |---|---|
-| `get() → (Settings, ApiKeyStatus)` | S1 实现 `get / update / observe / setApiKey / clearApiKey`；`testConnection / listModels` 在 S3 随 `DeepSeekClient` 加入 |
+| `get() → (Settings, ApiKeyStatus)` | `SettingsService` 实现 `get / update / observe / setApiKey / clearApiKey`；`testConnection / listModels` 在 `TranslationService` 上（S3） |
 | `update(_ edit: @Sendable (inout Settings) -> Void) → Settings` | 校验：`readerFontSize` 在 15–18（文案「正文字号需要在 15 到 18 之间。」，TS 版没有这项校验），`refreshIntervalMin ≥ 0`，`baseUrl` 是 http(s)；不合法 → `VALIDATION` |
 | `observe() → AsyncStream<Settings>` | 外观、刷新间隔等设置改了立即生效 |
 | `setApiKey(_:) → ApiKeyStatus` | 存 Keychain；空串 → `VALIDATION` |
@@ -249,7 +250,7 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 | `importLegacyApiKey() → ApiKeyStatus` | 可选（S5）。解密 Electron 版的 `apiKeyEncrypted`；钥匙串授权被拒 → `CANCELLED` |
 | `testConnection() → ConnectionTest` | `NO_KEY / AUTH / NETWORK / TIMEOUT` |
 | `listModels() → [String]` | `GET {baseUrl}/models` |
-| `UsageService.month() → MonthUsage` | 按北京时间峰谷分别计价；对应单价没填时 `estimatedCost == nil`，界面显示「—」 |
+| `UsageService.month() → MonthUsage` | 本地时间自然月起点之后的 `usage_log`；按北京时间峰谷分别计价（`Pricing`）；对应单价没填时 `estimatedCost == nil`，界面显示「—」 |
 
 ### 2.7 OPML `OPMLService`
 
@@ -370,8 +371,9 @@ public actor DOMWorker {
 |---|---|---|
 | `loadArticle(a)` | `{ articleId, segmentedHtml, blocks: {id: BlockView}, running, mode, lang, header? }` | 净化 → 挂载 → 插入已有译文 → 滚回顶部。不重新加载页面。`header`（S2 起）= `{ title, titleZh?, url?, feedId?, feedTitle?, feedIcon?, author?, dateText, dateTitle, readingText, summaryOnly }`，由脚本用 `textContent` 生成文章头部，不经过 HTML 拼接；`feedIcon`、`url` 只接受 http(s) |
 | `applyBlock(id, block, running)` | `String, BlockView, Bool` | 幂等更新一段译文：`done` 显示译文；`failed` 显示「此段翻译失败（原因）· 重试」；`pending` 且 `running` 显示骨架；其他情况移除译文节点 |
-| `setRunning(running)` | `Bool` | 停止时清掉所有骨架 |
-| `setMode(mode)` | `'bilingual' \| 'zh' \| 'original'` | 只切 class，并以视口顶部第一个可见段为锚做偏移补偿 |
+| `setRunning(running)` | `Bool` | 开始时给所有 pending 段落显示骨架，停止时清掉所有骨架（S3） |
+| `setTitleZh(text)` | `String` | 标题译文到了：只用 `textContent` 重画文章头部的标题译文，空串 = 去掉（S3 起） |
+| `setMode(mode)` | `'bilingual' \| 'zh' \| 'original'` | 只切 class（正文和文章头部都切：只看原文时不显示标题译文，只看译文时标题换成译文），并以视口顶部第一个可见段为锚做偏移补偿 |
 | `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量；`accent` 是强调色名（`blue` / `orange` …），写到 `<html data-accent>`，浅色 / 深色色值由 `reader.css` 决定；深浅色跟随 WKWebView 的外观 |
 | `visibleBlockIds()` | → `[String]` | 当前视口内的段落 id，按文档顺序 |
 | `scrollPage(dir)` | `'down' \| 'up'` | 空格 / ⇧空格 翻页 |
@@ -406,12 +408,13 @@ public actor DOMWorker {
 
 - `POST {baseUrl}/chat/completions`，`Authorization: Bearer <key>`；body：`model`、`temperature: 0.3`、`response_format: {type: "json_object"}`、`messages: [system, user]`；正文翻译加 `stream: true, stream_options: {include_usage: true}`。
 - 提示词（fluent / literal 两种 system、正文 user、标题 user）**逐字照搬**，保住 DeepSeek 的前缀缓存。
-- 分批：每批 ≤ 2000 字符且 ≤ 8 段；**3 批并发**；有视口优先段落时第一批最多 3 段；每批附标题和该批第一段在原文里的前一段（标注仅供参考）。
+- 分批：每批 ≤ 2000 字符且 ≤ 8 段；**3 批并发**；有视口优先段落时第一批最多 3 段，且其余批次等第一批存下一段（或结束）再发，最多等 1.5 秒（S3 新增：3 批同时流式返回时，较短的后续批次可能抢在屏幕内的段落之前上屏）；每批附标题和该批第一段在原文里的前一段（标注仅供参考）。
 - 流式：按 SSE 逐行读，`[DONE]` 结束；字节级增量扫描 `{"translations":[…]}`，每闭合一个元素就回调一次；同一 id 只回调一次；空文本丢弃。非流式响应同样能处理。
 - 返回校验：先去掉 ```json 围栏再解析；缺的 id 只补发一次；多的 id 丢弃；标签对不上退回纯文本。
 - 错误：401 → `AUTH`、402 → `BALANCE`（整篇停）；429 / 5xx / 超时 / 网络错误退避 2s → 5s 重试 2 次，仍失败则该批段落标失败，其余批继续。单次请求 60 秒超时。
 - 用量：每次调用把 `prompt_tokens`、`completion_tokens` 写进 `usage_log`。
-- **日志不记请求头**，也不记含 `sk-` 的任何字符串。
+- **日志不记请求头**，也不记含 `sk-` 的任何字符串（日志写出前把 `sk-…` 整段替换成 `[key]`）。
+- 请求 body 与 TS 版 `JSON.stringify` 逐字节相同（键顺序 `model, temperature, messages, response_format, stream, stream_options, max_tokens`），由 `Golden/prompts/bodies.json` 锁住。
 
 ---
 
@@ -611,7 +614,7 @@ public actor DOMWorker {
 | `segment/*.json` | §8.2 的文章样本 + `segmenter.test.ts` 里的内联用例 | S0-04 |
 | `restore/*.json` | 正常、缺标签、多标签、坏链接等译文用例 | S0-04 |
 | `readability/*.json` | `sample-article.html`、`sample-paywall.html` | S0-06 |
-| `prompts/*.json` | 两种风格的正文批次、标题批次的完整请求 body | S3-04 |
+| `prompts/*.json` | `s0-probe.json`：提示词转义样例；`bodies.json`：TS 原版 `chat()` + 假 fetch 捕获的 6 份完整请求 body（两种风格的正文批次、标题批次、测试连接、转义） | S3-04 |
 | `opml/export.opml` | 固定的订阅树 | S1-18 |
 | `cursor.json` | 若干 `(publishedAt, id)` | S1-14 |
 
@@ -638,9 +641,9 @@ public actor DOMWorker {
 | `tests/feeds/srcset.test.ts`、`tests/reader/original-image.test.ts` | `VersoFeedsTests/SrcsetTests` |
 | `tests/settings.test.ts` | `VersoStorageTests/SettingsTests` |
 | `tests/translation/segmenter.test.ts` | `VersoDOMTests/SegmentTests`（基准比对）+ `macos/js` 的 Vitest |
-| `tests/translation/translator.test.ts` | `VersoTranslationTests/CoordinatorTests` |
+| `tests/translation/translator.test.ts` | `VersoTranslationTests/CoordinatorTests`、`CoordinatorCoreTests` |
 | `tests/translation/titles.test.ts` | `VersoTranslationTests/TitleTests` |
 | `tests/translation/pricing.test.ts` | `VersoTranslationTests/PricingTests` |
-| 新增 | `VersoTranslationTests/ScannerTests`（S3-06）、`VersoStorageTests/MigrationTests`（S1-01～03） |
+| 新增 | `VersoTranslationTests/ScannerTests`（S3-06）、`PromptGoldenTests`（S3-04）、`VersoStorageTests/MigrationTests`（S1-01～03） |
 
 S1-21、S3-23 要求这张表在实现时细化到「每个原用例 → 对应的 Swift 测试名」，不能有空行。
