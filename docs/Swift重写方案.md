@@ -123,7 +123,7 @@ Swift 用 URLSession 抓网页（走系统代理、统一超时）→ `DOMWorker
 - 数据层沿用 v2：列表查询只读热表、走 `(published_at DESC, id DESC)` 复合索引和游标分页，第 1 页和第 200 页一样快。
 - 用 SwiftUI `List`（macOS 上底层是 NSTableView，有单元格复用和原生方向键选择），不用 `ScrollView + LazyVStack`。
 - 行视图实现 `Equatable`，只接收值类型；阅读页流式更新译文只改 `ReaderStore`，不触发列表重算。缩略图用 NukeUI 后台缩小。
-- 不达标时只把文章列表换成 `NSTableView` 封装，其他不动。
+- 不达标时只把文章列表换成 `NSTableView` 封装，其他不动。（S2 已采用：S0 实测 SwiftUI `List` 换范围 93–135 ms，且刷新插入新文章时要按可见行补偿滚动，NSTableView 更好控制。）
 
 ### 5.4 流式翻译
 `URLSession.bytes` 按行读 SSE → 拼 `delta.content` → 字节级增量扫描器每闭合一个 `{"id","text"}` 就回调 → 标题（id `t`）写 `articles.title_zh`；正文段调 `DOMWorker.restore` 还原链接、校验标签（对不上降级纯文本）→ 写 `translations` → 推给阅读页。停止或切文章时取消 Task，已回调的段落都已落库，「继续翻译」自动跳过。

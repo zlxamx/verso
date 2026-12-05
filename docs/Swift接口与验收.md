@@ -368,11 +368,11 @@ public actor DOMWorker {
 
 | 函数 | 入参 | 行为 |
 |---|---|---|
-| `loadArticle(a)` | `{ articleId, segmentedHtml, blocks: {id: BlockView}, running, mode, lang }` | 净化 → 挂载 → 插入已有译文 → 滚回顶部。不重新加载页面 |
+| `loadArticle(a)` | `{ articleId, segmentedHtml, blocks: {id: BlockView}, running, mode, lang, header? }` | 净化 → 挂载 → 插入已有译文 → 滚回顶部。不重新加载页面。`header`（S2 起）= `{ title, titleZh?, url?, feedId?, feedTitle?, feedIcon?, author?, dateText, dateTitle, readingText, summaryOnly }`，由脚本用 `textContent` 生成文章头部，不经过 HTML 拼接；`feedIcon`、`url` 只接受 http(s) |
 | `applyBlock(id, block, running)` | `String, BlockView, Bool` | 幂等更新一段译文：`done` 显示译文；`failed` 显示「此段翻译失败（原因）· 重试」；`pending` 且 `running` 显示骨架；其他情况移除译文节点 |
 | `setRunning(running)` | `Bool` | 停止时清掉所有骨架 |
 | `setMode(mode)` | `'bilingual' \| 'zh' \| 'original'` | 只切 class，并以视口顶部第一个可见段为锚做偏移补偿 |
-| `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量 |
+| `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量；`accent` 是强调色名（`blue` / `orange` …），写到 `<html data-accent>`，浅色 / 深色色值由 `reader.css` 决定；深浅色跟随 WKWebView 的外观 |
 | `visibleBlockIds()` | → `[String]` | 当前视口内的段落 id，按文档顺序 |
 | `scrollPage(dir)` | `'down' \| 'up'` | 空格 / ⇧空格 翻页 |
 | `setPrintMode(on)` | `Bool` | 导出 PDF 前切成浅色、去掉骨架和失败提示 |
@@ -383,8 +383,10 @@ public actor DOMWorker {
 |---|---|---|
 | `ready` | — | 页面可用，之后才能调 `loadArticle` |
 | `openLink` | `url` | 只放行 http/https，交给 `NSWorkspace` |
-| `openImage` | `src, srcset, linkHref` | `SrcsetParser` 选最大图，打开原生图片查看层 |
+| `openImage` | `src, srcset, linkHref` | `SrcsetParser` 选最大图，打开原生图片查看层。普通链接里的图片按链接处理（`openLink`），没有链接或链接指向图片文件时才发 `openImage` |
 | `retryBlock` | `blockId` | `TranslationService.retryBlock`；按钮立即变成「正在重新翻译这一段…」并禁用 |
+| `openFeed` | `feedId` | 点文章头部的源名：切到该源（S2 起） |
+| `fetchFullText` | — | 点「这篇只提供了摘要」提示里的「抓取全文」（S2 起） |
 
 ### 4.3 安全规则
 
@@ -394,6 +396,7 @@ public actor DOMWorker {
 - 原文净化规则与现在的 `src/renderer/src/lib/sanitize.ts` 相同（禁 `style / iframe / form / input / button / object / embed`，去掉事件属性）；译文只允许 `a / strong / em / code / sup / sub` 和 http(s) 的 `href`。
 - 译文插入位置与 `BilingualBody.tsx` 相同：`data-verso-lead` 后面；叶子 `li / td / th / dt / dd` 内部末尾；其他块的后面。标题译文加 `verso-zh-heading`。
 - `isInspectable` 只在 Debug 构建打开。
+- `Info.plist` 设 `NSAppTransportSecurity / NSAllowsArbitraryLoads = true`：订阅源、站点图标、正文图片里有 http 地址（如 feeds.feedburner.com），系统默认的 ATS 会拦下（S2 发现）。
 
 ---
 
