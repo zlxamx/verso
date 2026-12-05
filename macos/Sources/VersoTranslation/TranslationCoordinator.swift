@@ -54,6 +54,8 @@ public actor TranslationCoordinator: TranslationService {
     var task: Task<Void, Never>?
     var queue: [[TranslationItem]] = []
     var fatal: VersoError?
+    /// 有视口优先段时，其余批次等视口那批先出一段（或结束）再发，保证屏幕上的段落最先上屏（S3-07）
+    var holdOthers = false
     init(articleId: Int64) { self.articleId = articleId }
   }
 
@@ -228,6 +230,7 @@ public actor TranslationCoordinator: TranslationService {
     let s = (try? settings()) ?? Settings()
     let job = Job(articleId: a.id)
     job.queue = BatchPlanner.batches(items, fastFirst: fastFirst, maxChars: opts.batchChars, maxItems: opts.batchMaxItems)
+    job.holdOthers = fastFirst
     current = job
     jobs[job.token] = job
     let ctx = Context(token: job.token, article: a, seg: seg, key: key, baseUrl: s.baseUrl, model: s.model, style: s.translationStyle)
@@ -249,14 +252,21 @@ public actor TranslationCoordinator: TranslationService {
     guard let job = jobs[ctx.token], !job.queue.isEmpty else { return }
     let n = min(opts.concurrency, job.queue.count)
     await withTaskGroup(of: Void.self) { group in
-      for _ in 0..<n { group.addTask { await self.workerLoop(ctx) } }
+      for i in 0..<n { group.addTask { await self.workerLoop(ctx, index: i) } }
     }
     if let fatal = job.fatal { events.emit(.translationFatal(articleId: ctx.article.id, error: fatal)) }
   }
 
-  private func workerLoop(_ ctx: Context) async {
+  private func workerLoop(_ ctx: Context, index: Int) async {
+    if index > 0 {
+      // 最多等 1.5 秒：视口那批很慢时不拖住整篇
+      for _ in 0..<30 where jobs[ctx.token]?.holdOthers == true && !Task.isCancelled {
+        await opts.sleep(50)
+      }
+    }
     while !Task.isCancelled, let job = jobs[ctx.token], job.fatal == nil, !job.queue.isEmpty {
       let batch = job.queue.removeFirst()
+      defer { job.holdOthers = false }
       do throws(VersoError) {
         try await runBatch(ctx, batch, isResend: false)
       } catch where Self.fatalCodes.contains(error.code) {
@@ -353,6 +363,7 @@ public actor TranslationCoordinator: TranslationService {
     case .block(let b):
       let html = try await worker.restore(text, source: b.source, links: b.links).html
       try repo.saveBlock(articleId: ctx.article.id, hash: b.hash, html: html, model: ctx.model, at: clock.now())
+      jobs[ctx.token]?.holdOthers = false
       failures[ctx.article.id]?[b.id] = nil
       events.emit(.translationBlock(articleId: ctx.article.id, blockId: b.id, block: BlockView(status: .done, html: html)))
     }

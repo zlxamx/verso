@@ -69,7 +69,22 @@ enum Smoke {
     check(firstMs < 4000, "首段在 4 秒内出现")
     check(visible.contains(first), "首段在视口内")
     check(reader.status == .running, "顶栏处于翻译中")
+    // 翻到一半停止：已翻段落都还在页面上（有字、不透明），没有残留骨架；再继续翻完
+    await waitUntil { reader.counts.done >= 20 }
+    reader.stop()
+    await waitUntil { reader.status != .running }
+    try? await Task.sleep(for: .milliseconds(500))
+    let dom = await zhNodes(reader)
+    Log.info("smoke-translate：停止后 \(reader.status.rawValue) \(reader.counts.done)/\(reader.counts.total)，页面 \(dom)")
+    check(reader.status == .partial, "停止后是部分已译")
+    check(dom.contains("\"bad\":[]"), "停止后已翻段落仍显示、无残留骨架")
+    reader.translate()
+    await waitUntil { reader.status == .running }
     for _ in 0..<600 where reader.status == .running { try? await Task.sleep(for: .milliseconds(100)) }
+    try? await Task.sleep(for: .milliseconds(500))  // 等最后几段的淡入动画（0.18 s）走完
+    let domDone = await zhNodes(reader)
+    Log.info("smoke-translate：翻完后页面 \(domDone)")
+    check(domDone.contains("\"bad\":[]"), "翻完后全部译文显示")
     Log.info("smoke-translate：结束 \(reader.status.rawValue) \(reader.counts.done)/\(reader.counts.total)，用时 \(Int(millis(since: t0))) ms")
     check(reader.status == .done, "整篇翻完")
     for mode in ["zh", "original", "bilingual"] {
@@ -92,6 +107,22 @@ enum Smoke {
       check(reader.status == .done && reader.counts.done == reader.counts.total, "切回后译文直接显示")
     }
     if failed { exit(1) }
+  }
+
+  /// 页面上的译文节点：数量，以及空的、半透明的、残留骨架的（前 5 个）
+  static func zhNodes(_ reader: ReaderStore) async -> String {
+    let js = """
+      var bad = [], n = 0
+      document.querySelectorAll('[data-verso-for]').forEach(function (e) {
+        n++
+        var id = e.getAttribute('data-verso-for'), op = getComputedStyle(e).opacity
+        if (e.classList.contains('verso-zh-pending')) bad.push('pending:' + id)
+        else if (!e.classList.contains('verso-zh-failed') && !e.textContent.trim()) bad.push('empty:' + id + ':' + e.className)
+        else if (op !== '1') bad.push('opacity:' + id + ':' + op)
+      })
+      return JSON.stringify({ n: n, bad: bad.slice(0, 5) })
+      """
+    return (await reader.bridge.call(js) as? String) ?? "-"
   }
 
   @MainActor private static var failed = false

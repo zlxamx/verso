@@ -39,7 +39,8 @@ struct TranslationApiKeyRow: View {
         }
       }
       HStack(spacing: 8) {
-        SecureField("sk-…", text: $keyDraft)
+        SecureField("API Key", text: $keyDraft, prompt: Text("sk-…"))
+          .labelsHidden()
           .textFieldStyle(.roundedBorder)
           .font(.system(.body, design: .monospaced))
           .onSubmit(onSave)
@@ -82,7 +83,8 @@ struct TranslationModelRow: View {
     VStack(alignment: .leading, spacing: 6) {
       LabeledContent("模型") {
         HStack(spacing: 6) {
-          TextField("deepseek-flash", text: $modelDraft)
+          TextField("模型", text: $modelDraft, prompt: Text("deepseek-flash"))
+            .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .frame(width: 170)
             .focused(isFocused, equals: .model)
@@ -95,6 +97,8 @@ struct TranslationModelRow: View {
             } label: {
               Image(systemName: "chevron.down")
             }
+            .labelsHidden()
+            .accessibilityLabel("选择模型")
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("选择模型")
@@ -325,7 +329,8 @@ struct UsagePriceGrid: View {
   }
 
   private func priceInput(_ binding: Binding<String>, field: PriceField, label: String) -> some View {
-    TextField("不填", text: binding)
+    TextField("单价", text: binding, prompt: Text("不填"))
+      .labelsHidden()
       .textFieldStyle(.roundedBorder)
       .monospacedDigit()
       .frame(width: 78)

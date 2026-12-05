@@ -56,7 +56,8 @@ struct TranslationSettingsView: View {
   private var baseUrlRow: some View {
     VStack(alignment: .leading, spacing: 4) {
       LabeledContent("接口地址") {
-        TextField("https://api.deepseek.com", text: $baseUrlDraft)
+        TextField("接口地址", text: $baseUrlDraft, prompt: Text("https://api.deepseek.com"))
+          .labelsHidden()
           .textFieldStyle(.roundedBorder)
           .frame(width: 240)
           .focused($focusedField, equals: .baseUrl)
