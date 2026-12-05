@@ -69,6 +69,7 @@
 
   var INSIDE = { LI: 1, TD: 1, TH: 1, DT: 1, DD: 1 }
   var root = null
+  var header = null
   var articleId = null
   var running = false
   var blocks = {}
@@ -170,6 +171,81 @@
     root.classList.toggle('verso-only-zh', mode === 'zh')
   }
 
+  // ---------- 文章头部 ----------
+
+  /** 与 src/renderer/src/lib/originalImage.ts 的 isImageLink 相同 */
+  function isImageLink(href) {
+    if (!href) return false
+    try {
+      var u = new URL(href)
+      return (u.protocol === 'http:' || u.protocol === 'https:') && /\.(?:jpe?g|png|webp|avif|gif)$/i.test(u.pathname)
+    } catch (e) {
+      return false
+    }
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag)
+    if (cls) n.className = cls
+    if (text != null) n.textContent = text
+    return n
+  }
+
+  /** 标题、源、作者、时间：全部用 textContent，不拼 HTML */
+  function renderHeader(h) {
+    header.textContent = ''
+    if (!h) return
+    if (h.title) {
+      var h1 = el('h1', 'verso-title')
+      if (h.url && /^https?:\/\//i.test(h.url)) {
+        var link = el('a', null, h.title)
+        link.setAttribute('href', h.url)
+        h1.appendChild(link)
+      } else {
+        h1.textContent = h.title
+      }
+      header.appendChild(h1)
+    }
+    if (h.titleZh) {
+      var zh = el('div', 'verso-title-zh', h.titleZh)
+      zh.lang = 'zh-CN'
+      header.appendChild(zh)
+    }
+    var meta = el('div', 'verso-meta')
+    if (h.feedTitle) {
+      var feed = el('button', 'verso-meta-feed')
+      feed.type = 'button'
+      feed.setAttribute('data-verso-action', 'feed')
+      feed.setAttribute('data-feed-id', String(h.feedId))
+      feed.title = '查看「' + h.feedTitle + '」的全部文章'
+      if (h.feedIcon && /^https?:\/\//i.test(h.feedIcon)) {
+        var icon = el('img', 'verso-meta-icon')
+        icon.setAttribute('src', h.feedIcon)
+        icon.setAttribute('alt', '')
+        icon.setAttribute('referrerpolicy', 'no-referrer')
+        icon.onerror = function () { icon.remove() }
+        feed.appendChild(icon)
+      }
+      feed.appendChild(el('span', null, h.feedTitle))
+      meta.appendChild(feed)
+    }
+    if (h.author) meta.appendChild(el('span', 'verso-meta-author', h.author))
+    var date = el('span', 'verso-meta-date', h.dateText)
+    if (h.dateTitle) date.title = h.dateTitle
+    meta.appendChild(date)
+    if (h.readingText) meta.appendChild(el('span', 'verso-meta-reading', h.readingText))
+    header.appendChild(meta)
+    if (h.summaryOnly) {
+      var box = el('div', 'verso-summary-only')
+      box.appendChild(el('span', null, '这篇只提供了摘要。'))
+      var btn = el('button', null, '抓取全文')
+      btn.type = 'button'
+      btn.setAttribute('data-verso-action', 'fulltext')
+      box.appendChild(btn)
+      header.appendChild(box)
+    }
+  }
+
   // ---------- 事件 ----------
 
   document.addEventListener(
@@ -187,11 +263,21 @@
         }
         return
       }
+      var action = t.closest && t.closest('[data-verso-action]')
+      if (action) {
+        e.preventDefault()
+        var kind = action.getAttribute('data-verso-action')
+        if (kind === 'feed') post({ type: 'openFeed', feedId: Number(action.getAttribute('data-feed-id')) })
+        else if (kind === 'fulltext') post({ type: 'fetchFullText' })
+        return
+      }
       var a = t.closest && t.closest('a[href]')
       var img = t.tagName === 'IMG' ? t : null
-      if (img && !a) {
+      // 与 Reader.tsx 相同：普通链接里的图片照旧去浏览器；没有链接或链接指向原图文件时打开预览
+      var linkHref = a ? a.getAttribute('href') : null
+      if (img && (!a || isImageLink(linkHref))) {
         e.preventDefault()
-        post({ type: 'openImage', src: img.currentSrc || img.src, srcset: img.getAttribute('srcset') || '', linkHref: null })
+        post({ type: 'openImage', src: img.currentSrc || img.getAttribute('src') || '', srcset: img.getAttribute('srcset') || '', linkHref: linkHref })
         return
       }
       if (a) {
@@ -211,6 +297,7 @@
       running = !!a.running
       blocks = a.blocks || {}
       inserted.clear()
+      renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
       setModeClass(a.mode || 'bilingual')
@@ -250,8 +337,8 @@
       var s = document.documentElement.style
       if (a.font) s.setProperty('--reader-font', a.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)')
       if (a.fontSize) s.setProperty('--reader-font-size', a.fontSize + 'px')
-      if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.6', normal: '1.75', relaxed: '1.9' }[a.lineHeight] || '1.75')
-      if (a.accent) s.setProperty('--color-accent', a.accent)
+      if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.75', relaxed: '1.9' }[a.lineHeight] || '1.75')
+      if (a.accent) document.documentElement.setAttribute('data-accent', a.accent)
       document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
       document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
     },
@@ -272,7 +359,8 @@
     },
 
     scrollPage: function (dir) {
-      window.scrollBy({ top: (dir === 'up' ? -1 : 1) * window.innerHeight * 0.85, behavior: 'smooth' })
+      var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+      window.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.round(window.innerHeight * 0.82), behavior: smooth ? 'smooth' : 'auto' })
     },
 
     setPrintMode: function (on) {
@@ -291,6 +379,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     root = document.getElementById('verso-article')
+    header = document.getElementById('verso-header')
     post({ type: 'ready' })
   })
 })()

@@ -35,7 +35,7 @@ let package = Package(
       name: "VersoApp",
       dependencies: [
         "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation", "VersoPlayer",
-        .product(name: "NukeUI", package: "Nuke")
+        .product(name: "Nuke", package: "Nuke"), .product(name: "NukeUI", package: "Nuke")
       ],
       exclude: ["Resources"],
       swiftSettings: strict + [.defaultIsolation(MainActor.self)]

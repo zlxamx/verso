@@ -1,29 +1,30 @@
-// 原型专用（S0）：ReaderStore 和 verso-tool fulltext 在用。正式实现是 FullTextService（WebHelpers.swift）。
+// verso-tool fulltext 的探针（S0-06 起用，S2 从 VersoFeeds 移到这里）：只抓取并抽取，不写库。正式实现是 FullTextService（WebHelpers.swift）。
 
-public import Foundation
-public import VersoDOM
-public import VersoModels
+import Foundation
+import VersoDOM
+import VersoFeeds
+import VersoModels
 
 // 文案常量见 WebHelpers.swift 的 fullTextFailedMessage
 
-public struct FullTextResult: Sendable {
-  public var finalURL: String
-  public var title: String?
-  public var contentHtml: String
-  public var fetchMs: Int
-  public var extractMs: Int
+struct FullTextResult: Sendable {
+  var finalURL: String
+  var title: String?
+  var contentHtml: String
+  var fetchMs: Int
+  var extractMs: Int
 }
 
-public struct FullTextExtractor: Sendable {
+struct FullTextExtractor: Sendable {
   let worker: DOMWorker
   let session: URLSession
 
-  public init(worker: DOMWorker, session: URLSession = .shared) {
+  init(worker: DOMWorker, session: URLSession = .shared) {
     self.worker = worker
     self.session = session
   }
 
-  public func extract(_ articleURL: String) async throws(VersoError) -> FullTextResult {
+  func extract(_ articleURL: String) async throws(VersoError) -> FullTextResult {
     guard let url = URL(string: articleURL), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
       throw VersoError(.fulltextFailed, fullTextFailedMessage, detail: "article url is missing or invalid")
     }

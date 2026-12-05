@@ -1,0 +1,93 @@
+// 正文栏：单例 WKWebView（ReaderBridge 持有，视图重建不重新加载页面）+ 工具栏。
+// 没选文章时盖一层占位；换文章时旧文章留着直到新文章上屏，不白屏。
+
+import SwiftUI
+import VersoModels
+import WebKit
+
+struct ReaderColumn: View {
+  let app: AppStore
+  private var reader: ReaderStore { app.reader }
+
+  var body: some View {
+    ZStack {
+      ReaderWebView(bridge: reader.bridge)
+        .opacity(reader.article == nil ? 0 : 1)
+        .accessibilityLabel("正文")
+      placeholder
+    }
+    .toolbar { ReaderToolbar(app: app) }
+  }
+
+  @ViewBuilder private var placeholder: some View {
+    if reader.article == nil {
+      if let error = reader.error {
+        PlaceholderView(systemImage: "exclamationmark.triangle", text: error)
+      } else if reader.loadingId != nil {
+        ProgressView().controlSize(.small)
+      } else {
+        PlaceholderView(systemImage: "book", text: "选择一篇文章开始阅读")
+      }
+    }
+  }
+}
+
+/// 把单例 WKWebView 放进 SwiftUI
+struct ReaderWebView: NSViewRepresentable {
+  let bridge: ReaderBridge
+  func makeNSView(context: Context) -> WKWebView { bridge.webView }
+  func updateNSView(_ nsView: WKWebView, context: Context) {}
+}
+
+private struct ReaderToolbar: ToolbarContent {
+  let app: AppStore
+  private var reader: ReaderStore { app.reader }
+
+  var body: some ToolbarContent {
+    // 没打开文章时也放出（禁用的）按钮，工具栏布局不跳动
+    ToolbarItemGroup(placement: .primaryAction) {
+      let a = reader.article
+      Button { if let a { app.list.toggleRead(a.id) } } label: {
+        Label(a?.item.isRead == false ? "标为已读" : "标为未读", systemImage: a?.item.isRead == false ? "circle.inset.filled" : "circle")
+      }
+      .help(a?.item.isRead == false ? "标为已读（M）" : "标为未读（M）")
+      .disabled(a == nil)
+      Button { if let a { app.list.toggleStar(a.id) } } label: {
+        Label(a?.item.isStarred == true ? "取消星标" : "添加星标", systemImage: a?.item.isStarred == true ? "star.fill" : "star")
+      }
+      .help(a?.item.isStarred == true ? "取消星标（S）" : "添加星标（S）")
+      .disabled(a == nil)
+      fullTextButton(a)
+      Button { app.openExternal(a?.url) } label: { Label("在浏览器中打开", systemImage: "safari") }
+        .help("在浏览器中打开（V）").disabled(a?.url == nil)
+      Button { if let a { app.copyArticleLink(a.id) } } label: { Label("复制链接", systemImage: "link") }
+        .help("复制链接").disabled(a?.url == nil)
+      moreMenu(a)
+    }
+  }
+
+  @ViewBuilder private func fullTextButton(_ a: Article?) -> some View {
+    let label = a?.isFullText == true ? "重新抓取全文" : "抓取全文"
+    Button { reader.fetchFullText() } label: {
+      if reader.fetchingFullText { ProgressView().controlSize(.small) } else { Label(label, systemImage: "doc.text") }
+    }
+    .help(label).accessibilityLabel(label)
+    .disabled(a?.url == nil || reader.fetchingFullText)
+  }
+
+  private func moreMenu(_ a: Article?) -> some View {
+    Menu {
+      if let a, !ArticleListStore.isUntitled(a.item.title) {
+        Button("复制标题") { app.copy(a.item.title, done: "已复制标题") }
+      }
+      if let feed = reader.feed {
+        Button("查看「\(feed.title)」全部文章") { app.select(.feed(feed.id)) }
+        Button("编辑订阅…") { app.editingFeed = feed }
+      }
+    } label: {
+      Label("更多操作", systemImage: "ellipsis.circle")
+    }
+    .help("更多操作")
+    .disabled(a == nil)
+  }
+}

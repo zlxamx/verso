@@ -1,16 +1,18 @@
-// 依赖装配。S0：只打开 VERSO_DB 指向的库副本，绝不碰正在使用的库。
+// 依赖装配：打开库、建 DOMWorker、装配 FeedsKit 和设置服务。
+// 开发期只打开 VERSO_DB 指向的库副本（make dev / make smoke 指向 .local/），绝不碰正在使用的库。
 
 import Foundation
 import VersoDOM
+import VersoFeeds
 import VersoModels
 import VersoStorage
 
-@Observable
 final class AppEnvironment {
-  let db: LibraryDatabase?
-  let articles: ArticleRepository?
-  let worker: DOMWorker?
-  let secrets: any SecretStoring = KeychainSecretStore()
+  let kit: FeedsKit?
+  let settings: LiveSettingsService?
+  let events = LocalEventBus()
+  /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
+  let readerWorker: DOMWorker?
   let startupError: String?
   let smokePath: String?
 
@@ -18,22 +20,41 @@ final class AppEnvironment {
     // 截图路径走环境变量：命令行里的裸参数会被 AppKit 当成「要打开的文件」，SwiftUI 就不建默认窗口
     smokePath = ProcessInfo.processInfo.environment["VERSO_SMOKE"]
     var problems: [String] = []
-    var worker: DOMWorker?
-    do { worker = try DOMWorker(bundle: .main) } catch { problems.append("dom-worker：\(error.message) \(error.detail ?? "")") }
-    var db: LibraryDatabase?
+    var refreshWorker: DOMWorker?
+    var readerWorker: DOMWorker?
+    do {
+      refreshWorker = try DOMWorker(bundle: .main)
+      readerWorker = try DOMWorker(bundle: .main)
+    } catch {
+      problems.append("dom-worker：\(error.message) \(error.detail ?? "")")
+    }
+    let db = Self.openDatabase(&problems)
+    if let db, let refreshWorker {
+      kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
+      settings = LiveSettingsService(db, secrets: KeychainSecretStore())
+    } else {
+      kit = nil
+      settings = nil
+    }
+    self.readerWorker = readerWorker
+    startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
+    Log.info("启动：db=\(ProcessInfo.processInfo.environment["VERSO_DB"] ?? "") \(startupError ?? "")")
+  }
+
+  private static func openDatabase(_ problems: inout [String]) -> LibraryDatabase? {
     let path = ProcessInfo.processInfo.environment["VERSO_DB"] ?? ""
     let real = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso/rss.db").path
     if path.isEmpty {
-      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 macos/.local/work.db 副本）。")
-    } else if URL(filePath: path).standardizedFileURL.path == URL(filePath: real).standardizedFileURL.path {
-      problems.append("S0 原型不允许打开正在使用的库：\(path)")
-    } else {
-      do { db = try LibraryDatabase.open(path: path) } catch { problems.append("数据库：\(error.detail ?? error.message)") }
+      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 macos/.local/ 里的库副本）。")
+      return nil
     }
-    self.worker = worker
-    self.db = db
-    self.articles = db.map(ArticleRepository.init)
-    self.startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
-    Log.info("启动：db=\(path) worker=\(worker != nil) \(startupError ?? "")")
+    if URL(filePath: path).standardizedFileURL.path == URL(filePath: real).standardizedFileURL.path {
+      problems.append("开发版不允许打开正在使用的库：\(path)")
+      return nil
+    }
+    do { return try LibraryDatabase.open(path: path) } catch {
+      problems.append("数据库：\(error.detail ?? error.message)")
+      return nil
+    }
   }
 }

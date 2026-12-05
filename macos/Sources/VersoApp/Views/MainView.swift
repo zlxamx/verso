@@ -1,33 +1,88 @@
+// 主窗口：NavigationSplitView 三栏（侧栏 256 / 列表 340 / 正文自适应），速览模式换成两栏（侧栏 + 宽列表）。
+// 提示条、图片查看层、添加 / 编辑订阅面板都挂在这里。
+
 import SwiftUI
+import VersoModels
 
 struct MainView: View {
-  let env: AppEnvironment
-  @State private var list: ArticleListStore
-  @State private var reader: ReaderStore
-  @State private var showSettings = false
-
-  init(env: AppEnvironment) {
-    self.env = env
-    _list = State(initialValue: ArticleListStore(repo: env.articles))
-    _reader = State(initialValue: ReaderStore(env: env))
-  }
+  @Bindable var app: AppStore
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    NavigationSplitView {
-      ArticleListView(store: list)
-        .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
+    Group {
+      if app.skimMode { skimLayout } else { threeColumns }
+    }
+    .frame(minWidth: 1000, minHeight: 600)
+    .overlay(alignment: .bottom) { toast }
+    .overlay { if let item = app.image { ImageViewerOverlay(item: item) { app.image = nil } } }
+    .overlay { if let e = app.env.startupError { StartupErrorView(text: e) } }
+    .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: app.toast)
+    .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.15), value: app.image)
+    .transaction { if app.settings.reduceMotion { $0.disablesAnimations = true } }
+    .tint(app.settings.accentColor.color(dark: scheme == .dark))
+    .modifier(FeedSheets(app: app))
+    .background(WindowAccessor { KeyboardShortcuts.shared.mainWindow = $0 })
+    .task { await app.observeAll() }
+  }
+
+  private var threeColumns: some View {
+    NavigationSplitView(columnVisibility: $app.columnVisibility) {
+      SidebarView(app: app).navigationSplitViewColumnWidth(min: 190, ideal: 256, max: 360)
+    } content: {
+      ArticleListColumn(app: app, skim: false).navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 520)
     } detail: {
-      ReaderView(store: reader, showSettings: $showSettings)
+      ReaderColumn(app: app)
     }
-    .overlay { if let e = env.startupError { StartupErrorView(text: e) } }
-    .sheet(isPresented: $showSettings) { SettingsSheet(secrets: env.secrets) }
-    .onChange(of: list.selection) { _, id in
-      if let id { Task { await reader.open(id) } }
+  }
+
+  private var skimLayout: some View {
+    NavigationSplitView(columnVisibility: $app.columnVisibility) {
+      SidebarView(app: app).navigationSplitViewColumnWidth(min: 190, ideal: 256, max: 360)
+    } detail: {
+      ArticleListColumn(app: app, skim: true)
     }
-    .task {
-      list.select(scope: .all)
-      if let path = env.smokePath { await Smoke.run(list: list, reader: reader, output: path) }
+  }
+
+  @ViewBuilder private var toast: some View {
+    if let t = app.toast {
+      ToastView(toast: t, onAction: app.runToastAction, onDismiss: app.dismissToast)
+        .padding(.bottom, 20)
+        .id(t.id)
     }
+  }
+}
+
+/// 添加订阅、编辑订阅面板
+private struct FeedSheets: ViewModifier {
+  @Bindable var app: AppStore
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(isPresented: $app.showAddFeed) {
+        if let kit = app.env.kit {
+          AddFeedSheet(
+            feeds: kit.feeds, folderService: kit.folders, folders: app.tree.folders,
+            onAdded: app.feedAdded,
+            onShowExisting: { id in
+              app.showAddFeed = false
+              app.select(.feed(id))
+            })
+        }
+      }
+      .sheet(item: $app.editingFeed) { feed in
+        if let kit = app.env.kit {
+          EditFeedSheet(
+            feed: feed, feeds: kit.feeds, folderService: kit.folders, folders: app.tree.folders,
+            onSaved: { f in
+              app.editingFeed = nil
+              app.show("已保存「\(f.title)」")
+            },
+            onRemoved: { f in
+              app.editingFeed = nil
+              app.show("已取消订阅 \(f.title)")
+            })
+        }
+      }
   }
 }
 
@@ -39,4 +94,15 @@ struct StartupErrorView: View {
       .background(.regularMaterial, in: .rect(cornerRadius: 10))
       .textSelection(.enabled)
   }
+}
+
+/// 拿到 SwiftUI 视图所在的 NSWindow（快捷键只在主窗口生效）
+struct WindowAccessor: NSViewRepresentable {
+  let onWindow: (NSWindow?) -> Void
+  func makeNSView(context: Context) -> NSView {
+    let v = NSView()
+    DispatchQueue.main.async { [weak v] in onWindow(v?.window) }
+    return v
+  }
+  func updateNSView(_ nsView: NSView, context: Context) {}
 }

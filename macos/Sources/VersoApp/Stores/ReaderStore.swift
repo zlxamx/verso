@@ -1,238 +1,180 @@
-// 单页阅读器（S0 原型）：打开文章 → DOMWorker 切段 → 挂上缓存译文 → 交给 WKWebView。
-// 翻译：视口优先分批，3 批并发，SSE 流式逐段上屏。S0 不写库（S3 接 TranslationService）。
+// 阅读页：打开文章 → DOMWorker 切段 → VersoReader.loadArticle（单例 WKWebView，不重新加载页面）→ 标为已读。
+// S2 不做翻译：blocks 传空，桥接接口（applyBlock / setRunning / setMode / setPrintMode）保持完整，S3 接 TranslationService。
 
 import AppKit
 import Foundation
 import VersoDOM
-import VersoFeeds
 import VersoModels
-import VersoStorage
-import VersoTranslation
 
+@MainActor
 @Observable
 final class ReaderStore {
+  weak var app: AppStore?
   let bridge = ReaderBridge()
+  private let articles: (any ArticleService)?
+  private let worker: DOMWorker?
+
   private(set) var article: Article?
-  private(set) var running = false
-  private(set) var status = ""
-  private(set) var metrics: [String] = []
-  private(set) var banner: String?
-  var mode: ReadMode = .bilingual
+  private(set) var loadingId: Int64?
+  private(set) var error: String?
+  private(set) var fetchingFullText = false
+  /// 最近一次打开的耗时（S2-16 记录）
+  private(set) var lastOpenMs: Double?
+  private var openTask: Task<Void, Never>?
+  /// 最近切过段的文章（按正文缓存，正文变了自动失效）；J/K 的下一篇会提前切好
+  @ObservationIgnored private var segCache: [(id: Int64, html: String, seg: Segmented)] = []
+  @ObservationIgnored private var prefetchTask: Task<Void, Never>?
 
-  private var segmented: Segmented?
-  private var blocks: [String: BlockView] = [:]
-  private var job: Task<Void, Never>?
-  private var translateStart: ContinuousClock.Instant?
-  private var firstBlockMs: Double?
-  private let env: AppEnvironment
-
-  init(env: AppEnvironment) {
-    self.env = env
-    bridge.onRetryBlock = { [weak self] id in self?.retry(id) }
+  init(articles: (any ArticleService)?, worker: DOMWorker?) {
+    self.articles = articles
+    self.worker = worker
+    bridge.onMessage = { [weak self] msg in self?.handle(msg) }
   }
 
-  var isIdle: Bool { !running }
-  var translatable: Int { segmented?.blocks.filter { !$0.skipped }.count ?? 0 }
-  var doneCount: Int { blocks.values.filter { $0.status == .done }.count }
+  var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
 
-  // MARK: - 打开文章
+  // MARK: - 打开
 
-  func open(_ id: Int64) async {
-    stop()
-    guard let repo = env.articles else { return }
-    let t0 = ContinuousClock.now
-    do {
-      let a = try repo.get(id)
-      await show(a, cached: try repo.translations(articleId: id), t0: t0)
-    } catch {
-      banner = "打开文章失败：\(error.message)"
-    }
-  }
-
-  private func show(_ a: Article, cached: [String: String], t0: ContinuousClock.Instant) async {
-    guard let worker = env.worker else { return }
-    article = a
-    banner = nil
-    do {
-      let seg = try await worker.segment(a.contentHtml)
-      let segMs = millis(since: t0)
-      segmented = seg
-      blocks = [:]
-      for b in seg.blocks where !b.skipped {
-        if let html = cached[b.hash] { blocks[b.id] = BlockView(status: .done, html: html) }
-      }
-      await bridge.loadArticle(.init(articleId: a.id, segmentedHtml: seg.segmentedHtml, blocks: blocks, running: false, mode: mode.rawValue, lang: "en"))
-      metrics = [String(format: "打开：切段 %.0f ms，总计 %.0f ms（%d 段，缓存译文 %d 段）", segMs, millis(since: t0), seg.blocks.count, blocks.count)]
-      updateStatus()
-      Log.info(metrics[0])
-    } catch {
-      banner = "切段失败：\(error.detail ?? error.message)"
-    }
-  }
-
-  // MARK: - 翻译
-
-  /// override：只给 make smoke 的模拟服务器用（不读钥匙串、不读设置里的接口地址）
-  func translate(override: (baseUrl: String, key: String)? = nil) {
-    guard !running, let a = article, let seg = segmented else { return }
-    var key: String? = override?.key
-    if key == nil {
-      do { key = try env.secrets.read() } catch {
-        banner = error.message
-        return
-      }
-    }
-    guard let key, !key.isEmpty else {
-      banner = "还没有设置 API Key。点右上角「设置」填写。"
+  func open(_ id: Int64?) {
+    openTask?.cancel()
+    prefetchTask?.cancel()
+    error = nil
+    guard let id else {
+      article = nil
+      loadingId = nil
       return
     }
-    guard var cfg = try? env.db?.translationConfig() else { return }
-    if let o = override { cfg.baseUrl = o.baseUrl }
-    running = true
-    banner = nil
-    translateStart = .now
-    firstBlockMs = nil
-    job = Task { await self.run(a, seg, key: key, cfg: cfg) }
+    loadingId = id
+    openTask = Task { await load(id, markRead: true) }
   }
 
-  private func run(_ a: Article, _ seg: Segmented, key: String, cfg: TranslationConfig) async {
-    let priority = await bridge.visibleBlockIds()
-    let todo = seg.blocks.filter { !$0.skipped && blocks[$0.id]?.status != .done }
-    for b in todo { blocks[b.id] = BlockView(status: .pending) }
-    await bridge.applyBlocks(Dictionary(uniqueKeysWithValues: todo.map { ($0.id, BlockView(status: .pending)) }), running: true)
-    updateStatus()
-    let batches = BatchPlanner.plan(seg.blocks, todo: todo, priority: priority)
-    Log.info("开始翻译《\(a.item.title.prefix(30))》：\(todo.count) 段，\(batches.count) 批，视口优先 \(priority.count) 段")
-    let style = TranslationStyle(rawValue: cfg.style) ?? .fluent
-    await withTaskGroup(of: Void.self) { group in
-      var it = batches.makeIterator()
-      for _ in 0..<3 { if let b = it.next() { group.addTask { await self.runBatch(b, a, key, cfg, style) } } }
-      while await group.next() != nil {
-        if Task.isCancelled { break }
-        if let b = it.next() { group.addTask { await self.runBatch(b, a, key, cfg, style) } }
+  private func load(_ id: Int64, markRead: Bool) async {
+    guard let articles, let worker else { return }
+    let t0 = ContinuousClock.now
+    do throws(VersoError) {
+      var a = try await articles.get(id)
+      let seg = try await segment(a, worker)
+      let segMs = millis(since: t0)
+      guard !Task.isCancelled else { return }
+      if markRead, !a.item.isRead {
+        a.item.isRead = true
+        app?.list.setRead(id, true)
       }
-    }
-    finish()
-  }
-
-  private func runBatch(_ batch: Batch, _ a: Article, _ key: String, _ cfg: TranslationConfig, _ style: TranslationStyle) async {
-    let items = batch.blocks.map { PromptItem(id: $0.id, text: $0.source) }
-    let req = ChatRequest(
-      baseUrl: cfg.baseUrl, apiKey: key, model: cfg.model,
-      messages: Prompt.messages(style: style, title: a.item.title, prevContext: batch.prevContext, items: items), json: true, stream: true)
-    let seen = SeenIds()
-    let byId = Dictionary(uniqueKeysWithValues: batch.blocks.map { ($0.id, $0) })
-    do {
-      let res = try await DeepSeekClient().chat(req) { id, text in
-        guard let block = byId[id], seen.insert(id) else { return }
-        Task { @MainActor in await self.receive(block, text) }
-      }
-      let parsed = (try? parseTranslations(res.content)) ?? [:]
-      for b in batch.blocks where !seen.contains(b.id) {
-        if let t = parsed[b.id] { await receive(b, t) } else { await fail(b, VersoError(.upstream, "模型漏掉了这一段。")) }
-      }
+      let payload = ReaderBridge.LoadPayload(
+        articleId: a.id, segmentedHtml: seg.segmentedHtml, blocks: [:], running: false, mode: "bilingual", lang: "en",
+        header: header(for: a))
+      await bridge.loadArticle(payload)
+      guard !Task.isCancelled else { return }
+      article = a
+      loadingId = nil
+      lastOpenMs = millis(since: t0)
+      Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段）", id, segMs, lastOpenMs!, seg.blocks.count))
+      prefetchNeighbor(of: id)
     } catch {
-      if error.code == .cancelled || Task.isCancelled { return }
-      if error.code == .auth || error.code == .balance {
-        banner = error.message
-        job?.cancel()
-        return
+      guard !Task.isCancelled else { return }
+      loadingId = nil
+      article = nil
+      self.error = error.message
+    }
+  }
+
+  private func segment(_ a: Article, _ worker: DOMWorker) async throws(VersoError) -> Segmented {
+    if let hit = segCache.first(where: { $0.id == a.id && $0.html == a.contentHtml }) { return hit.seg }
+    let seg = try await worker.segment(a.contentHtml)
+    segCache.removeAll { $0.id == a.id }
+    segCache.append((a.id, a.contentHtml, seg))
+    if segCache.count > 8 { segCache.removeFirst() }
+    return seg
+  }
+
+  /// 打开后顺手把列表里的下一篇切好（JSContext 串行，只预取一篇，避免挡住用户的下一次点击太久）
+  private func prefetchNeighbor(of id: Int64) {
+    prefetchTask?.cancel()
+    guard let rows = app?.list.rows, let i = rows.firstIndex(where: { $0.id == id }), i + 1 < rows.count,
+      let articles, let worker
+    else { return }
+    let next = rows[i + 1].id
+    prefetchTask = Task {
+      try? await Task.sleep(for: .milliseconds(150))
+      guard !Task.isCancelled, let a = try? await articles.get(next) else { return }
+      _ = try? await segment(a, worker)
+    }
+  }
+
+  private func header(for a: Article) -> ReaderBridge.Header {
+    let f = app?.feedsById[a.item.feedId]
+    let untitled = ArticleListStore.isUntitled(a.item.title)
+    let reading: String
+    if let audio = a.item.audio {
+      reading = (audio.durationSec ?? 0) > 0 ? Self.humanDuration(audio.durationSec!) : ""
+    } else {
+      reading = "预计阅读 \(max(1, Int((Double(a.wordCount) / 230).rounded()))) 分钟"
+    }
+    return ReaderBridge.Header(
+      title: untitled ? "" : a.item.title, titleZh: untitled ? nil : a.item.titleZh, url: a.url,
+      feedId: f?.id, feedTitle: f?.title, feedIcon: f?.iconUrl, author: a.author,
+      dateText: TimeText.relative(a.item.publishedAt), dateTitle: TimeText.fullDate(a.item.publishedAt), readingText: reading,
+      summaryOnly: !a.isFullText && a.wordCount < 80 && a.url != nil)
+  }
+
+  static func humanDuration(_ sec: Int) -> String {
+    let total = max(1, Int((Double(sec) / 60).rounded()))
+    let h = total / 60, m = total % 60
+    if h <= 0 { return "\(total) 分钟" }
+    return m > 0 ? "\(h) 小时 \(m) 分钟" : "\(h) 小时"
+  }
+
+  // MARK: - 状态同步（列表改了已读/星标时调用）
+
+  func patch(_ id: Int64, read: Bool?, starred: Bool?) {
+    guard article?.id == id else { return }
+    if let read { article?.item.isRead = read }
+    if let starred { article?.item.isStarred = starred }
+  }
+
+  // MARK: - 操作
+
+  func fetchFullText() {
+    guard let articles, let a = article, a.url != nil, !fetchingFullText else { return }
+    fetchingFullText = true
+    Task {
+      defer { fetchingFullText = false }
+      do throws(VersoError) {
+        _ = try await articles.fetchFullText(a.id)
+        app?.show("已抓取全文")
+        if article?.id == a.id { await load(a.id, markRead: false) }
+      } catch {
+        app?.show(error.message, action: "在浏览器中打开") { self.app?.openExternal(a.url) }
       }
-      for b in batch.blocks where !seen.contains(b.id) { await fail(b, error) }
     }
   }
 
-  private func receive(_ block: SegBlock, _ text: String) async {
-    guard running, let worker = env.worker else { return }
-    let html = (try? await worker.restore(text, source: block.source, links: block.links).html) ?? text
-    let view = BlockView(status: .done, html: html)
-    blocks[block.id] = view
-    await bridge.applyBlock(block.id, view, running: true)
-    if firstBlockMs == nil, let t0 = translateStart {
-      firstBlockMs = millis(since: t0)
-      let line = String(format: "首段译文：%.2f 秒（%@）", firstBlockMs! / 1000, block.id)
-      metrics.append(line)
-      Log.info(line)
-    }
-    updateStatus()
+  func scrollPage(up: Bool) {
+    Task { await bridge.scrollPage(up: up) }
   }
 
-  private func fail(_ block: SegBlock, _ error: VersoError) async {
-    let view = BlockView(status: .failed, error: error)
-    blocks[block.id] = view
-    await bridge.applyBlock(block.id, view, running: running)
-    Log.error("段落 \(block.id) 翻译失败：\(error.code.rawValue) \(error.message)")
+  func applyAppearance(_ s: VersoModels.Settings) {
+    let a = ReaderBridge.Appearance(
+      font: s.readerFont.rawValue, fontSize: s.readerFontSize, lineHeight: s.readerLineHeight.rawValue,
+      accent: s.accentColor.rawValue, quoteStyle: s.translationQuoteStyle, scheme: s.theme.rawValue, reduceMotion: s.reduceMotion)
+    Task { await bridge.setAppearance(a) }
   }
 
-  private func retry(_ id: String) {
-    Log.info("重试 \(id)（S3 实现单段重试）")
-  }
+  // MARK: - 阅读页消息
 
-  func stop() {
-    job?.cancel()
-    job = nil
-    if running { finish() }
-  }
-
-  private func finish() {
-    guard running else { return }
-    running = false
-    for (id, b) in blocks where b.status == .pending { blocks[id] = nil }
-    Task { await bridge.setRunning(false) }
-    if let t0 = translateStart { metrics.append(String(format: "翻译结束：%.1f 秒，完成 %d/%d 段", millis(since: t0) / 1000, doneCount, translatable)) }
-    updateStatus()
-  }
-
-  private func updateStatus() {
-    status = running ? "正在翻译 \(doneCount)/\(translatable) 段" : (translatable == 0 ? "" : "已译 \(doneCount)/\(translatable) 段")
-  }
-
-  // MARK: - 模式、PDF、全文
-
-  func setMode(_ m: ReadMode) async {
-    mode = m
-    if let r = await bridge.setMode(m) {
-      let line = String(format: "切换到「%@」：锚点段落 %@ 位移 %.1f px%@", m.label, r.anchorId, r.shift, r.clampedAtBottom ? "（已到页面底部，无法补偿）" : "")
-      metrics.append(line)
-      Log.info(line)
+  private func handle(_ msg: ReaderBridge.Message) {
+    switch msg {
+    case .openImage(let src, let srcset, let linkHref):
+      guard let pick = SrcsetParser.pickOriginalImage(src: src, srcset: srcset, linkHref: linkHref),
+        let url = URL(string: pick.src)
+      else { return }
+      app?.image = ImageViewerItem(src: url, fallback: URL(string: pick.fallback))
+    case .openFeed(let id):
+      app?.select(.feed(id))
+    case .fetchFullText:
+      fetchFullText()
+    case .retryBlock(let id):
+      Log.info("重试段落 \(id)（S3 实现）")
     }
   }
-
-  func exportPDF() async {
-    guard let a = article else { return }
-    let panel = NSSavePanel()
-    panel.allowedContentTypes = [.pdf]
-    panel.nameFieldStringValue = "\(a.item.title.prefix(60)).pdf"
-    guard await panel.begin() == .OK, let url = panel.url else { return }
-    do {
-      try await bridge.exportPDF(to: url)
-      metrics.append("已导出 PDF：\(url.lastPathComponent)")
-    } catch {
-      banner = "导出 PDF 失败：\(error.localizedDescription)"
-    }
-  }
-
-  func fetchFullText(url override: String? = nil) async {
-    guard let a = article, let worker = env.worker, let url = override ?? a.url else { return }
-    status = "正在抓取全文…"
-    do {
-      let r = try await FullTextExtractor(worker: worker).extract(url)
-      var copy = a
-      copy.contentHtml = r.contentHtml
-      copy.isFullText = true
-      await show(copy, cached: [:], t0: .now)
-      metrics.append("全文抽取：抓取 \(r.fetchMs) ms，抽取 \(r.extractMs) ms，\(r.contentHtml.utf8.count / 1024) KB（未保存）")
-    } catch {
-      banner = "\(error.message)（\(error.detail ?? "")）"
-      updateStatus()
-    }
-  }
-}
-
-/// 流式回调在网络线程上，用锁记下已回调的 id
-nonisolated final class SeenIds: @unchecked Sendable {
-  private let lock = NSLock()
-  private var ids = Set<String>()
-  func insert(_ id: String) -> Bool { lock.withLock { ids.insert(id).inserted } }
-  func contains(_ id: String) -> Bool { lock.withLock { ids.contains(id) } }
 }

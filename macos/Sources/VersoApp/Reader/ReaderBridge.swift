@@ -5,24 +5,21 @@ import AppKit
 import VersoModels
 import WebKit
 
-enum ReadMode: String, CaseIterable, Identifiable {
-  case bilingual, zh, original
-  var id: String { rawValue }
-  var label: String {
-    switch self {
-    case .bilingual: "对照"
-    case .zh: "译文"
-    case .original: "原文"
-    }
-  }
-}
-
 @MainActor
 final class ReaderBridge: NSObject {
   let webView: WKWebView
   private(set) var isReady = false
   private var readyWaiters: [CheckedContinuation<Void, Never>] = []
-  var onRetryBlock: ((String) -> Void)?
+  private var lastAppearance: Appearance?
+  var onMessage: ((Message) -> Void)?
+
+  /// JS → Swift（§4.2）
+  enum Message {
+    case openImage(src: String, srcset: String, linkHref: String?)
+    case retryBlock(String)
+    case openFeed(Int64)
+    case fetchFullText
+  }
 
   override init() {
     let config = WKWebViewConfiguration()
@@ -30,11 +27,12 @@ final class ReaderBridge: NSObject {
     config.websiteDataStore = .nonPersistent()
     let controller = WKUserContentController()
     config.userContentController = controller
-    webView = WKWebView(frame: .zero, configuration: config)
+    webView = ReaderWKWebView(frame: .zero, configuration: config)
     super.init()
     controller.add(WeakMessageHandler(self), name: "verso")
     webView.navigationDelegate = self
     webView.setValue(false, forKey: "drawsBackground")
+    webView.allowsMagnification = false
     #if DEBUG
       webView.isInspectable = true
     #endif
@@ -64,6 +62,21 @@ final class ReaderBridge: NSObject {
     (try? String(decoding: JSONEncoder().encode(value), as: UTF8.self)) ?? "null"
   }
 
+  /// 文章头部（标题、源、作者、时间、阅读时长）：由 reader-bridge.js 用 textContent 生成，不经过 HTML 拼接
+  struct Header: Encodable {
+    var title: String
+    var titleZh: String?
+    var url: String?
+    var feedId: Int64?
+    var feedTitle: String?
+    var feedIcon: String?
+    var author: String?
+    var dateText: String
+    var dateTitle: String
+    var readingText: String
+    var summaryOnly: Bool
+  }
+
   struct LoadPayload: Encodable {
     var articleId: Int64
     var segmentedHtml: String
@@ -71,6 +84,17 @@ final class ReaderBridge: NSObject {
     var running: Bool
     var mode: String
     var lang: String
+    var header: Header?
+  }
+
+  struct Appearance: Encodable, Equatable {
+    var font: String
+    var fontSize: Int
+    var lineHeight: String
+    var accent: String
+    var quoteStyle: Bool
+    var scheme: String
+    var reduceMotion: Bool
   }
 
   func loadArticle(_ p: LoadPayload) async {
@@ -81,52 +105,23 @@ final class ReaderBridge: NSObject {
     await call("VersoReader.applyBlock(id, JSON.parse(b), r)", ["id": id, "b": Self.json(block), "r": running])
   }
 
-  /// 一次 JS 调用里对多段依次调用 applyBlock（契约里的同一个函数，只是少几次跨进程往返）
-  func applyBlocks(_ blocks: [String: BlockView], running: Bool) async {
-    await call("const m = JSON.parse(b); for (const id in m) VersoReader.applyBlock(id, m[id], r)", ["b": Self.json(blocks), "r": running])
-  }
-
   func setRunning(_ running: Bool) async { await call("VersoReader.setRunning(r)", ["r": running]) }
 
-  struct ModeShift {
-    var shift: Double
-    var anchorId: String
-    /// 页面变短、滚动被底部顶住，无法补偿
-    var clampedAtBottom: Bool
-  }
+  func setMode(_ mode: String) async { await call("VersoReader.setMode(m)", ["m": mode]) }
 
-  /// 切换前后锚点段落在视口里的位移（像素），用来验证「切换时滚动位置不动」
-  func setMode(_ mode: ReadMode) async -> ModeShift? {
-    let js = """
-      const a = VersoReader.anchor(); VersoReader.setMode(m);
-      if (!a) return null; const b = VersoReader.anchorTopOf(a.id); if (b === null) return null;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      return { shift: b - a.top, id: a.id, clamped: window.scrollY >= max - 1 }
-      """
-    guard let r = await call(js, ["m": mode.rawValue]) as? [String: Any], let shift = r["shift"] as? Double else { return nil }
-    return ModeShift(shift: shift, anchorId: r["id"] as? String ?? "", clampedAtBottom: (r["clamped"] as? Bool) ?? false)
+  func setAppearance(_ a: Appearance) async {
+    guard a != lastAppearance else { return }
+    lastAppearance = a
+    await call("VersoReader.setAppearance(JSON.parse(a))", ["a": Self.json(a)])
   }
 
   func visibleBlockIds() async -> [String] {
     (await call("return VersoReader.visibleBlockIds()") as? [String]) ?? []
   }
 
+  func scrollPage(up: Bool) async { await call("VersoReader.scrollPage(d)", ["d": up ? "up" : "down"]) }
+
   func setPrintMode(_ on: Bool) async { await call("VersoReader.setPrintMode(o)", ["o": on]) }
-
-  // MARK: - 导出 PDF（浅色）
-
-  func exportPDF(to url: URL) async throws {
-    let previous = webView.appearance
-    webView.appearance = NSAppearance(named: .aqua)
-    await setPrintMode(true)
-    defer {
-      webView.appearance = previous
-      Task { await setPrintMode(false) }
-    }
-    try await Task.sleep(for: .milliseconds(150))
-    let data = try await webView.pdf(configuration: WKPDFConfiguration())
-    try data.write(to: url)
-  }
 
   fileprivate func handle(_ body: Any) {
     guard let msg = body as? [String: Any], let type = msg["type"] as? String else { return }
@@ -134,6 +129,10 @@ final class ReaderBridge: NSObject {
     case "ready":
       Log.info("阅读页 ready")
       isReady = true
+      if let a = lastAppearance {
+        lastAppearance = nil
+        Task { await setAppearance(a) }
+      }
       readyWaiters.forEach { $0.resume() }
       readyWaiters.removeAll()
     case "openLink":
@@ -141,16 +140,21 @@ final class ReaderBridge: NSObject {
         NSWorkspace.shared.open(u)
       }
     case "retryBlock":
-      if let id = msg["blockId"] as? String { onRetryBlock?(id) }
+      if let id = msg["blockId"] as? String { onMessage?(.retryBlock(id)) }
     case "openImage":
-      Log.info("openImage（S2 实现原生查看层）：\(msg["src"] as? String ?? "")")
+      if let src = msg["src"] as? String {
+        onMessage?(.openImage(src: src, srcset: msg["srcset"] as? String ?? "", linkHref: msg["linkHref"] as? String))
+      }
+    case "openFeed":
+      if let id = (msg["feedId"] as? NSNumber)?.int64Value { onMessage?(.openFeed(id)) }
+    case "fetchFullText":
+      onMessage?(.fetchFullText)
     default: break
     }
   }
 }
 
 extension ReaderBridge: WKNavigationDelegate {
-  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { Log.info("阅读页加载完成：\(webView.url?.absoluteString ?? "")") }
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { Log.error("阅读页加载失败：\(error)") }
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
     Log.error("阅读页加载失败：\(error)")
@@ -161,13 +165,30 @@ extension ReaderBridge: WKNavigationDelegate {
     webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
   }
 
+  /// §4.3：除了 reader-shell.html 本身，所有导航一律取消；http(s) 链接交给系统浏览器
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
     guard let url = action.request.url else { return .cancel }
-    if url.scheme == ReaderSchemeHandler.scheme { return .allow }
+    if url == ReaderSchemeHandler.shellURL, action.targetFrame?.isMainFrame == true, action.navigationType == .other { return .allow }
     if ["http", "https"].contains(url.scheme?.lowercased()), action.navigationType == .linkActivated {
       NSWorkspace.shared.open(url)
     }
     return .cancel
+  }
+}
+
+/// 去掉 WKWebView 自带的「重新载入 / 后退」等右键菜单项，只留复制、查找等
+final class ReaderWKWebView: WKWebView {
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    let banned: Set<String> = ["WKMenuItemIdentifierReload", "WKMenuItemIdentifierGoBack", "WKMenuItemIdentifierGoForward",
+      "WKMenuItemIdentifierOpenLinkInNewWindow", "WKMenuItemIdentifierOpenImageInNewWindow", "WKMenuItemIdentifierDownloadImage",
+      "WKMenuItemIdentifierDownloadLinkedFile", "WKMenuItemIdentifierOpenFrameInNewWindow", "WKMenuItemIdentifierInspectElement"]
+    #if DEBUG
+      let keep: Set<String> = ["WKMenuItemIdentifierInspectElement"]
+    #else
+      let keep: Set<String> = []
+    #endif
+    menu.items.removeAll { banned.subtracting(keep).contains($0.identifier?.rawValue ?? "") }
+    super.willOpenMenu(menu, with: event)
   }
 }
 

@@ -271,15 +271,7 @@ public struct ArticleRepository: Sendable {
     }
   }
 
-  // MARK: - 原型 / 工具用
-
-  public func feedTitles() throws(VersoError) -> [Int64: String] {
-    try wrap("读取订阅源") {
-      try db.writer.read { db in
-        Dictionary(uniqueKeysWithValues: try Row.fetchAll(db, sql: "SELECT id, title FROM feeds").map { ($0["id"] as Int64, $0["title"] as String) })
-      }
-    }
-  }
+  // MARK: - 工具用
 
   /// 有译文的文章 id
   public func translatedArticleIds() throws(VersoError) -> [Int64] {

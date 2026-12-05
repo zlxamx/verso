@@ -12,14 +12,36 @@ enum Main {
 
 struct VersoApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-  @State private var env = AppEnvironment()
+  @State private var app = AppStore(env: AppEnvironment())
 
   var body: some Scene {
-    WindowGroup("Verso") {
-      MainView(env: env)
-        .frame(minWidth: 1000, minHeight: 600)
+    Window("Verso", id: "main") {
+      MainView(app: app)
+        .onAppear {
+          KeyboardShortcuts.shared.install(app)
+          if let path = app.env.smokePath { Task { await Smoke.run(app: app, output: path) } }
+        }
     }
     .defaultSize(width: 1280, height: 820)
+    .commands { AppCommands(app: app) }
+
+    Settings {
+      SettingsView(app: app)
+    }
+  }
+}
+
+struct AppCommands: Commands {
+  let app: AppStore
+
+  var body: some Commands {
+    SidebarCommands()
+    CommandGroup(replacing: .newItem) {
+      Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
+      Divider()
+      Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
+      Button("导出 OPML…") { app.exportOPML() }
+    }
   }
 }
 

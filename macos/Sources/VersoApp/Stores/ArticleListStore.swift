@@ -1,105 +1,217 @@
-// 文章列表：游标分页，切换范围时测量耗时（S0-07）。
-// 行数据在这里预先算好（时间文案、源名），行视图只接收值类型。
+// 文章列表：游标分页、只看未读、就地修改已读/星标、刷新后合并新文章（不打乱已有行，选中不变）。
+// 行数据在这里预先算好（ArticleRowModel），列表视图只接收值。
 
 import Foundation
 import VersoModels
-import VersoStorage
 
-struct ArticleRowModel: Identifiable, Equatable {
-  let id: Int64
-  let title: String
-  let titleZh: String?
-  let snippet: String
-  let feedTitle: String
-  let timeText: String
-  let isRead: Bool
-  let isStarred: Bool
-  let translation: TranslationState
-  let imageUrl: URL?
-}
-
-enum ScopeOption: Hashable, Identifiable {
-  case all, unread, starred, feed(Int64, String)
-  var id: String { label }
-  var scope: Scope {
-    switch self {
-    case .all: .all
-    case .unread: .unread
-    case .starred: .starred
-    case .feed(let id, _): .feed(id)
-    }
-  }
-  var label: String {
-    switch self {
-    case .all: "全部"
-    case .unread: "未读"
-    case .starred: "星标"
-    case .feed(_, let t): t
-    }
-  }
-}
-
+@MainActor
 @Observable
 final class ArticleListStore {
+  weak var app: AppStore?
+  private let articles: (any ArticleService)?
+
+  private(set) var items: [ArticleListItem] = []
   private(set) var rows: [ArticleRowModel] = []
-  private(set) var scopeOptions: [ScopeOption] = [.all, .unread, .starred]
-  private(set) var scope: ScopeOption = .all
-  private(set) var lastSwitch: String = ""
-  var selection: Int64?
+  private(set) var selectedId: Int64?
+  private(set) var loading = false
+  private(set) var loadedOnce = false
+  private(set) var error: String?
+  /// 每次从头加载（换范围、换筛选）加一，列表据此滚回顶部
+  private(set) var generation = 0
+  /// 最近一次换范围的耗时（S2-07 / S2-16 记录）
+  private(set) var lastSwitchMs: Double?
+  @ObservationIgnored private var reloadStartedAt: ContinuousClock.Instant?
 
-  private let repo: ArticleRepository?
-  private var feedTitles: [Int64: String] = [:]
   private var nextCursor: String?
-  private var loadingMore = false
-  private let relative = RelativeDateTimeFormatter()
+  private var requestSeq = 0
+  private var feeds: [Int64: Feed] = [:]
 
-  init(repo: ArticleRepository?) {
-    self.repo = repo
-    relative.locale = Locale(identifier: "zh_CN")
-    relative.unitsStyle = .short
-    feedTitles = (try? repo?.feedTitles()) ?? [:]
-    scopeOptions += feedTitles.sorted { $0.value < $1.value }.map { .feed($0.key, $0.value) }
+  init(articles: (any ArticleService)?) {
+    self.articles = articles
   }
 
-  func select(scope option: ScopeOption) {
+  private var query: ListQuery? {
+    guard let app else { return nil }
+    return ListQuery(scope: app.selection.scope, unreadOnly: app.effectiveUnreadOnly)
+  }
+
+  // MARK: - 加载
+
+  func reload() {
+    guard let articles, let q = query else { return }
+    requestSeq += 1
+    let seq = requestSeq
     let t0 = ContinuousClock.now
-    scope = option
-    let page = load(cursor: nil)
-    rows = page.map
-    nextCursor = page.next
-    let queryMs = millis(since: t0)
-    // 下一轮主循环时 SwiftUI 已经把新列表提交到 NSTableView，粗略算作「切换完成」
-    DispatchQueue.main.async { [self] in
-      lastSwitch = String(format: "切换「%@」：查询 %.1f ms，到下一帧 %.1f ms", option.label, queryMs, millis(since: t0))
-      Log.info(lastSwitch)
+    reloadStartedAt = t0
+    loading = true
+    // immediate：在当前调用里就发出查询，不等 SwiftUI 先把侧栏、标题这一轮更新画完
+    Task.immediate {
+      do throws(VersoError) {
+        let page = try await articles.list(q)
+        let queryMs = millis(since: t0)
+        guard seq == requestSeq else { return }
+        items = page.items
+        nextCursor = page.nextCursor
+        error = nil
+        generation += 1
+        rebuildRows()
+        Log.info(String(format: "列表「%@」：%d 篇，查询 %.1f ms，映射 %.1f ms", app?.title(for: app?.selection ?? .all) ?? "", items.count, queryMs, millis(since: t0) - queryMs))
+      } catch {
+        guard seq == requestSeq else { return }
+        self.error = error.message
+        items = []
+        rows = []
+      }
+      loading = false
+      loadedOnce = true
     }
   }
 
-  func loadMoreIfNeeded(current id: Int64) {
-    guard !loadingMore, let cursor = nextCursor, rows.suffix(10).contains(where: { $0.id == id }) else { return }
-    loadingMore = true
-    let page = load(cursor: cursor)
-    rows += page.map
-    nextCursor = page.next
-    loadingMore = false
-  }
-
-  private func load(cursor: String?) -> (map: [ArticleRowModel], next: String?) {
-    guard let repo else { return ([], nil) }
-    do {
-      let page = try repo.list(ListQuery(scope: scope.scope, unreadOnly: false, cursor: cursor, limit: 50))
-      return (page.items.map(row), page.nextCursor)
-    } catch {
-      Log.error("读取列表失败：\(error.detail ?? error.message)")
-      return ([], nil)
+  func loadMore() {
+    guard let articles, var q = query, let cursor = nextCursor, !loading else { return }
+    q.cursor = cursor
+    let seq = requestSeq
+    loading = true
+    Task {
+      defer { if seq == requestSeq { loading = false } }
+      guard let page = try? await articles.list(q), seq == requestSeq else { return }
+      let known = Set(items.map(\.id))
+      let fresh = page.items.filter { !known.contains($0.id) }
+      items += fresh
+      rows += fresh.map(makeRow)
+      nextCursor = page.nextCursor
     }
   }
 
-  private func row(_ it: ArticleListItem) -> ArticleRowModel {
-    ArticleRowModel(
-      id: it.id, title: it.title, titleZh: it.titleZh, snippet: it.snippet,
-      feedTitle: feedTitles[it.feedId] ?? "", timeText: relative.localizedString(for: Date(timeIntervalSince1970: Double(it.publishedAt) / 1000), relativeTo: .now),
-      isRead: it.isRead, isStarred: it.isStarred, translation: it.translationState,
-      imageUrl: (it.imageUrl ?? it.audio?.coverUrl).flatMap(URL.init(string:)))
+  /// 刷新完成后：重新取第一页，只把新文章插进去，已有的行（含刚读过的）原样保留
+  func mergeNewArticles() {
+    guard let articles, let q = query else { return }
+    let seq = requestSeq
+    Task {
+      guard let page = try? await articles.list(q), seq == requestSeq else { return }
+      let known = Set(items.map(\.id))
+      let fresh = page.items.filter { !known.contains($0.id) }
+      guard !fresh.isEmpty else { return }
+      let merged = (items + fresh).sorted { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
+      // 第一页之外的旧文章不受影响；合并后若新文章排在已加载范围之后，交给下一页加载
+      items = merged
+      rebuildRows()
+    }
+  }
+
+  /// 列表把新一轮数据画上屏（NSTableView 布局完成后的下一轮主循环）时调用，记下换范围的总耗时
+  func rendered(_ gen: Int) {
+    guard gen == generation, let t0 = reloadStartedAt else { return }
+    reloadStartedAt = nil
+    let ms = millis(since: t0)
+    lastSwitchMs = ms
+    Log.info(String(format: "换范围到上屏：%.1f ms", ms))
+  }
+
+  // MARK: - 行
+
+  func feedsChanged(_ map: [Int64: Feed]) {
+    feeds = map
+    rebuildRows()
+  }
+
+  private func rebuildRows() {
+    rows = items.map(makeRow)
+  }
+
+  private func makeRow(_ it: ArticleListItem) -> ArticleRowModel {
+    let feed = feeds[it.feedId]
+    let untitled = Self.isUntitled(it.title)
+    let zhOnly = app?.settings.listTitleMode == .translationOnly && it.titleZh != nil
+    let primary = untitled ? (it.snippet.isEmpty ? "（空内容）" : String(it.snippet.prefix(80))) : (zhOnly ? it.titleZh! : it.title)
+    return ArticleRowModel(
+      id: it.id, feedId: it.feedId, feedTitle: feed?.title ?? "", feedIconURL: feed?.iconUrl.flatMap(URL.init(string:)),
+      primaryTitle: primary, secondaryTitle: untitled || zhOnly ? nil : it.titleZh, originalTitle: it.title, titleZh: it.titleZh,
+      snippet: untitled ? "" : it.snippet, untitled: untitled,
+      timeText: TimeText.relative(it.publishedAt), fullDateText: TimeText.fullDate(it.publishedAt),
+      isRead: it.isRead, isStarred: it.isStarred,
+      badge: it.translationState == .done ? "已翻译" : it.translationState == .partial ? "部分已译" : nil,
+      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl : it.imageUrl).flatMap(URL.init(string:)))
+  }
+
+  static func isUntitled(_ title: String) -> Bool {
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty || t == "(无标题)"
+  }
+
+  func item(_ id: Int64) -> ArticleListItem? { items.first { $0.id == id } }
+
+  // MARK: - 选中与导航
+
+  func select(_ id: Int64?) {
+    guard id != selectedId else { return }
+    selectedId = id
+    app?.reader.open(id)
+  }
+
+  /// J / K：没有选中时 J 选第一篇、K 选最后一篇
+  func navigate(_ delta: Int) {
+    guard !rows.isEmpty else { return }
+    let cur = rows.firstIndex { $0.id == selectedId }
+    let next = cur.map { max(0, min(rows.count - 1, $0 + delta)) } ?? (delta > 0 ? 0 : rows.count - 1)
+    select(rows[next].id)
+    if next >= rows.count - 10 { loadMore() }
+  }
+
+  // MARK: - 已读 / 星标（就地修改，不从列表里移除）
+
+  func patch(_ id: Int64, read: Bool? = nil, starred: Bool? = nil) {
+    if let i = items.firstIndex(where: { $0.id == id }) {
+      if let read { items[i].isRead = read }
+      if let starred { items[i].isStarred = starred }
+      rows[i] = makeRow(items[i])
+    }
+    app?.reader.patch(id, read: read, starred: starred)
+  }
+
+  func setRead(_ id: Int64, _ read: Bool) {
+    patch(id, read: read)
+    guard let articles else { return }
+    Task {
+      do throws(VersoError) { try await articles.markRead([id], read) } catch { app?.show(error.message) }
+    }
+  }
+
+  func setStarred(_ id: Int64, _ starred: Bool) {
+    patch(id, starred: starred)
+    guard let articles else { return }
+    Task {
+      do throws(VersoError) { try await articles.star(id, starred) } catch { app?.show(error.message) }
+    }
+  }
+
+  func toggleRead(_ id: Int64) {
+    guard let it = item(id) ?? app?.reader.article?.item else { return }
+    setRead(id, !it.isRead)
+  }
+
+  func toggleStar(_ id: Int64) {
+    guard let it = item(id) ?? app?.reader.article?.item else { return }
+    setStarred(id, !it.isStarred)
+  }
+
+  /// 全部标为已读后把列表里属于该范围的未读行就地变成已读；返回撤销时要恢复的 id
+  func markReadLocally(in scope: SidebarItem) -> [Int64] {
+    let ids = items.filter { !$0.isRead && matches($0, scope) }.map(\.id)
+    for id in ids { patch(id, read: true) }
+    return ids
+  }
+
+  func restoreRead(_ ids: [Int64]) {
+    for id in ids { patch(id, read: false) }
+  }
+
+  private func matches(_ it: ArticleListItem, _ scope: SidebarItem) -> Bool {
+    switch scope {
+    case .all, .unread: true
+    case .starred: it.isStarred
+    case .feed(let id): it.feedId == id
+    case .folder(let id): feeds[it.feedId]?.folderId == id
+    }
   }
 }
