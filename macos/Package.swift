@@ -16,7 +16,8 @@ let package = Package(
     .executable(name: "verso-tool", targets: ["VersoTool"])
   ],
   dependencies: [
-    .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0")
+    .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
+    .package(url: "https://github.com/kean/Nuke.git", from: "12.8.0")
   ],
   targets: [
     .target(name: "VersoModels", swiftSettings: strict),
@@ -32,7 +33,10 @@ let package = Package(
     .target(name: "VersoPlayer", dependencies: ["VersoModels"], swiftSettings: strict),
     .executableTarget(
       name: "VersoApp",
-      dependencies: ["VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation", "VersoPlayer"],
+      dependencies: [
+        "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation", "VersoPlayer",
+        .product(name: "NukeUI", package: "Nuke")
+      ],
       exclude: ["Resources"],
       swiftSettings: strict + [.defaultIsolation(MainActor.self)]
     ),

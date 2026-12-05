@@ -1,0 +1,58 @@
+# Verso 原生版命令（契约 §6.4）。界面一律用 make dev 启动，不要 swift run。
+SHELL := /bin/bash
+FILTER ?=
+WORK_DB := $(CURDIR)/.local/work.db
+
+.PHONY: setup-cert build test app dev smoke verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
+
+setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
+	@Scripts/setup-cert.sh
+
+build:
+	swift build
+
+test:
+	swift test $(if $(FILTER),--filter $(FILTER),)
+
+app:                   ## 组装并签名 build/debug/Verso.app
+	@Scripts/assemble-app.sh debug
+
+verify: app            ## S0-03：签名校验 + 从 Contents/Resources 读资源
+	@Scripts/verify-bundle.sh build/debug/Verso.app
+
+dev: app work-db       ## 组装、签名、启动，终端输出日志（读 .local/work.db 副本）
+	VERSO_DB="$(WORK_DB)" build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke: app work-db     ## 启动、加载第一篇文章、截图到 build/smoke.png 后退出
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke.png" build/debug/Verso.app/Contents/MacOS/Verso
+
+golden:                ## 用 Node 跑 TS 版代码重新生成 Tests/Golden（只在改基准时用）
+	node Scripts/make-golden.mjs
+
+dom-worker:            ## 重新打包 dom-worker.js（只在改切段逻辑或升级 linkedom/readability 时用）
+	node Scripts/build-dom-worker.mjs
+
+copy-db:               ## 把正在用的库备份到 .local/rss.db（只读源库）
+	@Scripts/copy-db.sh
+
+work-db:               ## 原型用的工作库：rss.db 副本灌到 2 万篇
+	@if [ ! -f .local/work.db ]; then \
+	  [ -f .local/rss.db ] || Scripts/copy-db.sh; \
+	  sqlite3 .local/rss.db ".backup .local/work.db"; \
+	  swift run -q verso-tool fill .local/work.db 20000; \
+	fi
+
+reconcile:             ## S0-05：缓存对账（只读打开 .local/rss.db）
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	swift run -q -c release verso-tool reconcile .local/rss.db
+
+compare-db:            ## 整库切段结果与 TS 版逐篇比对
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	node Scripts/make-golden.mjs --db .local/rss.db --out .local/golden-db.json
+	swift run -q -c release verso-tool compare-db .local/rss.db .local/golden-db.json
+
+dmg:                   ## S5 实现
+	@echo "make dmg 还没实现（S5）"; exit 1
+
+clean:
+	rm -rf .build build
