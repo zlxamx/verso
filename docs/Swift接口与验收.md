@@ -259,7 +259,9 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 | `importFile(_ url: URL) → OPMLImportResult` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
 | `exportFile(to url: URL) → Void` | 标准 OPML 2.0；只导出有订阅源的文件夹 |
 
-### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）
+### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）——**推迟（用户决定，2026-12）**
+
+> 播客播放推迟实现，`VersoPlayer` 保持空壳。S4 的替代：带音频的文章在阅读页顶部显示「用默认播放器打开音频」（`NSWorkspace` 打开音频地址，只放行 http/https）；列表里播客条目照常显示封面和标题，没有播放键和进度条。下面的接口保留作以后实现的参考。
 
 ```swift
 public struct Episode: Codable, Equatable, Sendable {
@@ -283,7 +285,6 @@ func close()                         // 停止、收起卡片，记住进度
 ```
 
 - 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。格式与解析规则见 `PlayerCodec`（S4；宽松解析同 `storage.ts`）：`playerState` = `{"episode": {articleId, audioUrl, title, feedTitle, coverUrl, durationSec} | null, "currentTime", "duration", "rate", "volume", "muted"}`；`playerPositions` = `{"<articleId>": {"time": 秒, "updatedAt": 毫秒}}`（也接受旧的 `{"<articleId>": 秒}`），超过 200 条按 `updatedAt` 淘汰最旧的；播完（距结尾 1.5 秒内）记为 0。
-- 依赖注入（S4）：`PlayerController(backend: AudioBackend, persistence: PlayerPersisting?, nowPlaying: NowPlayingPublishing?)`；正式实现是 `AVAudioBackend`（AVPlayer，`audioTimePitchAlgorithm = .spectral`）、App 里的 `DBPlayerPersistence`（`VersoStorage.KeyValueStore`）、`NowPlayingCenter`（封面由 App 注入加载闭包，因为 `VersoPlayer` 不能用 AppKit）。另有 `play(_:at:)`（在没在播的那一集上拖进度 / ±10 秒）、`flush()`（退出前写盘）。开始加载 30 秒内没开始播放 → `failed("音频加载超时，请检查网络后重试")`（S4-13）。
 - 启动时恢复为 `paused`，**不发音频请求**，点播放时才加载并跳到上次位置。
 - 接入 `MPNowPlayingInfoCenter`（标题、播客名、封面、进度）和 `MPRemoteCommandCenter`（播放、暂停、切换、±10 秒、拖动进度）。
 
@@ -434,8 +435,8 @@ public actor DOMWorker {
 |---|---|---|
 | `app` | `Settings` 的 JSON | 两个版本都写（原生版保留不认识的键） |
 | `apiKeyEncrypted` | Electron safeStorage 密文 | 只有 Electron 版写；原生版只读（导入旧 Key 时），**不删除** |
-| `playerState` | 当前集、进度、倍速、音量、静音 | 原生版 |
-| `playerPositions` | `{articleId: 秒}`，最多 200 条 | 原生版 |
+| `playerState` | 当前集、进度、倍速、音量、静音 | 原生版（**暂不使用**：播客推迟） |
+| `playerPositions` | `{articleId: 秒}`，最多 200 条 | 原生版（**暂不使用**：播客推迟） |
 
 ### 6.3 其他文件
 
@@ -444,7 +445,7 @@ public actor DOMWorker {
 | API Key | Keychain：service `local.verso.reader`，account `deepseek-api-key` |
 | 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak` |
 | 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，轮转为 `verso.1.log`、`verso.2.log`，共 3 个）。每行 `{"cat","level","msg","ts"}`；`sk-…` 换成 `[key]`。实现：`VersoStorage.VersoLog` / `JSONLLogFile`，App 和 `VersoTranslation` 共用 |
-| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json`（⇧⌘D；当前文章原始 HTML、切段结果、段落状态、逐字段设置、窗口尺寸、播放器状态；整份过一遍 `sk-` 脱敏） |
+| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json`（⇧⌘D；当前文章原始 HTML、切段结果、段落状态、逐字段设置、窗口尺寸；整份过一遍 `sk-` 脱敏） |
 | 开发版 | 「数据目录」= `VERSO_DB` 所在目录，日志和快照写在它下面的 `logs/`（不碰正式目录） |
 
 ### 6.4 命令（`macos/Makefile`）
@@ -574,14 +575,14 @@ public actor DOMWorker {
 | S4-03 | 添加 selfh.st 时默认勾选「总是抓取全文」；添加后文章是完整正文，并且能翻译 | 手动 |
 | S4-04 | Nature 付费文章抓全文失败：退回摘要，提示原因和「在浏览器中打开」 | 手动 |
 | S4-05 | 「更多 → 抓取全文」对单篇生效，抓取中有加载状态 | 手动 |
-| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 手动 |
-| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 手动 |
-| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 手动 |
-| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 手动 |
-| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 手动 |
-| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 手动 |
+| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 推迟（用户决定，2026-12） |
+| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 推迟（用户决定，2026-12） |
+| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 推迟（用户决定，2026-12） |
+| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 推迟（用户决定，2026-12） |
+| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 推迟（用户决定，2026-12） |
+| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 推迟（用户决定，2026-12） |
 | S4-12 | 节目简介能和文章一样双语翻译 | 手动 |
-| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 手动 |
+| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 推迟（用户决定，2026-12） |
 | S4-14 | 深色模式下「导出 PDF」：弹保存框，生成浅色双语 PDF；取消保存不报错 | 手动 |
 | S4-15 | Dock 角标等于未读数，任何已读变化后自动更新；关掉「显示 Dock 角标」后消失 | 手动 |
 | S4-16 | 「登录时启动」开关与系统设置的登录项一致 | 手动 |
