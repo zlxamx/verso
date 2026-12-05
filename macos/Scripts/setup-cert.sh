@@ -6,8 +6,17 @@ set -euo pipefail
 NAME="Verso Local Dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
+allow_codesign() {
+  # 只加 -T /usr/bin/codesign 不够：新版 macOS 还要把 Apple 工具写进私钥的 partition list，
+  # 否则每次 codesign 都会弹「codesign 想使用钥匙串中的密钥」并卡住命令行。这一步会在终端里要登录钥匙串密码。
+  echo "→ 允许 codesign 不弹框使用私钥（请输入登录钥匙串密码，也就是开机密码）"
+  security set-key-partition-list -S apple-tool:,apple: -s -l "$NAME" "$KEYCHAIN" >/dev/null
+}
+
 if security find-identity -v -p codesigning | grep -q "\"$NAME\""; then
-  echo "✓ 证书「$NAME」已存在并可用于代码签名，跳过。"
+  echo "✓ 证书「$NAME」已存在。"
+  allow_codesign
+  echo "✓ 完成。"
   exit 0
 fi
 
@@ -41,6 +50,7 @@ fi
 echo "→ 设为代码签名可信（会弹系统密码框）"
 security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$TMP/installed.pem"
 security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$TMP/installed.pem"
+allow_codesign
 
 if security find-identity -v -p codesigning | grep -q "\"$NAME\""; then
   echo "✓ 完成：$(security find-identity -v -p codesigning | grep "\"$NAME\"")"
