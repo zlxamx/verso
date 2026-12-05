@@ -6,6 +6,8 @@
 //   verso-tool readability-file <html>            对本地网页文件跑 Readability，输出 JSON
 //   verso-tool open-db <.local/副本>               S1-02：原生版打开老库并读写一次
 //   verso-tool refresh <.local/副本>               S1-07：在副本上真实刷新全部订阅，统计新增的重复文章
+//   verso-tool s4-fulltext <.local/副本>           S4-03/04：selfh.st 默认抓全文、Nature 付费失败、抓全文后降为 partial
+//   verso-tool s4-opml <.local/副本> <.local/空库>  S4-01：导出 → 导入空库结构一致、进度事件、中途取消
 import Foundation
 import VersoDOM
 import VersoFeeds
@@ -55,6 +57,12 @@ do {
   case "refresh":
     guard args.count == 2 else { fail("用法：verso-tool refresh <.local/副本>") }
     try await S1Checks.refresh(args[args.startIndex + 1])
+  case "s4-fulltext":
+    guard args.count == 2 else { fail("用法：verso-tool s4-fulltext <.local/副本>") }
+    try await S4Checks.fullText(args[args.startIndex + 1])
+  case "s4-opml":
+    guard args.count == 3 else { fail("用法：verso-tool s4-opml <.local/副本> <.local/空库>") }
+    try await S4Checks.opml(args[args.startIndex + 1], args[args.startIndex + 2])
   case "fetch-corpus":
     guard args.count == 3 else { fail("用法：verso-tool fetch-corpus <.local/副本库> <.local/目录>") }
     try await ParseCorpus.fetch(args[args.startIndex + 1], args[args.startIndex + 2])
