@@ -5,7 +5,6 @@ import AppKit
 import SwiftUI
 import VersoFeeds
 import VersoModels
-import VersoPlayer
 import VersoStorage
 
 @MainActor
@@ -66,8 +65,6 @@ final class AppStore {
     list.app = self
     reader.app = self
   }
-
-  var player: PlayerController { env.player }
 
   var isReady: Bool { env.kit != nil }
   var feedsById: [Int64: Feed] { Dictionary(uniqueKeysWithValues: tree.feeds.map { ($0.id, $0) }) }

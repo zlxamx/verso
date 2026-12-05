@@ -3,7 +3,6 @@
 
 import Foundation
 import VersoModels
-import VersoPlayer
 import VersoTranslation
 
 @MainActor
@@ -145,8 +144,7 @@ final class ArticleListStore {
       timeText: TimeText.relative(it.publishedAt), fullDateText: TimeText.fullDate(it.publishedAt),
       isRead: it.isRead, isStarred: it.isStarred,
       badge: it.translationState == .done ? "已翻译" : it.translationState == .partial ? "部分已译" : nil,
-      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl ?? it.imageUrl : it.imageUrl).flatMap(URL.init(string:)),
-      episode: Episode(item: it, feedTitle: feed?.title ?? ""))
+      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl ?? it.imageUrl : it.imageUrl).flatMap(URL.init(string:)))
   }
 
   static func isUntitled(_ title: String) -> Bool {

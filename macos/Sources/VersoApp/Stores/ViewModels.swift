@@ -2,7 +2,6 @@
 
 import Foundation
 import VersoModels
-import VersoPlayer
 
 /// 侧栏选中项，与契约 §1 的 Scope 一一对应
 enum SidebarItem: Hashable, Sendable {
@@ -77,19 +76,6 @@ struct ArticleRowModel: Identifiable, Equatable {
   let badge: String?
   /// 缩略图（播客用封面）
   let thumbnailURL: URL?
-  /// 播客节目：有值时缩略图换成可点的封面播放键 + 进度条（S4-06）
-  let episode: Episode?
-}
-
-extension Episode {
-  /// 从列表条目和源名构造（没有音频 → nil）。封面：音频封面，没有时用列表缩略图
-  init?(item it: ArticleListItem, feedTitle: String) {
-    guard let audio = it.audio else { return nil }
-    let untitled = ArticleListStore.isUntitled(it.title)
-    self.init(
-      articleId: it.id, audioUrl: audio.url, title: untitled ? (it.snippet.isEmpty ? feedTitle : String(it.snippet.prefix(80))) : it.title,
-      feedTitle: feedTitle, coverUrl: audio.coverUrl ?? it.imageUrl, durationSec: audio.durationSec)
-  }
 }
 
 /// 底部提示条（全部已读 + 撤销等）

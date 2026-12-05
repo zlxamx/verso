@@ -3,7 +3,6 @@
 import Foundation
 import NukeUI
 import SwiftUI
-import VersoPlayer
 
 private enum SkimLayout {
   static let columnSpacing: CGFloat = 16
@@ -16,10 +15,6 @@ private enum SkimLayout {
 struct ArticleRowView: View, Equatable {
   let row: ArticleRowModel
   let selected: Bool
-  /// 播放器是全局单例；行视图只按 row / selected 判断是否重画，播放状态由封面子视图自己观察
-  var player: PlayerController?
-
-  static func == (a: Self, b: Self) -> Bool { a.row == b.row && a.selected == b.selected }
 
   var body: some View {
     HStack(alignment: .top, spacing: 0) {

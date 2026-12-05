@@ -41,8 +41,7 @@ struct ArticleListColumn: View {
       onToggleStar: list.toggleStar,
       onRendered: list.rendered,
       onVisible: list.visibleChanged,
-      menu: { ArticleMenu.items(app: app, row: $0) },
-      player: app.player)
+      menu: { ArticleMenu.items(app: app, row: $0) })
   }
 
   @ViewBuilder private var emptyOverlay: some View {

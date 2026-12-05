@@ -15,6 +15,10 @@ struct ReaderColumn: View {
         TranslationBanner(reader: reader, error: banner)
         Divider()
       }
+      if let audio = reader.audioURL {
+        OpenAudioBar(url: audio)
+        Divider()
+      }
       ZStack(alignment: .top) {
         ReaderWebView(bridge: reader.bridge)
           .opacity(reader.article == nil ? 0 : 1)
@@ -37,6 +41,24 @@ struct ReaderColumn: View {
         PlaceholderView(systemImage: "book", text: "选择一篇文章开始阅读")
       }
     }
+  }
+}
+
+/// 带音频的文章：用系统默认播放器打开音频（播客播放推迟，用户决定 2026-12）
+private struct OpenAudioBar: View {
+  let url: URL
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: "waveform").foregroundStyle(.secondary).accessibilityHidden(true)
+      Text("这篇文章带有音频").foregroundStyle(.secondary)
+      Spacer()
+      Button("用默认播放器打开音频") { NSWorkspace.shared.open(url) }
+        .help(url.absoluteString)
+    }
+    .font(.callout)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
   }
 }
 

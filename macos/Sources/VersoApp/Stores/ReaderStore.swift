@@ -6,7 +6,6 @@ import AppKit
 import Foundation
 import VersoDOM
 import VersoModels
-import VersoPlayer
 import VersoTranslation
 
 /// 对照 / 只看译文 / 只看原文
@@ -69,8 +68,11 @@ final class ReaderStore {
   }
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
-  /// 当前文章是播客时的节目（正文顶部播放器用）
-  var episode: Episode? { article.flatMap { Episode(item: $0.item, feedTitle: feed?.title ?? "") } }
+  /// 带音频的文章：阅读页顶部「用默认播放器打开音频」（播客播放推迟后的替代，只放行 http/https）
+  var audioURL: URL? {
+    guard let s = article?.item.audio?.url, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+    return u
+  }
   var hasSome: Bool { counts.done > 0 }
   /// 全文以中文为主时不翻（S3-17）
   private(set) var sourceIsChinese = false

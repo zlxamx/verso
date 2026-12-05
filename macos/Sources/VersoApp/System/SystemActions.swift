@@ -1,8 +1,6 @@
-// 系统集成（契约 §2.10 的 SystemActions）：登录启动（SMAppService）、版本号、打开数据目录、封面图给「正在播放」。
+// 系统集成（契约 §2.10 的 SystemActions）：登录启动（SMAppService）、版本号。
 
 import AppKit
-import MediaPlayer
-import Nuke
 import ServiceManagement
 
 enum LoginItem {
@@ -28,13 +26,5 @@ enum AppInfo {
     let short = info["CFBundleShortVersionString"] as? String ?? "?"
     let build = info["CFBundleVersion"] as? String ?? "?"
     return "\(short)（\(build)）"
-  }
-}
-
-enum Artwork {
-  /// 控制中心「正在播放」的封面
-  static func load(_ url: URL) async -> MPMediaItemArtwork? {
-    guard let image = try? await ImagePipeline.shared.image(for: url) else { return nil }
-    return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
   }
 }

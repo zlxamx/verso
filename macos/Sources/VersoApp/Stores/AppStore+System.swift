@@ -1,4 +1,4 @@
-// 系统集成（S4）：定时刷新与唤醒补刷、退出前写播放进度、登录启动、打开数据目录、导出 PDF、⇧⌘D 诊断快照、
+// 系统集成（S4）：定时刷新与唤醒补刷、登录启动、打开数据目录、导出 PDF、⇧⌘D 诊断快照、
 // OPML 导入进度与取消、把刷新失败 / 翻译状态写进日志。
 
 import AppKit
@@ -20,9 +20,6 @@ extension AppStore {
         guard let s = self?.scheduler else { return }
         Task { await s.didWake() }
       }
-    }
-    NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.env.player.flush() }
     }
     syncLoginItemFromSystem()
   }
@@ -98,7 +95,7 @@ extension AppStore {
       var snap: [String: Any] = [
         "createdAt": Date().formatted(.iso8601), "version": AppInfo.version,
         "settings": Self.redactedSettings(s), "window": Self.windowInfo(window),
-        "player": playerInfo(), "refreshing": refreshing.map { ["done": $0.done, "total": $0.total] } ?? NSNull()
+        "refreshing": refreshing.map { ["done": $0.done, "total": $0.total] } ?? NSNull()
       ]
       if let article {
         var a: [String: Any] = [
@@ -148,14 +145,6 @@ extension AppStore {
       "width": Int(w.frame.width), "height": Int(w.frame.height),
       "contentWidth": Int(w.contentLayoutRect.width), "contentHeight": Int(w.contentLayoutRect.height),
       "screenScale": w.backingScaleFactor, "fullScreen": w.styleMask.contains(.fullScreen)
-    ]
-  }
-
-  private func playerInfo() -> [String: Any] {
-    let p = env.player
-    return [
-      "articleId": p.episode?.articleId ?? NSNull(), "phase": "\(p.phase)", "currentTime": p.currentTime,
-      "duration": p.duration ?? NSNull(), "rate": Double(p.rate), "volume": Double(p.volume), "muted": p.isMuted
     ]
   }
 

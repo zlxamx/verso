@@ -40,14 +40,3 @@ extension AppStore {
   }
 }
 
-extension AppStore {
-  /// 角落播放器点标题 / ↗：打开该节目（不在当前列表里也能打开），速览模式先回到三栏（S4-07）
-  func showEpisode(_ articleId: Int64) {
-    if skimMode { skimMode = false }
-    if list.selectedId == articleId, reader.article?.id != articleId {
-      reader.open(articleId)
-    } else {
-      list.select(articleId)
-    }
-  }
-}
