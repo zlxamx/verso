@@ -1,5 +1,6 @@
 // 侧栏的文件夹和订阅源行、就地重命名、确认对话框。
 
+import AppKit
 import SwiftUI
 import VersoModels
 
@@ -67,11 +68,76 @@ struct FeedRow: View {
       UnreadBadge(count: feed.unread, showNumber: app.settings.sidebarShowUnreadCount)
     }
     .contentShape(.rect)
+    // 直接把 toolTip 挂到所属 NSTableCellView：SwiftUI List + draggable 下 .help() 不触发
+    .background(RowToolTip(text: feed.errorMessage ?? feed.title))
     .tag(SidebarItem.feed(feed.id))
     .draggable(FeedDrag.payload(feed.id))
     .contextMenu { FeedMenu(app: app, feed: feed) }
-    // 放在 draggable 之后：draggable 会包一层视图，提示挂在里面时悬停不出现
-    .help(feed.errorMessage ?? feed.title)
+  }
+}
+
+/// 把原生 toolTip 直接设在所属 NSTableCellView 上，绕开 SwiftUI List + draggable 吞掉 .help() 的问题。
+private struct RowToolTip: NSViewRepresentable {
+  let text: String?
+
+  func makeNSView(context: Context) -> ToolTipHostView {
+    let view = ToolTipHostView()
+    view.text = text
+    return view
+  }
+
+  func updateNSView(_ nsView: ToolTipHostView, context: Context) {
+    nsView.text = text
+    nsView.apply()
+  }
+
+  static func dismantleNSView(_ nsView: ToolTipHostView, coordinator: ()) {
+    nsView.clear()
+  }
+}
+
+private final class ToolTipHostView: NSView {
+  var text: String?
+  private weak var targetView: NSView?
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  override func viewWillMove(toSuperview newSuperview: NSView?) {
+    if newSuperview == nil { clear() }
+    super.viewWillMove(toSuperview: newSuperview)
+  }
+
+  override func viewDidMoveToSuperview() {
+    super.viewDidMoveToSuperview()
+    apply()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    apply()
+  }
+
+  func apply() {
+    let target = enclosingCellView()
+    if targetView !== target {
+      targetView?.toolTip = nil
+      targetView = target
+    }
+    if target?.toolTip != text { target?.toolTip = text }
+  }
+
+  func clear() {
+    targetView?.toolTip = nil
+    targetView = nil
+  }
+
+  private func enclosingCellView() -> NSView? {
+    var current = superview
+    while let view = current {
+      if view is NSTableCellView || view is NSTableRowView { return view }
+      current = view.superview
+    }
+    return nil
   }
 }
 

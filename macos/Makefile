@@ -26,7 +26,7 @@ verify: app            ## S0-03：签名校验 + 从 Contents/Resources 读资�
 	@Scripts/verify-bundle.sh build/debug/Verso.app
 
 dev: app work-db       ## 组装、签名、启动，终端输出日志（默认读 .local/work.db 副本，DEV_DB=… 可换）
-	VERSO_DB="$(abspath $(DEV_DB))" build/debug/Verso.app/Contents/MacOS/Verso
+	DB="$(DEV_DB)"; [[ "$$DB" = /* ]] || DB="$(CURDIR)/$$DB"; VERSO_DB="$$DB" build/debug/Verso.app/Contents/MacOS/Verso
 
 dev-release: work-db   ## 同 make dev，但用 release 优化构建（测性能、手感用）
 	@VERSO_DEV_ID=1 Scripts/assemble-app.sh release
