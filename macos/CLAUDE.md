@@ -82,3 +82,6 @@
 
 37. **开发版崩溃过一次后，下次启动会弹「是否重新打开窗口」的系统对话框**，主线程卡在 `NSPersistentUIRestorer`，`make smoke*` 看起来像挂住（只到「阅读页 ready」）。杀掉进程、删 `~/Library/Saved Application State/local.verso.reader.dev.savedState`（如果有）再跑。另外**同一个 Bundle ID 的开发版同时开两个会互相卡住**（坑 1 的变种）：跑 smoke 前先 `pgrep -fl Verso` 看看有没有自己留下的进程（别的会话的进程不要杀）。
 38. **`NSPrintOperation.runModal(for:delegate:didRun:)` 的回调在打印线程上**：App 目标默认主线程隔离，回调对象要 `nonisolated`，否则 `_checkExpectedExecutor` 断言崩溃。WKWebView 打印要用 `runModal(for:)`、并给 `op.view` 设 frame（`PDFExport.swift`）。
+39. **不要用 `open --env` 启动正式包做测试**：实测环境变量没有传到 App，而正式包（`local.verso.reader`）没有 `VERSO_DATA_DIR` / `VERSO_DB` 时会打开正在使用的库。S5 的脚本一律直接执行 `Verso.app/Contents/MacOS/Verso` 并带上 `VERSO_DATA_DIR`、`VERSO_NO_KEYCHAIN`。
+40. **smoke 带 `VERSO_MOCK_DEEPSEEK` 时，打开文章后会进入翻译流程并先 `clear` 当前文章的译文**：只想打开文章（如 `VERSO_SMOKE_OPEN_IDS`）的模式要自己 `exit`，否则会把副本里的译文清掉。
+41. **内存里 IOSurface 约 140 MB 是窗口显示缓冲**（2× 屏），去掉 WKWebView 也不变；量内存时看 `footprint -p` 的分类，别把它当泄漏。

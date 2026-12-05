@@ -547,3 +547,128 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 - 全文抓取后要让 `TranslationCoordinator` 的切段缓存失效：缓存按正文比较，正文变了自动重切，不用额外处理；但已译文章要降为 `partial`（fulltext.ts 的规则），记得在 `ArticleRepository.saveManualFullText` 之后发一次翻译状态，让阅读页和列表角标刷新。
 - 文件日志与诊断快照复用 `Log` 的脱敏；`TranslationLog`（VersoTranslation 内的 stderr）也要接进去。
 - 打印分页导出 PDF 时调用 `setPrintMode(true)`，它已去掉骨架和失败提示。
+
+## S4 · 全文、播客、系统集成
+
+分支 `claude/swift-s4-ab8d7c`（从 S3 `0aaeec1` 切出）。工具链同 S3。
+
+### 结论
+
+**19 条里：12 条照常做，7 条按用户决定推迟（播客播放，2026-12）。** 12 条的自动部分全部通过；要用户亲眼看的部分（系统对话框、访达、系统设置、真实睡眠唤醒、NetNewsWire）列在文末「待用户核对清单」。`make build` 零错误零警告；`make test` 176 个全过；`make test-js` 16 个全过；`make smoke`、`make smoke-pdf`、`make smoke-translate`、`make smoke-system`（新增，21 项）全过；`make verify` 通过。
+
+播客推迟后的替代：带音频的文章在阅读页顶部显示「这篇文章带有音频 · 用默认播放器打开音频」（`NSWorkspace` 打开，只放行 http/https）；列表里播客条目照常显示封面和标题。`VersoPlayer` 保持空壳。S4 前半段曾写完 `PlayerController`（AVPlayer、媒体中心、持久化，13 个测试，提交 `87e370e`），按用户决定整块删掉（`4bf134a`），以后要做可以从那次提交找回。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S4-01 | 自动 ✅ / 待用户核对 | `verso-tool s4-opml`：副本导出 OPML（23 个订阅、3 个文件夹，`xmllint` 合法）→ 导入空库，结构（文件夹 / 订阅地址）与源库完全一致，进度事件 23 个、最后 23/23；再导一次，第 3 个进度事件时取消 → `CANCELLED「已取消导入。」`，已导入的 3 个保留。进度面板（主窗口 sheet，可取消、Esc 取消）。NetNewsWire 导入待用户核对 |
+| S4-02 | 自动 ✅ / 待用户核对 | `RefreshSchedulerTests` 5 个（启动 5 秒后一次 + 每 N 分钟、唤醒补刷、0 = 只手动、改间隔重计时、**刷新进行中改间隔或唤醒不取消这次刷新**）；`make smoke-system` 真实联网：启动后刷新一次、模拟 `didWakeNotification` 补刷一次、间隔 0 时唤醒不刷、没有源被标成「已取消」。刷新只调 `FeedService.refresh(.all)`，不碰翻译。真实睡眠唤醒、30 分钟到点待用户核对 |
+| S4-03 | ✅ | `verso-tool s4-fulltext`：`discover("https://selfh.st")` → `summaryOnly=true`（添加面板据此默认勾「总是抓取全文」，S2 已有）；添加后 25 篇全部是全文，平均 871 词。能翻译：全文文章走普通翻译（S3） |
+| S4-04 | ⚠️ 与 Electron 版相同 / 待用户核对 | 规则照 `fulltext.ts`：抽出的纯文本比原内容短才算失败。实测 Nature 研究论文（付费）页面上 Readability 能抽出摘要和预览段落（如 342 词），比 RSS 里的摘要长，所以**不失败**，正文换成预览（Electron 版同样如此）。失败路径（`FULLTEXT_FAILED`、文案「…可以在浏览器中打开原文。」）由 `FullTextTests` 覆盖；界面：提示条带「在浏览器中打开」按钮（8 秒）。真实失败的样子待用户核对 |
+| S4-05 | 待用户核对 | 「更多操作 → 抓取全文 / 重新抓取全文」、工具栏按钮抓取中转圈并禁用；抓全文后已翻译文章降为「部分已译」：`verso-tool s4-fulltext` 实测文章 973 `done → partial`，列表角标就地更新（`ArticleListStore.fullTextSaved`） |
+| S4-06～S4-11、S4-13 | 推迟（用户决定，2026-12） | 契约 §2.8、§7 已标注 |
+| S4-12 | ✅ | `smoke-translate` 打开 Huberman Lab 一集（文章 548）：节目简介切成 37 段，模拟 DeepSeek 下 36/36 译完，首段 653 ms 在视口内，三种模式锚点不动 |
+| S4-14 | 自动 ✅ / 待用户核对 | `make smoke-pdf`（深色模式）：66 页、每页 595×841 pt（A4）、第一页有文字、背景亮度 1.00（浅色）、导出后 WKWebView 外观和打印模式都恢复。保存框、取消不报错待用户核对（代码：取消 → 直接返回） |
+| S4-15 | ✅ | `smoke-system`：角标 = 未读数（49）；标一篇已读后自动变 48；关掉开关后角标消失 |
+| S4-16 | 自动 ✅ / 待用户核对 | `smoke-system`：`SMAppService` 打开 → 系统里已启用；关闭 → 不再启用；**最后恢复成测试前的「关」**。开关以系统状态为准（启动时按系统同步设置）。系统设置里的「登录项」列表待用户核对 |
+| S4-17 | 自动 ✅ / 待用户核对 | `smoke-system`：版本「0.4.0（1）」，数据目录里有 `rss.db`。「关于」页、访达打开待用户核对 |
+| S4-18 | 自动 ✅ / 待用户核对 | `smoke-system`：`logs/last-snapshot.json` 含当前文章原始 HTML、切段结果、逐段状态、计数、逐字段设置、窗口尺寸，不含 `sk-`（整份过脱敏）。⇧⌘D 快捷键待用户核对 |
+| S4-19 | ✅ | `FileLogTests` 6 个（行格式、脱敏、5MB 轮转保留 3 个、keep=1、自动建目录、重开续写）；`smoke-system` 日志全部是合法 JSON；刷新失败（每个源一行，含错误码和 detail）、刷新汇总、翻译状态变化（只在状态改变时记）、段落失败、全文失败、OPML、PDF、快照都有记录；S3-24 复查：带假 Key `sk-smoke-0000` 跑完 `smoke-translate` 后日志 `grep -c sk-` = 0 |
+
+### 实现要点与偏离
+
+1. **定时刷新**：`VersoFeeds.RefreshScheduler`（actor，注入 `sleep`）。自查时发现并修复：唤醒或改间隔会取消计时循环，原来连带取消了正在进行的刷新——23 个源全部被标成「请求已取消」（侧栏全红）。现在每次刷新是与计时循环分开的独立任务。
+2. **日志**：`VersoStorage.VersoLog` / `JSONLLogFile`，App 的 `Log` 和 `VersoTranslation` 的 `TranslationLog` 都写进去；开发版写在 `VERSO_DB` 所在目录的 `logs/`。
+3. **PDF**：`PDFExport`（保存面板 → `setPrintMode(true)` + WKWebView 临时浅色 → `printOperation(with:)` A4 存文件 → 恢复）。
+4. **登录项**：以系统为准——开关失败或需要批准时弹提示，并把设置改回系统的真实状态。
+5. **图片查看层**（S2 遗留）：改成盖住整个主窗口（含工具栏）的无边框子窗口，跟随移动缩放，Esc / 点背景关闭。
+6. **抓全文**：失败提示条带「在浏览器中打开」，抓全文后列表角标就地降为「部分已译」，失败写日志。
+7. 新增 `verso-tool s4-fulltext`、`s4-opml`，`make smoke-pdf`、`make smoke-system`。
+
+### Gemini 参与情况（用户按 `macos/gemini-prompts/S4-*.md` 让 Gemini 完成，会话本身没有调用 Gemini）
+
+| 提示词 | 文件 | Claude 的修改 |
+|---|---|---|
+| S4-1 | `Views/Settings/GeneralSettingsView.swift`（启动、刷新间隔、侧栏、OPML 迁移含进度与取消）、`AboutSettingsView.swift`、`SettingsView.swift`（加「关于」页）、`Views/Feeds/OPMLImportPanel.swift`、`MainView.swift`（sheet） | 审查通过：文案与 TS 逐条对照、快捷键列表与 `KeyboardShortcuts.swift` / `AppCommands` 一一对应；未改 |
+| S4-2 | `Tests/VersoStorageTests/FileLogTests.swift`（6 个） | 时间戳用例 `1700000000.123` 在二进制浮点里是 `.1229999…`，格式化截断成 `.122` 导致失败，改用能精确表示的 `.125`；其余断言是精确值，未放宽 |
+
+最初写的 4 份提示词里，播放器视图（2 份）和播放器编解码测试随播客推迟删掉。
+
+### 未解决 / 留给后续阶段
+
+- S4-04：付费墙页面能抽出预览时不会失败（与 Electron 版相同的规则）。要不要改成「抽出的比原内容长得不多也算失败」需要用户决定。
+- 播客播放推迟；`settings` 表的 `playerState` / `playerPositions` 暂不使用。
+- 定时刷新的提示：非手动刷新只在有源失败时弹提示条；一个源长期失败时每 30 分钟弹一次，可能嫌吵。
+
+## S5 · 迁移与切换（副本上能安全完成的部分）
+
+同一分支（`claude/swift-s4-ab8d7c`）。**没有**打开或写入正在使用的 `~/Library/Application Support/Verso/rss.db`（只用 S3 时备份到 `.local/rss.db` 的副本），没有装进 /Applications，没有动 Electron 版，没有读钥匙串。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S5-01 | 自动 ✅ / 待用户核对 | `make dmg` → `dist/Verso-arm64.dmg` **3.2 MB**（< 20 MB），App 7.3 MB，arm64，Bundle ID `local.verso.reader`，`codesign --verify --strict` 通过。拖进「应用程序」后从访达启动待用户核对（试过用 `open --env` 经 LaunchServices 启动，环境变量没有传到 App，而正式包没有 `VERSO_DATA_DIR` 时会打开正在使用的库，所以停了，没有再试） |
+| S5-02 | ✅ | `Scripts/s5-migrate-check.sh`：v2 库副本放进临时数据目录，正式包首次启动 → 生成 `backups/rss.db.pre-swift.bak`；订阅 23、文件夹 3、文章 745、已读 702、星标 0、正文 745、译文段落 830、翻过的文章 15、用量记录 141、`app` 设置 1、`apiKeyEncrypted` 1 —— 迁移前、迁移后、备份三者**完全相同**；`integrity_check` ok；第二次启动不覆盖备份。首次启动到列表上屏 2.4 秒（含备份） |
+| S5-03 | ✅ | `Scripts/s5-translated-check.sh`：迁移副本上随机打开 10 篇 Electron 版翻过的文章，状态都是 done、页面上的译文段数 = 总段数（9～175 段），DeepSeek 地址指向不存在的端口，翻译请求 / 出错日志 0 条。另：S3 的 `make reconcile` 830/830 命中 |
+| S5-04 | 待用户核对 | 没有 Key 时阅读页蓝色横幅「还没有设置 API Key · 去设置」（S3-03）。「从旧版导入」（`importLegacyApiKey`，契约里是可选）**没有做**：需要读钥匙串里 Electron 的 Safe Storage 密钥，本次不允许读 Key |
+| S5-05 | 自动 ✅ / 待用户核对 | `Scripts/s5-install-check.sh`：装到 `.local/s5/install/`，A 版启动（打开一篇）→ 用 Build 号 +1 的 B 版整个替换 → 启动：文章 / 已读 / 星标 / 订阅 / 译文计数不变，备份没被覆盖，日志显示新 Build 打开了同一个库。钥匙串不弹框待用户核对（Key 的钥匙串条目按 service 名存，签名证书有 Team ID，S0 坑 13） |
+| S5-06 | ❌ 未达标 | `Scripts/s5-perf-check.sh`（正式包、迁移副本、smoke 模式）：进程启动到文章列表上屏 **约 820 ms**（第一次 1.45 s；目标 < 0.5 s）；读 20 篇后 `phys_footprint` **约 260 MB**（目标 < 150 MB）。分析见下 |
+| S5-07 | 自动 ✅ / 待用户核对 | 迁移后的库用 Electron 版自己的 `openDb` 读写一次：`user_version=2`、两页文章、标已读再恢复、`integrity_check=ok`。用满一周后打开 Electron 版待用户核对 |
+| S5-08 | 待用户核对 | 并行使用一周、改名 `Verso-Electron.app` 都要用户本人做 |
+
+### S5-06 分析
+
+- **启动**：App 装配（建两个 JSContext、开库）在进程启动后约 160 ms 完成；窗口约 380 ms 出现；之后主线程被 AppKit / SwiftUI 第一帧占住约 400 ms（采样：工具栏布局约 80 ms、第一次建显示链接约 50 ms、窗口约束布局、列表行高计算），数据读取（< 10 ms）要等主线程空出来才能上屏。已把数据观察提前到 `AppStore` 初始化时开始（约快 60 ms）。再往下要动界面结构（简化工具栏、推迟建第二个 DOMWorker、列表固定行高），留给后续。窗口**可见**是在约 0.4 秒。
+- **内存**：不随文章数增长（只打开 1 篇时也是约 260 MB，主动触发 JS 回收也不变）。其中 **IOSurface 139 MB** 是窗口各层的显示缓冲（2× 视网膜屏、1280×820 窗口；去掉 WKWebView 后仍是 139 MB），Malloc 约 60 MB，WebKit 约 14 MB。WKWebView 的网页内容在单独的进程里，不算在内。目标 150 MB 在这块屏幕上基本做不到；建议改成「与 Electron 版同口径对比（主进程 + 渲染进程 + GPU 进程）」后再定。
+
+### 新增的命令与脚本
+
+`make dmg`（`Scripts/package-dmg.sh`）、`Scripts/s5-migrate-check.sh`、`s5-translated-check.sh`、`s5-install-check.sh`、`s5-perf-check.sh`（依次跑，后三个用第一个生成的 `.local/s5/data`）。App 新增 `VERSO_DATA_DIR`、`VERSO_NO_KEYCHAIN`；smoke 新增 `VERSO_SMOKE_IDLE`、`VERSO_SMOKE_OPEN_IDS`（+ `VERSO_SMOKE_ANY`、`VERSO_SMOKE_HOLD`）、`VERSO_SMOKE_SYSTEM`。
+
+### 对后续的建议
+
+- 正式包和 Electron 版 Bundle ID 相同（`local.verso.reader`），**同时开会互相卡住**（S0 坑 1）：切换时先退出 Electron 版。
+- 第一次用正式包打开真实库前，确认 `~/Library/Application Support/Verso/` 下没有旧的 `backups/rss.db.pre-swift.bak`（有就不会再备份）。
+- S5-06 若要达标，优先：推迟建第二个 DOMWorker、简化工具栏、列表固定行高；内存口径先和用户确认。
+- 「从旧版导入 Key」没做；需要的话单独做，并让用户在场授权钥匙串。
+
+## 待用户核对清单
+
+> 都在**副本或开发版**上做，不碰正在用的库，除了第 12、13、14 步（正式切换，需要你决定什么时候做）。命令都在仓库根目录执行（`make -C macos …`）。开始前先退出 Electron 版 Verso，以及 S3 会话留下的开发版（`pgrep -fl Verso.app` 能看到；它开着时新的开发版可能出不来窗口）。
+
+**准备**：生成一个点测用的副本并启动开发版：
+
+```bash
+cp macos/.local/rss.db macos/.local/s4check.db
+```
+
+```bash
+make -C macos dev DEV_DB=.local/s4check.db
+```
+
+1. **设置「通用」与「关于」（S4-02 / S4-15 / S4-16 / S4-17）**：⌘, 打开设置。
+   - 「通用」：有「登录时启动」「Dock 图标显示未读数」「自动刷新间隔（只手动 / 15 / 30 / 60）」「侧栏」「OPML 迁移」。关掉 Dock 开关 → Dock 上的红色数字消失，再打开 → 出现且等于侧栏「未读」数。
+   - 打开「登录时启动」→ 打开「系统设置 → 通用 → 登录项」，列表里出现 **Verso Dev**；关掉 → 它消失。**测完保持关闭**。
+   - 「关于」：显示版本「0.4.0（1）」、快捷键列表；点「打开数据目录」→ 访达打开 `macos/.local/`，里面有 `s4check.db`。
+   - 通过：以上都符合。
+2. **OPML（S4-01）**：「通用 → OPML 迁移 → 导出…」存到桌面；再「选择 OPML 文件…」导入同一份 → 主窗口出现「正在导入 OPML」面板，进度走完后提示「已导入 0 个订阅…跳过 23 个已订阅的」。再导入一次，进度条走动时按「取消」→ 提示已取消。把导出的文件拖进 NetNewsWire（如果装了）→ 3 个文件夹、23 个订阅。
+3. **抓全文（S4-03 / S4-04 / S4-05）**：⌘N 添加 `selfh.st` → 面板里「总是抓取全文」默认已勾 → 添加后打开一篇，正文是完整文章，点「翻译」能翻。任选一篇摘要文章 → 「更多操作（…）→ 抓取全文」，工具栏按钮转圈，完成后提示「已抓取全文」；已翻译过的文章抓全文后列表角标变成「部分已译」。找一篇抓不到的（如需要登录的站点）→ 提示「没能抓取到全文…」，带「在浏览器中打开」按钮，点它打开浏览器。
+4. **带音频的文章（S4-12 + 播客替代）**：侧栏选「Huberman Lab」，打开一集 → 正文上方有「这篇文章带有音频」和「用默认播放器打开音频」，点它用系统默认播放器（如「音乐」或浏览器）打开音频；节目简介点「翻译」能逐段双语。
+5. **导出 PDF（S4-14）**：「外观」设为深色，打开一篇翻过的文章 → 「更多操作 → 导出 PDF…」（或 ⇧⌘E）→ 弹保存框 → 保存后点提示里的「在访达中显示」，打开 PDF：白底、双语、A4 分页。再导出一次，在保存框点「取消」→ 没有任何报错。
+6. **诊断快照与日志（S4-18 / S4-19）**：按 ⇧⌘D → 提示「已生成诊断快照」→ 点「在访达中显示」，打开 `last-snapshot.json`，里面有 `article.contentHtml`、`segmentedHtml`、`blocks`、`settings`、`window`；在文件里搜 `sk-` 没有结果。同目录 `verso.log` 每行是一条 JSON。
+7. **定时刷新与睡眠唤醒（S4-02）**：「自动刷新间隔」设 15 分钟，App 开着放 15 分钟以上 → `macos/.local/logs/verso.log` 里每隔约 15 分钟有一行 `刷新完成`。让 Mac 睡眠（苹果菜单 → 睡眠）几分钟再唤醒 → 日志里马上多一行「系统唤醒，补刷一次」和 `刷新完成`。改成「只手动刷新」后再睡眠唤醒 → 不再自动刷新。
+8. **图片查看层（S2 遗留）**：打开带大图的文章（如 MacRumors），点图片 → 黑色查看层盖住**整个窗口包括工具栏**，工具栏按钮点不到；Esc 或点背景关闭；查看层打开时拖动窗口，层跟着走。
+9. **dmg（S5-01）**：
+
+```bash
+make -C macos dmg
+```
+
+   双击 `macos/dist/Verso-arm64.dmg`，看到 Verso 和「应用程序」两个图标即可，**先不要拖进去**（拖进去后启动会接管真实库，见第 12 步）。
+10. **覆盖安装与钥匙串（S5-05）**：等第 12 步装好正式版并填了 Key 后，再执行一次第 9 步得到新 dmg，拖进「应用程序」选「替换」，启动 → 订阅、已读、译文都在；打开一篇点翻译，**钥匙串不弹框**。
+11. **启动速度（S5-06，参考）**：第 12 步之后从程序坞启动正式版，感受窗口出现和列表出来的时间（自动测量约 0.4 秒出窗口、约 0.8 秒出列表，没达到 0.5 秒的目标，见上文分析，请决定是否要继续优化）。
+12. **正式切换（S5-02 / S5-04，需要你决定时机）**：退出 Electron 版 → 把 dmg 里的 Verso 拖进「应用程序」（会提示与 Electron 版重名，先把 Electron 版改名为 `Verso-Electron.app` 再拖）→ 从访达启动 → 第一次启动会在 `~/Library/Application Support/Verso/backups/` 生成 `rss.db.pre-swift.bak` → 订阅、文章、已读、星标和以前一样；阅读页出现「还没有设置 API Key」横幅 → 点「去设置」重新粘贴 Key（「从旧版导入」这次没有做）→ 随便打开 10 篇以前翻过的文章，译文直接显示。
+13. **回到 Electron 版（S5-07）**：用正式版一段时间后，退出它，打开 `Verso-Electron.app` → 能看到这段时间新抓的文章和新翻的译文，没有报错。
+14. **并行一周（S5-08）**：日常用原生版一周，记下任何「没法继续读」的问题。
