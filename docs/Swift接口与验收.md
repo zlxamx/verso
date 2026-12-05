@@ -443,7 +443,8 @@ public actor DOMWorker {
 | 内容 | 位置 |
 |---|---|
 | API Key | Keychain：service `local.verso.reader`，account `deepseek-api-key` |
-| 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak` |
+| 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak`（S5：正式包每次打开库之前检查，库存在且备份不存在时用 SQLite 在线备份生成，会合并 WAL；备份失败就不打开库；之后不再覆盖） |
+| 库的位置（S5） | 正式包（Bundle ID `local.verso.reader`）默认 `~/Library/Application Support/Verso/rss.db`；`VERSO_DATA_DIR=<目录>` 改用 `<目录>/rss.db`（同样先备份，用于在副本上演练）；`VERSO_DB=<文件>` 只给开发和 smoke 用，不备份，任何构建都不允许指向正在使用的库；开发版（`local.verso.reader.dev`）两者都没有时报错。`VERSO_NO_KEYCHAIN=1` 不读钥匙串（当作没有 Key） |
 | 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，轮转为 `verso.1.log`、`verso.2.log`，共 3 个）。每行 `{"cat","level","msg","ts"}`；`sk-…` 换成 `[key]`。实现：`VersoStorage.VersoLog` / `JSONLLogFile`，App 和 `VersoTranslation` 共用 |
 | 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json`（⇧⌘D；当前文章原始 HTML、切段结果、段落状态、逐字段设置、窗口尺寸；整份过一遍 `sk-` 脱敏） |
 | 开发版 | 「数据目录」= `VERSO_DB` 所在目录，日志和快照写在它下面的 `logs/`（不碰正式目录） |
@@ -458,7 +459,8 @@ public actor DOMWorker {
 | `make dev` | 组装 `build/dev/Verso.app`、签名、启动，终端输出日志 |
 | `make smoke` | 用样本库启动，截图到 `build/smoke.png` 后退出，退出码 0 |
 | `make smoke-pdf` | 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观和打印模式恢复（S4） |
-| `make dmg` | 产出 `dist/Verso-arm64.dmg` |
+| `make dmg` | 产出 `dist/Verso-arm64.dmg`（release、正式 Bundle ID、strip 后重新签名、dmg 里带「应用程序」替身；不安装、不启动） |
+| `make smoke-system` | S4 系统集成自查（定时 / 唤醒刷新、Dock 角标、登录项测完恢复、快照、日志），在 `.local/s4sys/rss.db` 副本上 |
 | `make golden` | 用 Node 跑 TS 版代码重新生成基准文件（只在改基准时用） |
 
 ---
