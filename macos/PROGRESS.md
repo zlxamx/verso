@@ -11,13 +11,13 @@
 | 编号 | 结论 | 关键证据 |
 |---|---|---|
 | S0-01 | ⏳ 待用户核对 | `make dev` 能出窗口（自测：`make smoke` 截图正常）；中文输入法需要用户本人试 |
-| S0-02 | ⏳ 待用户核对 | 需先 `make setup-cert` |
-| S0-03 | ✅ 通过 | `make verify`：`codesign --verify --deep --strict` 通过；`--self-check` 从 `Contents/Resources` 读到 5 个资源并用 DOMWorker 切段成功 |
+| S0-02 | ❌ 不通过（需要决策，不是技术上做不到） | 证书建好后，每次重新编译、第一次读钥匙串都弹授权框（实测 4–49 秒，用户确认弹了并点了允许）；同一程序再读 11–46 ms。条目设成「允许所有应用」也照样弹。见下方「S0-02 分析」 |
+| S0-03 | ✅ 通过 | `make verify`：签名身份 `Authority=Verso Local Dev`，`codesign --verify --deep --strict` 通过；`--self-check` 从 `Contents/Resources` 读到 5 个资源并用 DOMWorker 切段成功 |
 | S0-04 | ✅ 通过 | 26 个切段基准（内联用例 18 + 自拟复杂文章 8）、11 个还原基准与 TS 版逐字节相同 |
 | S0-05 | ✅ 通过 | 真实库副本 15 篇有译文的文章、830 条 `translations`，**命中 830/830 = 100%**；另：整库 745 篇 / 77,562 段与 TS 版逐篇比对 **0 篇不一致** |
 | S0-06 | ✅ 自动部分通过；手动部分见下 | 2 个 Readability 基准逐字节相同；selfh.st 周刊页 TS 与 Swift 抽出的正文逐字节相同（26,671 字符，65 个段落） |
-| S0-07 | ⏳ 待用户核对（自测处在边缘） | 2 万篇工作库；切换范围查询 1–10 ms，到下一帧：全部/未读/星标 2–60 ms，按源 93–135 ms（release） |
-| S0-08 | ⏳ 待用户用真实 Key 核对 | 本地模拟服务器：首段 0.53 秒（含 0.4 秒模拟延迟），277 段全部流式到位；切换模式锚点位移 ≤ 1 px；深色外观下导出的 PDF 是浅色 |
+| S0-07 | ✅ 通过（有保留） | 用户：debug 版「手感有点卡卡的」，release 版「还行吧，比刚才好些」。自测切换范围查询 1–10 ms，到下一帧：全部/未读/星标 2–60 ms，按源 93–135 ms（release）；用户实操切换源 11–13 ms（debug）。S2 复测，不够就换 NSTableView |
+| S0-08 | ✅ 通过 | 真实 DeepSeek：首段译文 **0.46 秒、0.97 秒**（< 4 秒）；文章中间切换对照/原文/译文锚点位移 0–0.8 px；用户确认深色下导出的 PDF 正常（浅色） |
 | S0-09 | ✅ 通过 | `make test` 19 个测试（另有 44 个参数化用例）4.2 秒跑完；测试里的 HTTP 全部走 `MockURLProtocol` |
 
 ### 详细证据
@@ -30,7 +30,7 @@ build/debug/Verso.app: satisfies its Designated Requirement
 ✓ DOMWorker 切段：1 段，hash 74d07d8f71dd9569
 自检通过
 ```
-证书建好后签名身份会从 ad-hoc 变为 `Verso Local Dev`（待 `make setup-cert` 后复核）。
+`make setup-cert` 之后复核：签名身份为 `Authority=Verso Local Dev`，同样通过。
 
 **S0-04**：`Tests/VersoDOMTests/GoldenTests.swift`。基准由 `Scripts/make-golden.mjs` 用 Node 直接跑 `src/` 下的 TS 源码生成（不经过打包），Swift 侧比较 `segmentedHtml`、每段的 `id/source/links/text/hash/kind/skipped`。`para_hash` 由 Swift 的 CryptoKit 计算，与 Node 的 `createHash('sha256')` 结果相同。
 
@@ -73,6 +73,38 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 
 **S0-09**：`/usr/bin/time make test` → real 4.23 s。想用 `sandbox-exec` 禁网再跑一遍没做成：`swift test` 自带沙盒不能嵌套，直接跑测试包时 SIP 会清掉加载 XCTest 需要的 `DYLD_*`。不联网由构造保证：`DeepSeekClientTests` 用 `protocolClasses = [MockURLProtocol]` 的会话，`MockURLProtocol.canInit` 对所有请求返回 true；`DOMWorker` 的 JSContext 里 `fetch / XMLHttpRequest / setTimeout / require` 都是 `undefined`（有测试）。
 
+**S0-08 真实接口**（用户在 `make dev` 里操作，日志节选）
+```
+开始翻译《[Outliers] How to Persuade Lik》：21 段，4 批，视口优先 12 段
+首段译文：0.46 秒（b0）
+开始翻译《RFK Jr.’s new ultra-processed 》：33 段，10 批，视口优先 8 段
+首段译文：0.97 秒（b0）
+切换到「译文」：锚点段落位移 0.0 px … 切换到「对照」：锚点段落位移 0.8 px
+切换到「译文」：锚点段落位移 67.9 px / 209.2 px   ← 见下
+```
+两次大位移用模拟服务器复现并确认：只发生在切到「只看译文」后页面变短、滚动被页面底部顶住时（日志现在会标「已到页面底部，无法补偿」），文章中间切换都 ≤ 1 px。Electron 版有同样的限制。记为已知问题，S3 可考虑文末留白。
+
+**S0-02 分析**
+
+用 `Verso --keychain-check`（只报告是否保存了 Key 和耗时，不打印 Key）在不同程序哈希下对照：
+
+| 读取 | 新程序第一次 | 同一程序再读 |
+|---|---|---|
+| 真 Key，改代码重编后 | 5.3 s、49.2 s | 11–46 ms |
+| 改回之前被允许过的那个程序 | 11 ms | — |
+| 测试条目（`SecAccessCreate` 空信任列表 = 允许所有应用），连续 3 次重编 | 10.3 s、4.2 s、4.6 s | 14–51 ms |
+
+结论：自签名证书没有 Team ID，登录钥匙串按程序哈希（cdhash）划分分区，程序一变就要重新授权；改条目的访问名单绕不过去。`setup-cert` 补设私钥 partition list 只解决了 codesign 使用私钥时的弹框，不解决 App 读条目时的弹框。
+
+影响：开发期每次重编弹一次；正式版每次更新弹一次（与 S5-05「覆盖安装后不弹框」冲突）。日常使用（不更新）不弹。
+
+可选方案（需要用户决定）：
+1. **Apple 开发者账号（99 美元/年）+ Developer ID 证书**：有 Team ID，分区稳定，彻底解决，S5-05 也能满足。
+2. **Key 存在 `~/Library/Application Support/Verso/` 下权限 0600 的文件里**（不进钥匙串）：不弹框；安全性与「允许所有应用」的钥匙串条目相当，同用户的任何程序都能读。需要改契约 §0.1、§6.3。
+3. **维持钥匙串，接受每次更新弹一次**（点「始终允许」）；开发期另用环境变量或文件提供 Key。需要放宽 S5-05。
+
+建议：先按 3 继续推进（不阻塞 S1–S4，开发期用 `VERSO_DEV_KEY_FILE` 一类的开发专用来源），S5 之前再决定是否买开发者账号。S0-02 不是「原生版做不出来」的问题，不建议因此停止。
+
 ### Gemini 参与情况
 
 计划交给 Gemini 的两块（SSE 客户端 + 增量扫描器、Keychain 封装）已写好完整提示词，但调用 `~/.local/bin/agy` 两次都被 Claude Code 的自动权限分类器拒绝（判为「未经许可的外部通信」）。按规则没有绕过，这两块由 Claude 自己写完并测试。**本阶段没有 Gemini 写的文件。** 后续阶段要用 Gemini，需要用户在 Claude Code 设置里给 `Bash(~/.local/bin/agy:*)` 加允许规则。
@@ -88,7 +120,10 @@ PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
 
 ### 未解决 / 留给后续阶段
 
-- S0-07 列表切换处在 100 ms 边缘（见上），S2 复测；不达标就把文章列表换成 `NSTableView` 封装（方案 §5.3 的回退）。
+- **S0-02 需要决策**（见「S0-02 分析」）。
+- S0-01（中文输入法）待用户回复。
+- S0-07 列表切换处在 100 ms 边缘，用户觉得 release 版「还行」，S2 复测；不达标就把文章列表换成 `NSTableView` 封装（方案 §5.3 的回退）。
+- 「只看译文」在文末切换时会被页面底部顶住，位移无法补偿。
 - 导出 PDF 是 WebKit 长页，S4 改成按 A4 分页。
 - 原型不写库：翻译结果、全文抓取结果都只在内存里（S3、S1 实现）。
 - 单段重试、停止后续翻、缺 id 补发、退避重试在原型里没有实现（S3）。

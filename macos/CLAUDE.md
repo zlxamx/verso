@@ -43,4 +43,7 @@
 10. **SwiftUI `List` 换范围**：查询只要 2–6 ms，但替换 50 行到下一帧要 50–135 ms（release）；给 List 换 `.id` 强制重建更慢（~200 ms）；去掉缩略图影响不大。S2 若手感不够，按方案把文章列表换成 `NSTableView` 封装。
 11. **SwiftPM 的 `swift test` 不能套 `sandbox-exec`**（它自己用沙盒，不能嵌套）；直接跑测试包又会被 SIP 清掉 `DYLD_*`。测试不联网靠构造保证：HTTP 一律走 `MockURLProtocol`。
 12. **Gemini CLI（`agy`）在本环境会被 Claude Code 的自动权限分类器拦截**（判为未经许可的外部通信）。要用它，需要用户在设置里给 `Bash(~/.local/bin/agy:*)` 加允许规则。
-13. App 目标开了默认主线程隔离：在 App 里写给网络线程回调用的小类型要显式 `nonisolated`（如 `SeenIds`）。
+13. **自签名证书解决不了钥匙串弹框**：没有 Team ID 时，登录钥匙串按程序哈希（cdhash）分区，每次重编后 App 第一次读 Key 都会弹授权框；把条目设成「允许所有应用」也没用。`setup-cert` 里的 `set-key-partition-list` 只管 codesign 用私钥。调试时别靠反复读 Key 来测东西，用 `Verso --keychain-check` 看耗时判断是否弹了框（几秒以上 = 弹了）。
+14. **用户在 Claude Code 输入框里用 `!` 执行的命令在仓库根目录跑**，要写 `make -C macos …`；给用户的命令里都带上目录。
+15. **别在用户开着原型时重新组装同一个 `build/debug/Verso.app`**：会替换正在运行的程序和签名。
+16. App 目标开了默认主线程隔离：在 App 里写给网络线程回调用的小类型要显式 `nonisolated`（如 `SeenIds`）。
