@@ -1,0 +1,7 @@
+.build/
+build/
+dist/
+.local/
+node_modules/
+.swiftpm/
+*.xcodeproj

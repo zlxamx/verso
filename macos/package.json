@@ -1,0 +1,9 @@
+{
+  "name": "verso-macos-scripts",
+  "private": true,
+  "type": "module",
+  "description": "只用于打包 dom-worker.js / reader 资源和生成基准文件；运行时不需要 Node",
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
