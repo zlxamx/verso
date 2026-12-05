@@ -71,8 +71,15 @@ struct ArticleTableView: NSViewRepresentable {
     private var skim = false
     private var syncingSelection = false
 
+    /// 正在执行 NSTableView 的委托回调时为 true：这期间不能改表格（AppKit 会报「reentrant operation」）
+    private var inCallback = false
+
     func apply(_ p: ArticleTableView, force: Bool) {
       guard let table else { return }
+      if inCallback {
+        DispatchQueue.main.async { [weak self] in self?.apply(p, force: force) }
+        return
+      }
       let old = rows
       rows = p.rows
       if force || p.generation != generation || p.skim != skim {
@@ -144,6 +151,8 @@ struct ArticleTableView: NSViewRepresentable {
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+      inCallback = true
+      defer { inCallback = false }
       let r = rows[row]
       // 选中背景是浅灰（ArticleRowBackground），行内颜色不随选中变化
       let selected = false
@@ -166,18 +175,25 @@ struct ArticleTableView: NSViewRepresentable {
     func tableViewSelectionDidChange(_ notification: Notification) {
       guard !syncingSelection, let table else { return }
       let row = table.selectedRow
-      parent.onSelect(row >= 0 && row < rows.count ? rows[row].id : nil)
+      let id = row >= 0 && row < rows.count ? rows[row].id : nil
+      let onSelect = parent.onSelect
+      DispatchQueue.main.async { onSelect(id) }
     }
 
     @objc func doubleClicked() {
       guard let table, table.clickedRow >= 0, table.clickedRow < rows.count else { return }
-      parent.onOpen(rows[table.clickedRow].id)
+      let id = rows[table.clickedRow].id
+      let onOpen = parent.onOpen
+      DispatchQueue.main.async { onOpen(id) }
     }
 
     @objc func scrolled() {
       guard let table, let scroll = table.enclosingScrollView, !rows.isEmpty else { return }
       let visible = table.rows(in: scroll.contentView.bounds)
-      if visible.location + visible.length >= rows.count - 10 { parent.onLoadMore() }
+      if visible.location + visible.length >= rows.count - 10 {
+        let onLoadMore = parent.onLoadMore
+        DispatchQueue.main.async { onLoadMore() }
+      }
     }
 
     // MARK: 右键菜单（按点中的行现建）

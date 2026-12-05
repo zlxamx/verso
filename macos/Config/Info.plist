@@ -16,6 +16,9 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticTermination</key><false/>
+  <!-- 订阅源、站点图标、正文图片里有不少 http 地址（如 feeds.feedburner.com），与 Electron 版一样都要能访问 -->
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
   <key>NSHumanReadableCopyright</key><string>AGPL-3.0-only</string>
 </dict>
 </plist>

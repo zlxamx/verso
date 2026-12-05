@@ -66,10 +66,12 @@ struct FeedRow: View {
       Spacer(minLength: 4)
       UnreadBadge(count: feed.unread, showNumber: app.settings.sidebarShowUnreadCount)
     }
-    .help(feed.errorMessage ?? feed.title)
+    .contentShape(.rect)
     .tag(SidebarItem.feed(feed.id))
     .draggable(FeedDrag.payload(feed.id))
     .contextMenu { FeedMenu(app: app, feed: feed) }
+    // 放在 draggable 之后：draggable 会包一层视图，提示挂在里面时悬停不出现
+    .help(feed.errorMessage ?? feed.title)
   }
 }
 
