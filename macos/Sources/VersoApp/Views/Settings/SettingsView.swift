@@ -10,9 +10,7 @@ struct SettingsView: View {
   var body: some View {
     TabView(selection: $app.settingsTab) {
       Tab("通用", systemImage: "gearshape", value: "general") {
-        GeneralSettingsView(
-          settings: app.settings, update: app.updateSettings,
-          onImportOPML: app.importOPML, onExportOPML: app.exportOPML, importing: app.importingOPML)
+        GeneralSettingsView(app: app)
       }
       Tab("外观", systemImage: "paintpalette", value: "appearance") {
         AppearanceSettingsView(settings: app.settings, update: app.updateSettings)
@@ -22,6 +20,9 @@ struct SettingsView: View {
       }
       Tab("用量", systemImage: "chart.bar", value: "usage") {
         UsageSettingsView(app: app)
+      }
+      Tab("关于", systemImage: "info.circle", value: "about") {
+        AboutSettingsView(app: app)
       }
     }
     .frame(width: 520)

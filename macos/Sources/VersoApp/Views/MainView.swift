@@ -26,6 +26,12 @@ struct MainView: View {
     .transaction { if app.settings.reduceMotion { $0.disablesAnimations = true } }
     .tint(app.settings.accentColor.color(dark: scheme == .dark))
     .modifier(FeedSheets(app: app))
+    .sheet(isPresented: Binding(
+      get: { app.opmlProgress != nil },
+      set: { if !$0 { app.cancelOPMLImport() } }
+    )) {
+      OPMLImportPanel(app: app)
+    }
     .background(WindowAccessor { KeyboardShortcuts.shared.mainWindow = $0 })
     .task { await app.observeAll() }
   }
