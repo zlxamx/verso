@@ -183,7 +183,7 @@ public struct ConnectionTest: Sendable { var latencyMs: Int; var model: String }
 public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; var outputTokens: Int; var estimatedCost: Double? }
 ```
 
-**解码规则**：`Settings` 用 `decodeIfPresent`，缺的键取上面的默认值；写回 `'app'` 时**保留本版本不认识的键**（读成字典合并后再写）。
+**解码规则**：`Settings` 用 `decodeIfPresent`，缺的键取上面的默认值；`price` 里的单价**缺键**取默认价，**显式 `null`** 表示用户清空了、不填（S3 起；TS 版 `settings.ts` 用 `??` 把 null 也换回默认价，清空后永远显示不出「—」，这里不照搬。真实库里两个高峰单价就是 null：迁移后原生版显示为空、费用「—」，Electron 版显示 2 / 8）；写回 `'app'` 时**保留本版本不认识的键**（读成字典合并后再写）。
 
 ---
 
