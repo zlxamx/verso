@@ -15,9 +15,17 @@ for i in 1 2 3 4 5; do
 done
 IDS=$(sqlite3 "$DIR/rss.db" "SELECT id FROM articles ORDER BY published_at DESC LIMIT 20" | paste -sd, -)
 : > "$DIR/logs/verso.log"
-VERSO_DATA_DIR="$DIR" VERSO_NO_KEYCHAIN=1 VERSO_SMOKE="$PWD/build/s5-perf.png" VERSO_SMOKE_OPEN_IDS="$IDS" VERSO_SMOKE_ANY=1 VERSO_SMOKE_HOLD=5 "$APP" > /dev/null 2>&1 &
+WK_BEFORE=$(pgrep -f "com.apple.WebKit\.(WebContent|GPU|Networking)" | sort)
+VERSO_DATA_DIR="$DIR" VERSO_NO_KEYCHAIN=1 VERSO_SMOKE="$PWD/build/s5-perf.png" VERSO_SMOKE_OPEN_IDS="$IDS" VERSO_SMOKE_ANY=1 VERSO_SMOKE_HOLD=8 "$APP" > /dev/null 2>&1 &
 PID=$!
 for _ in $(seq 1 120); do grep -q "smoke 内存" "$DIR/logs/verso.log" 2>/dev/null && break; sleep 0.5; done
-footprint -p $PID 2>/dev/null | sed -n "2p;7,10p" || true
-wait $PID || true
 grep -o '"msg":"smoke 内存[^"]*' "$DIR/logs/verso.log" | cut -c8-
+# 本次启动新出现的 WebKit 进程（WebContent / GPU / Networking）算作这个 App 的
+NEW=$(comm -13 <(echo "$WK_BEFORE") <(pgrep -f "com.apple.WebKit\.(WebContent|GPU|Networking)" | sort))
+mb() { footprint -p "$1" 2>/dev/null | grep -m1 -o 'Footprint: [0-9.]* [KMG]B' | awk '{v=$2; if($3=="KB")v/=1024; if($3=="GB")v*=1024; printf "%.0f", v}'; }
+TOTAL=$(mb $PID); echo "App 进程 $PID：$TOTAL MB"
+for p in $NEW; do
+  n=$(ps -o comm= -p $p | sed 's#.*/##'); m=$(mb $p); echo "  $n $p：$m MB"; TOTAL=$((TOTAL + m))
+done
+echo "合计（App + WebKit 子进程）：$TOTAL MB"
+wait $PID || true

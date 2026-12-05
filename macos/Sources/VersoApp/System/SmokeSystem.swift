@@ -79,6 +79,10 @@ enum SmokeSystem {
   }
 
   static func info(_ app: AppStore) async {
+    // S5-06 把工具栏推迟到列表上屏后：确认按钮确实放出来了（侧栏 2 + 列表组 + 正文翻译 + 正文组）
+    let items = KeyboardShortcuts.shared.mainWindow?.toolbar?.items ?? []
+    let labels = items.map(\.label).filter { !$0.isEmpty }
+    check(items.count >= 5, "工具栏已放出 \(items.count) 项（\(labels.prefix(8).joined(separator: "、"))）")
     check(app.versionText.hasPrefix("0."), "版本号：\(app.versionText)")
     let dir = app.env.dataDir
     let hasDB = dir.map { FileManager.default.fileExists(atPath: $0.appending(path: "rss.db").path) } ?? false

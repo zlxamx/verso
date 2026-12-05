@@ -30,14 +30,17 @@ struct SidebarView: View {
       }
     }
     .listStyle(.sidebar)
+    // S5-06：与列表栏、正文栏一样，等列表第一次上屏后再放出工具栏按钮
     .toolbar {
-      ToolbarItem {
-        Button { app.showAddFeed = true } label: { Label("添加订阅", systemImage: "plus") }
-          .help("添加订阅（⌘N）")
-      }
-      ToolbarItem {
-        SettingsLink { Label("设置", systemImage: "gearshape") }
-          .help("设置（⌘,）")
+      if app.reader.bridgeCreated {
+        ToolbarItem {
+          Button { app.showAddFeed = true } label: { Label("添加订阅", systemImage: "plus") }
+            .help("添加订阅（⌘N）")
+        }
+        ToolbarItem {
+          SettingsLink { Label("设置", systemImage: "gearshape") }
+            .help("设置（⌘,）")
+        }
       }
     }
     .modifier(SidebarDialogs(app: app))
