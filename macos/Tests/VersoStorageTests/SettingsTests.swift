@@ -46,7 +46,8 @@ struct SettingsTests {
     await #expect(throws: VersoError(.validation, "正文字号需要在 15 到 18 之间。")) { try await s.update { $0.readerFontSize = 19 } }
     await #expect(throws: VersoError(.validation, "刷新间隔需要是不小于 0 的整数。")) { try await s.update { $0.refreshIntervalMin = -1 } }
     // 校验失败不写库
-    #expect(try db.writer.read { try String.fetchOne($0, sql: "SELECT value FROM settings WHERE key = 'app'") } == nil)
+    let stored = try await db.writer.read { try String.fetchOne($0, sql: "SELECT value FROM settings WHERE key = 'app'") }
+    #expect(stored == nil)
   }
 
   @Test("S1-03：19 项设置按 TS 版键名读取；缺的键、类型不对、未知枚举值取默认值；单价 null 回到默认价")
@@ -106,7 +107,7 @@ struct SettingsTests {
     let out = try await s.setApiKey("  sk-1234567890abcdef8f2a ")
     #expect(out == ApiKeyStatus(configured: true, masked: "sk-••••••••8f2a"))
     #expect(try secrets.read() == "sk-1234567890abcdef8f2a")
-    let dump = try db.writer.read { try String.fetchAll($0, sql: "SELECT value FROM settings") }.joined()
+    let dump = try await db.writer.read { try String.fetchAll($0, sql: "SELECT value FROM settings") }.joined()
     #expect(!dump.contains("sk-"))
     #expect(try await s.get().1 == out)
     #expect(try await s.clearApiKey() == ApiKeyStatus(configured: false, masked: nil))

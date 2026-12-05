@@ -78,8 +78,10 @@ struct MigrationTests {
         sql: "INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g1', 'T1', '<p>Heavy HTML</p>', 0, 0)")
     }
     try db.writer.read { db in
-      #expect(try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1") == "")
-      #expect(try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1") == "<p>Heavy HTML</p>")
+      let v1 = try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1")
+      #expect(v1 == "")
+      let v2 = try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1")
+      #expect(v2 == "<p>Heavy HTML</p>")
     }
   }
 
@@ -103,10 +105,14 @@ struct MigrationTests {
     let fresh = try LibraryDatabase.inMemory()
     #expect(try schema(db) == schema(fresh))
     try db.writer.read { db in
-      #expect(try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1") == "<p>x</p>")
-      #expect(try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1") == "")
-      #expect(try Int.fetchOne(db, sql: "SELECT is_read FROM articles WHERE id = 1") == 1)
-      #expect(try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'app'") == "{\"theme\":\"dark\"}")
+      let v3 = try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1")
+      #expect(v3 == "<p>x</p>")
+      let v4 = try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1")
+      #expect(v4 == "")
+      let v5 = try Int.fetchOne(db, sql: "SELECT is_read FROM articles WHERE id = 1")
+      #expect(v5 == 1)
+      let v6 = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'app'")
+      #expect(v6 == "{\"theme\":\"dark\"}")
     }
   }
 
@@ -136,17 +142,23 @@ struct MigrationTests {
     #expect(try again.userVersion() == 9)
   }
 
-  @Test("PRAGMA 与 client.ts 相同：WAL、外键、synchronous NORMAL、busy_timeout 3000")
+  @Test("PRAGMA 与 client.ts 相同：WAL、外键、synchronous NORMAL、写连接 busy_timeout 3000")
   func pragmas() throws {
     let path = StoragePaths.tempDB()
     defer { try? FileManager.default.removeItem(atPath: path) }
     let db = try LibraryDatabase.open(path: path)
-    try db.writer.read { db in
-      #expect(try String.fetchOne(db, sql: "PRAGMA journal_mode") == "wal")
-      #expect(try Int.fetchOne(db, sql: "PRAGMA foreign_keys") == 1)
-      #expect(try Int.fetchOne(db, sql: "PRAGMA synchronous") == 1)
-      #expect(try Int.fetchOne(db, sql: "PRAGMA temp_store") == 2)
-      #expect(try Int.fetchOne(db, sql: "PRAGMA busy_timeout") == 3000)
+    // 写连接与 client.ts 相同；GRDB 的读连接池固定用 10 秒等待（WAL 下读不会被写挡住，不影响行为）
+    try db.writer.writeWithoutTransaction { db in
+      let v7 = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      #expect(v7 == "wal")
+      let v8 = try Int.fetchOne(db, sql: "PRAGMA foreign_keys")
+      #expect(v8 == 1)
+      let v9 = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      #expect(v9 == 1)
+      let v10 = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      #expect(v10 == 2)
+      let v11 = try Int.fetchOne(db, sql: "PRAGMA busy_timeout")
+      #expect(v11 == 3000)
     }
   }
 }

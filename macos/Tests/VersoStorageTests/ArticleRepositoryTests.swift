@@ -151,7 +151,7 @@ struct CountsTests {
     var it = LiveCountsService(db).observe().makeAsyncIterator()
     _ = await it.next()
     let id = try ArticleRepository(db).list(ListQuery(scope: .feed(feed), unreadOnly: false)).items[0].id
-    try db.writer.write { try $0.execute(sql: "UPDATE articles SET title_zh = 'x' WHERE id = ?", arguments: [id]) }
+    try await db.writer.write { try $0.execute(sql: "UPDATE articles SET title_zh = 'x' WHERE id = ?", arguments: [id]) }
     try ArticleRepository(db).star(id, true)
     #expect(await it.next()?.starred == 1)
   }
@@ -205,10 +205,9 @@ struct FolderTests {
         sql: "INSERT INTO translations (article_id, para_hash, translated_html, model, created_at) VALUES (?, 'h', 't', 'm', 0)", arguments: [id])
     }
     try FeedRepository(db).delete(feed)
-    try db.writer.read { db in
-      #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM articles") == 0)
-      #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM article_bodies") == 0)
-      #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM translations") == 0)
+    let counts = try db.writer.read { db in
+      try ["articles", "article_bodies", "translations"].map { try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \($0)") ?? -1 }
     }
+    #expect(counts == [0, 0, 0])
   }
 }

@@ -1,6 +1,7 @@
+public import VersoModels
 // 翻译提示词，逐字照搬 src/main/services/translation/prompt.ts（保住 DeepSeek 的前缀缓存）。
 
-public enum TranslationStyle: String, Codable, Sendable { case fluent, literal }
+// TranslationStyle 定义在 VersoModels（设置模型的一部分）
 
 public struct PromptItem: Sendable, Equatable {
   public var id: String

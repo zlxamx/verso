@@ -4,6 +4,8 @@
 //   verso-tool fill <work.db> <目标篇数>          把库副本灌到指定文章数（S0-07 列表性能）
 //   verso-tool fulltext <url>                     S0-06 全文抽取试跑
 //   verso-tool readability-file <html>            对本地网页文件跑 Readability，输出 JSON
+//   verso-tool open-db <.local/副本>               S1-02：原生版打开老库并读写一次
+//   verso-tool refresh <.local/副本>               S1-07：在副本上真实刷新全部订阅，统计新增的重复文章
 import Foundation
 import VersoDOM
 import VersoFeeds
@@ -47,8 +49,14 @@ do {
     let r = try await makeWorker().readability(html, url: "https://example.com/")
     let out = try JSONSerialization.data(withJSONObject: r.map { ["title": $0.title as Any, "contentHtml": $0.contentHtml] } ?? NSNull(), options: [.fragmentsAllowed])
     FileHandle.standardOutput.write(out)
+  case "open-db":
+    guard args.count == 2 else { fail("用法：verso-tool open-db <.local/副本>") }
+    try await S1Checks.openDB(args[args.startIndex + 1])
+  case "refresh":
+    guard args.count == 2 else { fail("用法：verso-tool refresh <.local/副本>") }
+    try await S1Checks.refresh(args[args.startIndex + 1])
   default:
-    fail("命令：reconcile | compare-db | fill | fulltext")
+    fail("命令：reconcile | compare-db | fill | fulltext | readability-file | open-db | refresh")
   }
 } catch {
   fail("失败：\(error)")

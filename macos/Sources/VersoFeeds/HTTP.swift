@@ -1,7 +1,7 @@
 // HTTP（对应 src/main/services/feeds/http.ts）：网址规范化、15 秒总超时（发现源首页 30 秒）、ETag/304、错误码映射。
 
 public import Foundation
-public import VersoDOM
+import VersoDOM
 public import VersoModels
 
 public enum URLTools {

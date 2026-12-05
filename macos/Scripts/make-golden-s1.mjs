@@ -148,7 +148,7 @@ export async function goldenS1(goldenDir) {
     const input = { file, feedUrl, contentType, now: NOW, options }
     const opts = options ? { ...options, knownGuids: options.knownGuids ? new Set(options.knownGuids) : undefined } : undefined
     try {
-      await write(`parser/${name}.json`, { input, output: await parseFeedContent(body, feedUrl, contentType, NOW, opts) })
+      await write(`parser/${name}.json`, { input, body: file ? undefined : body, output: await parseFeedContent(body, feedUrl, contentType, NOW, opts) })
     } catch (e) {
       await write(`parser/${name}.json`, { input, body: file ? undefined : body, error: errOf(e) })
     }

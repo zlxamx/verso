@@ -50,7 +50,7 @@ final class XObject {
 }
 
 enum XMLObjectTree {
-  static let crPlaceholder: Unicode.Scalar = "\u{FDD0}"
+  static let crPlaceholder = Unicode.Scalar(UInt32(0xFDD0))!  // 非字符码位，正常内容里不会出现
 
   struct ParseError: Error, CustomStringConvertible {
     var description: String
@@ -183,7 +183,7 @@ enum XMLObjectTree {
       _ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?,
       attributes attributeDict: [String: String] = [:]
     ) {
-      var f = Frame(name: elementName)
+      let f = Frame(name: elementName)
       // 命名空间声明（xmlns / xmlns:x）也是属性（rss-parser 靠 rss.$['xmlns:itunes'] 判断播客）
       var attrs = pendingPrefixes
       pendingPrefixes = []
@@ -210,7 +210,7 @@ enum XMLObjectTree {
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-      guard var f = stack.popLast() else { return }
+      guard let f = stack.popLast() else { return }
       let text = XMLObjectTree.restoreCR(f.text)
       var emptyStr = ""
       var value: JV

@@ -9,7 +9,7 @@
 public import VersoDOM
 public import VersoModels
 public import VersoStorage
-import Foundation
+public import Foundation
 
 public actor RefreshCoordinator {
   public struct Limits: Sendable {
