@@ -74,8 +74,8 @@ compare-db:            ## 整库切段结果与 TS 版逐篇比对
 	node Scripts/make-golden.mjs --db .local/rss.db --out .local/golden-db.json
 	swift run -q -c release verso-tool compare-db .local/rss.db .local/golden-db.json
 
-dmg:                   ## S5 实现
-	@echo "make dmg 还没实现（S5）"; exit 1
+dmg:                   ## S5-01：release 编译、正式 Bundle ID、签名，产出 dist/Verso-arm64.dmg（不安装、不启动）
+	@Scripts/package-dmg.sh
 
 clean:
 	rm -rf .build build

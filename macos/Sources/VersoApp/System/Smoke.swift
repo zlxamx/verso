@@ -14,6 +14,11 @@ enum Smoke {
     let env = ProcessInfo.processInfo.environment
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
     await waitUntil { app.list.loadedOnce && app.treeLoaded }
+    // VERSO_SMOKE_IDLE=1（S5 迁移演练）：只等列表上屏就退出，不打开文章（打开会标已读，改变计数）
+    if env["VERSO_SMOKE_IDLE"] != nil {
+      Log.info("smoke-idle：列表 \(app.list.rows.count) 行，订阅 \(app.tree.feeds.count) 个，未读 \(app.counts.unread)")
+      exit(app.env.startupError == nil && !app.list.rows.isEmpty ? 0 : 1)
+    }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
     if let id = env["VERSO_SMOKE_ARTICLE"].flatMap(Int64.init) {
       app.list.select(id)

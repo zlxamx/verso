@@ -22,12 +22,12 @@ final class AppEnvironment {
   let dataDir: URL?
 
   init() {
-    let dbPath = ProcessInfo.processInfo.environment["VERSO_DB"] ?? ""
-    dataDir = dbPath.isEmpty ? nil : URL(filePath: dbPath).standardizedFileURL.deletingLastPathComponent()
+    var problems: [String] = []
+    let location = DataLocation.resolve(&problems)
+    dataDir = location.map { URL(filePath: $0.dbPath).deletingLastPathComponent() }
     if let dataDir { VersoLog.configure(directory: dataDir.appending(path: "logs")) }
     // 截图路径走环境变量：命令行里的裸参数会被 AppKit 当成「要打开的文件」，SwiftUI 就不建默认窗口
     smokePath = ProcessInfo.processInfo.environment["VERSO_SMOKE"]
-    var problems: [String] = []
     var refreshWorker: DOMWorker?
     var readerWorker: DOMWorker?
     do {
@@ -36,12 +36,21 @@ final class AppEnvironment {
     } catch {
       problems.append("dom-worker：\(error.message) \(error.detail ?? "")")
     }
-    let db = Self.openDatabase(&problems)
+    let db = location.flatMap { Self.openDatabase($0, &problems) }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
       // make smoke-translate：指向本地模拟 DeepSeek，用假 Key，不读钥匙串
       let mock = ProcessInfo.processInfo.environment["VERSO_MOCK_DEEPSEEK"]
-      let secrets: any SecretStoring = mock == nil ? KeychainSecretStore() : InMemorySecretStore("sk-smoke-0000")
+      // VERSO_NO_KEYCHAIN（S5 在临时数据目录上的自查）：不读钥匙串，当作没有 Key
+      let noKeychain = ProcessInfo.processInfo.environment["VERSO_NO_KEYCHAIN"] != nil
+      let secrets: any SecretStoring
+      if mock != nil {
+        secrets = InMemorySecretStore("sk-smoke-0000")
+      } else if noKeychain {
+        secrets = InMemorySecretStore()
+      } else {
+        secrets = KeychainSecretStore()
+      }
       let svc = LiveSettingsService(db, secrets: secrets)
       settings = svc
       let read: @Sendable () throws(VersoError) -> VersoModels.Settings = {
@@ -60,23 +69,63 @@ final class AppEnvironment {
     }
     self.readerWorker = readerWorker
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
-    Log.info("启动：db=\(ProcessInfo.processInfo.environment["VERSO_DB"] ?? "") \(startupError ?? "")")
+    Log.info("启动：版本 \(AppInfo.version) db=\(location?.dbPath ?? "-") \(startupError ?? "")")
   }
 
-  private static func openDatabase(_ problems: inout [String]) -> LibraryDatabase? {
-    let path = ProcessInfo.processInfo.environment["VERSO_DB"] ?? ""
-    let real = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso/rss.db").path
-    if path.isEmpty {
-      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 macos/.local/ 里的库副本）。")
-      return nil
+  private static func openDatabase(_ loc: DataLocation, _ problems: inout [String]) -> LibraryDatabase? {
+    if loc.backupFirst {
+      do throws(VersoError) {
+        let backup = URL(filePath: loc.dbPath).deletingLastPathComponent().appending(path: "backups/rss.db.pre-swift.bak").path
+        if try LibraryDatabase.backupBeforeFirstOpen(dbPath: loc.dbPath, backupPath: backup) { Log.info("首次启动：已备份到 \(backup)") }
+      } catch {
+        // 备份失败就不打开（不能在没有备份的情况下迁移真实库）
+        problems.append("备份数据库失败，没有打开：\(error.detail ?? error.message)")
+        return nil
+      }
     }
-    if URL(filePath: path).standardizedFileURL.path == URL(filePath: real).standardizedFileURL.path {
-      problems.append("开发版不允许打开正在使用的库：\(path)")
-      return nil
-    }
-    do { return try LibraryDatabase.open(path: path) } catch {
+    do { return try LibraryDatabase.open(path: loc.dbPath) } catch {
       problems.append("数据库：\(error.detail ?? error.message)")
       return nil
     }
+  }
+}
+
+/// 库文件在哪（S5）：
+/// - `VERSO_DB=<文件>`：开发和 smoke 用的副本，不做首次备份；任何构建都不允许指向正在使用的真实库。
+/// - `VERSO_DATA_DIR=<目录>`：用 <目录>/rss.db，像正式版一样做首次备份（S5 在临时目录上演练迁移、覆盖安装）。
+/// - 都没有：正式版（Bundle ID local.verso.reader）用 ~/Library/Application Support/Verso/rss.db；开发版报错。
+struct DataLocation {
+  let dbPath: String
+  let backupFirst: Bool
+
+  static let realDir = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso")
+  static var isRelease: Bool { Bundle.main.bundleIdentifier == "local.verso.reader" }
+
+  static func resolve(_ problems: inout [String]) -> DataLocation? {
+    let env = ProcessInfo.processInfo.environment
+    let real = realDir.appending(path: "rss.db").standardizedFileURL.path
+    if let p = env["VERSO_DB"], !p.isEmpty {
+      let path = URL(filePath: p).standardizedFileURL.path
+      if path == real {
+        problems.append("VERSO_DB 不允许指向正在使用的库：\(p)")
+        return nil
+      }
+      return DataLocation(dbPath: path, backupFirst: false)
+    }
+    if let d = env["VERSO_DATA_DIR"], !d.isEmpty {
+      let path = URL(filePath: d).standardizedFileURL.appending(path: "rss.db").path
+      if path == real, !isRelease {
+        problems.append("开发版不允许打开正在使用的库：\(path)")
+        return nil
+      }
+      try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      return DataLocation(dbPath: path, backupFirst: true)
+    }
+    guard isRelease else {
+      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 macos/.local/ 里的库副本）。")
+      return nil
+    }
+    try? FileManager.default.createDirectory(at: realDir, withIntermediateDirectories: true)
+    return DataLocation(dbPath: real, backupFirst: true)
   }
 }

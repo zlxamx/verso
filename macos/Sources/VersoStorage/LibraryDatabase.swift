@@ -24,6 +24,32 @@ public struct LibraryDatabase: Sendable {
     }
   }
 
+  /// 首次用原生版打开前的备份（契约 §6.3、方案 §6）：库存在且备份还没有时，用 SQLite 在线备份（会合并 WAL）
+  /// 写到 backupPath；源库只读打开，不迁移。返回是否新建了备份。
+  @discardableResult
+  public static func backupBeforeFirstOpen(dbPath: String, backupPath: String) throws(VersoError) -> Bool {
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: dbPath), !fm.fileExists(atPath: backupPath) else { return false }
+    let tmp = backupPath + ".partial"
+    do {
+      try fm.createDirectory(atPath: (backupPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      try? fm.removeItem(atPath: tmp)
+      var config = Configuration()
+      config.readonly = true
+      config.label = "verso.backup.source"
+      let source = try DatabaseQueue(path: dbPath, configuration: config)
+      let dest = try DatabaseQueue(path: tmp)
+      try source.backup(to: dest)
+      try dest.close()
+      try source.close()
+      try fm.moveItem(atPath: tmp, toPath: backupPath)
+      return true
+    } catch {
+      try? fm.removeItem(atPath: tmp)
+      throw .internal("备份数据库失败：\(error)")
+    }
+  }
+
   /// 内存库（测试用）。迁移同上。
   public static func inMemory() throws(VersoError) -> LibraryDatabase {
     do {
