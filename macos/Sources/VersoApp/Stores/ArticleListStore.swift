@@ -118,7 +118,13 @@ final class ArticleListStore {
     reloadStartedAt = nil
     let ms = millis(since: t0)
     lastSwitchMs = ms
-    if app?.firstListRenderedMs == nil { app?.firstListRenderedMs = msSinceProcessStart() }
+    if app?.firstListRenderedMs == nil {
+      app?.firstListRenderedMs = msSinceProcessStart()
+      // 列表上屏后再把阅读页的 JSContext 建好，第一次打开文章不用等
+      if let w = app?.env.readerWorker { Task.detached(priority: .utility) { await w.warmUp() } }
+      // 下一轮主循环再建阅读页的 WKWebView（先让列表画出来）
+      Task { app?.reader.prepareBridge() }
+    }
     Log.info(String(format: "换范围到上屏：%.1f ms", ms))
   }
 

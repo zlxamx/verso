@@ -33,7 +33,23 @@ enum ReadMode: String {
 @Observable
 final class ReaderStore {
   weak var app: AppStore?
-  let bridge = ReaderBridge()
+  /// 单例 WKWebView 的桥。S5-06：不在启动时建（建 WKWebView 要占主线程几十毫秒），列表上屏后或第一次用到时才建
+  @ObservationIgnored private var madeBridge: ReaderBridge?
+  /// 桥建好了，正文栏才挂上 WKWebView
+  private(set) var bridgeCreated = false
+  @ObservationIgnored private var pendingAppearance: ReaderBridge.Appearance?
+  var bridge: ReaderBridge {
+    if let madeBridge { return madeBridge }
+    let b = ReaderBridge()
+    b.onMessage = { [weak self] msg in self?.handle(msg) }
+    madeBridge = b
+    bridgeCreated = true
+    if let a = pendingAppearance { Task { await b.setAppearance(a) } }
+    return b
+  }
+
+  /// 列表第一次上屏后调用：空闲时把 WKWebView 建好并开始加载 reader-shell.html
+  func prepareBridge() { _ = bridge }
   private let articles: (any ArticleService)?
   private let translation: (any TranslationService)?
 
@@ -64,7 +80,6 @@ final class ReaderStore {
   init(articles: (any ArticleService)?, translation: (any TranslationService)?) {
     self.articles = articles
     self.translation = translation
-    bridge.onMessage = { [weak self] msg in self?.handle(msg) }
   }
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
@@ -344,7 +359,9 @@ final class ReaderStore {
     let a = ReaderBridge.Appearance(
       font: s.readerFont.rawValue, fontSize: s.readerFontSize, lineHeight: s.readerLineHeight.rawValue,
       accent: s.accentColor.rawValue, quoteStyle: s.translationQuoteStyle, scheme: s.theme.rawValue, reduceMotion: s.reduceMotion)
-    Task { await bridge.setAppearance(a) }
+    pendingAppearance = a
+    guard let b = madeBridge else { return }
+    Task { await b.setAppearance(a) }
   }
 
   // MARK: - 阅读页消息

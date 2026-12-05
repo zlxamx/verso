@@ -31,8 +31,9 @@ final class AppEnvironment {
     var refreshWorker: DOMWorker?
     var readerWorker: DOMWorker?
     do {
-      refreshWorker = try DOMWorker(bundle: .main)
-      readerWorker = try DOMWorker(bundle: .main)
+      // 懒加载（S5-06）：JSContext 在第一次用到时才在 DOMWorker 自己的执行器上建，不占启动时的主线程
+      refreshWorker = try DOMWorker(bundle: .main, lazy: true)
+      readerWorker = try DOMWorker(bundle: .main, lazy: true)
     } catch {
       problems.append("dom-worker：\(error.message) \(error.detail ?? "")")
     }

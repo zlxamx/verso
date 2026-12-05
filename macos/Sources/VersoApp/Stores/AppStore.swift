@@ -82,6 +82,11 @@ final class AppStore {
     guard let kit = env.kit, let settingsService = env.settings else { return }
     if let (s, _) = try? await settingsService.get() { apply(settings: s) }
     startSystemIntegration()
+    // 兜底：列表一直没有上屏（空库、出错）时，也要放出工具栏和阅读页
+    Task {
+      try? await Task.sleep(for: .milliseconds(400))
+      reader.prepareBridge()
+    }
     list.reload()
     await withTaskGroup(of: Void.self) { group in
       group.addTask { for await t in kit.feeds.observeTree() { await self.apply(tree: t) } }

@@ -96,11 +96,32 @@ public enum ParaHash {
 
 /// 串行复用一个 JSContext（JSContext 不能并发重入）。不注入任何网络、文件、定时器能力。
 public actor DOMWorker {
-  private let context: JSContext
-  private let api: JSValue
+  private var loaded: (context: JSContext, api: JSValue)?
+  /// 懒加载时还没执行的 dom-worker.js 源码（S5-06：不在启动时占主线程建 JSContext）
+  private var pendingSource: String?
 
-  /// scriptSource：dom-worker.js 的内容
+  /// scriptSource：dom-worker.js 的内容。立即建 JSContext 并执行，脚本有错当场抛出。
   public init(scriptSource: String) throws(VersoError) {
+    loaded = try Self.load(scriptSource)
+  }
+
+  /// 从 .app 的 Contents/Resources 读 dom-worker.js（不用 Bundle.module）。
+  /// lazy = true 时只读文件，JSContext 在第一次调用时（在这个 actor 自己的后台执行器上）才建。
+  public init(bundle: Bundle, lazy: Bool = false) throws(VersoError) {
+    guard let url = bundle.url(forResource: "dom-worker", withExtension: "js") else {
+      throw .internal("找不到 dom-worker.js（\(bundle.bundlePath)）")
+    }
+    let source: String
+    do { source = try String(contentsOf: url, encoding: .utf8) } catch { throw .internal("读取 dom-worker.js 失败：\(error)") }
+    if lazy { pendingSource = source } else { loaded = try Self.load(source) }
+  }
+
+  /// 提前建好 JSContext（启动后空闲时调用，第一次打开文章不用等）
+  public func warmUp() {
+    _ = try? ensureLoaded()
+  }
+
+  private static func load(_ scriptSource: String) throws(VersoError) -> (context: JSContext, api: JSValue) {
     guard let ctx = JSContext() else { throw .internal("JSContext 创建失败") }
     ctx.name = "VersoDOM"
     // JavaScriptCore 没有 URL：注入 Swift 的 WHATWGURL，dom-worker.js 开头的垫片据此定义 globalThis.URL（纯计算，不联网）
@@ -118,18 +139,16 @@ public actor DOMWorker {
     guard let api = ctx.objectForKeyedSubscript("VersoDOM"), api.isObject else {
       throw .internal("dom-worker.js 没有定义全局 VersoDOM")
     }
-    self.context = ctx
-    self.api = api
+    return (ctx, api)
   }
 
-  /// 从 .app 的 Contents/Resources 读 dom-worker.js（不用 Bundle.module）
-  public init(bundle: Bundle) throws(VersoError) {
-    guard let url = bundle.url(forResource: "dom-worker", withExtension: "js") else {
-      throw .internal("找不到 dom-worker.js（\(bundle.bundlePath)）")
-    }
-    let source: String
-    do { source = try String(contentsOf: url, encoding: .utf8) } catch { throw .internal("读取 dom-worker.js 失败：\(error)") }
-    try self.init(scriptSource: source)
+  private func ensureLoaded() throws(VersoError) -> (context: JSContext, api: JSValue) {
+    if let loaded { return loaded }
+    guard let source = pendingSource else { throw .internal("dom-worker 没有脚本") }
+    let l = try Self.load(source)
+    loaded = l
+    pendingSource = nil
+    return l
   }
 
   public func segment(_ html: String) throws(VersoError) -> Segmented {
@@ -201,6 +220,7 @@ public actor DOMWorker {
     } catch {
       throw .internal("\(fn) 入参编码失败：\(error)")
     }
+    let (context, api) = try ensureLoaded()
     context.exception = nil
     let result = api.invokeMethod(fn, withArguments: [json])
     if let ex = context.exception {

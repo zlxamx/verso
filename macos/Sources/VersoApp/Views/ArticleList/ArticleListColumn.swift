@@ -13,7 +13,8 @@ struct ArticleListColumn: View {
     content
       .navigationTitle(app.title(for: app.selection))
       .navigationSubtitle(subtitle)
-      .toolbar { ListToolbar(app: app, skim: skim) }
+      // S5-06：和正文栏工具栏一样，等列表第一次上屏之后再放出（启动时设置、侧栏树、计数接连到达，工具栏会被反复重建）
+      .toolbar { if app.reader.bridgeCreated { ListToolbar(app: app, skim: skim) } }
   }
 
   @ViewBuilder private var content: some View {

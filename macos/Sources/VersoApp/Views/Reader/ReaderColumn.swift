@@ -20,14 +20,17 @@ struct ReaderColumn: View {
         Divider()
       }
       ZStack(alignment: .top) {
-        ReaderWebView(bridge: reader.bridge)
-          .opacity(reader.article == nil ? 0 : 1)
-          .accessibilityLabel("正文")
+        if reader.bridgeCreated {
+          ReaderWebView(bridge: reader.bridge)
+            .opacity(reader.article == nil ? 0 : 1)
+            .accessibilityLabel("正文")
+        }
         placeholder
         TranslationProgressBar(reader: reader)
       }
     }
-    .toolbar { ReaderToolbar(app: app) }
+    // S5-06：正文栏工具栏（7 个按钮，建和排版要占第一帧上百毫秒）等列表上屏、WKWebView 建好后再放出
+    .toolbar { if reader.bridgeCreated { ReaderToolbar(app: app) } }
     .modifier(TranslationDialogs(reader: reader))
   }
 
