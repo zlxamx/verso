@@ -77,3 +77,8 @@
 34. **`sqlite3 … ".backup"` 出来的 WAL 库没有 -wal/-shm**，只读打开（`make reconcile`）会报 SQLite error 14；先用 `sqlite3 <库> "select 1"` 打开一次。
 35. **Gemini 报告「已全部完成」不代表能编译**：审查时先 `swift build --build-tests`，再逐条对照 TS 断言有没有被放宽。
 36. 3 批并发流式翻译时，屏幕外的短批次可能先上屏；有视口优先段时其余批次要等第一批（`TranslationCoordinator.Job.holdOthers`）。
+
+## 踩过的坑（S4）
+
+37. **开发版崩溃过一次后，下次启动会弹「是否重新打开窗口」的系统对话框**，主线程卡在 `NSPersistentUIRestorer`，`make smoke*` 看起来像挂住（只到「阅读页 ready」）。杀掉进程、删 `~/Library/Saved Application State/local.verso.reader.dev.savedState`（如果有）再跑。另外**同一个 Bundle ID 的开发版同时开两个会互相卡住**（坑 1 的变种）：跑 smoke 前先 `pgrep -fl Verso` 看看有没有自己留下的进程（别的会话的进程不要杀）。
+38. **`NSPrintOperation.runModal(for:delegate:didRun:)` 的回调在打印线程上**：App 目标默认主线程隔离，回调对象要 `nonisolated`，否则 `_checkExpectedExecutor` 断言崩溃。WKWebView 打印要用 `runModal(for:)`、并给 `op.view` 设 frame（`PDFExport.swift`）。
