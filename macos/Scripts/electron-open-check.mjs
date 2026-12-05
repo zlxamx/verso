@@ -12,6 +12,10 @@ const v = db.prepare('PRAGMA user_version').get().user_version
 const secrets = { available: () => true, encrypt: (s) => s, decrypt: (s) => s }
 const settings = new SettingsService(db, secrets)
 const before = settings.get()
+for (const [k, v] of Object.entries(before)) {
+  if (k === 'apiKey') continue
+  console.log(`setting ${k}=${k === 'price' ? [v.inputPerM, v.outputPerM, v.offPeakInputPerM, v.offPeakOutputPerM].map((x) => (x === null ? 'null' : String(x))).join('/') : String(v)}`)
+}
 settings.update({ reduceMotion: !before.reduceMotion })
 settings.update({ reduceMotion: before.reduceMotion })
 const deps = { db, now: () => Date.now(), emit: () => {}, fetch: async () => { throw new Error('offline') } }

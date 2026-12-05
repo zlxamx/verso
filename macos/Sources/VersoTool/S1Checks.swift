@@ -20,6 +20,19 @@ enum S1Checks {
     let after = try schemaDump(path)
     print("user_version：\(try db.userVersion())；表结构\(before == after ? "未改动" : "有变化！")")
     let settings = LiveSettingsService(db, secrets: InMemorySecretStore())
+    let cur = try settings.settings()
+    let p = cur.price
+    let dump: [(String, String)] = [
+      ("baseUrl", cur.baseUrl), ("model", cur.model), ("translationStyle", cur.translationStyle.rawValue),
+      ("translationQuoteStyle", "\(cur.translationQuoteStyle)"), ("showTokenEstimate", "\(cur.showTokenEstimate)"),
+      ("autoTranslateTitles", "\(cur.autoTranslateTitles)"), ("listTitleMode", cur.listTitleMode.rawValue),
+      ("refreshIntervalMin", "\(cur.refreshIntervalMin)"), ("theme", cur.theme.rawValue), ("accentColor", cur.accentColor.rawValue),
+      ("readerFont", cur.readerFont.rawValue), ("readerFontSize", "\(cur.readerFontSize)"), ("readerLineHeight", cur.readerLineHeight.rawValue),
+      ("sidebarShowUnreadCount", "\(cur.sidebarShowUnreadCount)"), ("hideReadFeeds", "\(cur.hideReadFeeds)"), ("showDockBadge", "\(cur.showDockBadge)"),
+      ("launchAtLogin", "\(cur.launchAtLogin)"), ("reduceMotion", "\(cur.reduceMotion)"),
+      ("price", [p.inputPerM, p.outputPerM, p.offPeakInputPerM, p.offPeakOutputPerM].map { $0.map { String(format: "%g", $0) } ?? "null" }.joined(separator: "/")),
+    ]
+    for (k, v) in dump { print("setting \(k)=\(v)") }
     let s = try await settings.update { $0.reduceMotion.toggle() }
     _ = try await settings.update { $0.reduceMotion = !s.reduceMotion }
     let tree = try await LiveCountsService(db).get()
