@@ -5,6 +5,7 @@ import SwiftUI
 enum Main {
   static func main() {
     if CommandLine.arguments.contains("--self-check") { exit(SelfCheck.run()) }
+    if CommandLine.arguments.contains("--keychain-check") { exit(SelfCheck.keychain()) }
     VersoApp.main()
   }
 }
