@@ -85,7 +85,7 @@ public protocol CountsService: Sendable {
   func observe() -> AsyncStream<Counts>
 }
 
-/// §2.6（S1 部分；testConnection / listModels 在 S3 随 DeepSeekClient 加入）
+/// §2.6（testConnection / listModels 需要 DeepSeekClient 和 Key，放在 TranslationService 上，与 TS 版相同）
 public protocol SettingsService: Sendable {
   func get() async throws(VersoError) -> (Settings, ApiKeyStatus)
   func update(_ edit: @Sendable (inout Settings) -> Void) async throws(VersoError) -> Settings
@@ -99,4 +99,31 @@ public protocol OPMLService: Sendable {
   /// 取消 = 取消调用它的 Task（抛 CANCELLED，已导入的保留）；导入完成后触发一次全量刷新
   func importFile(_ url: URL) async throws(VersoError) -> OPMLImportResult
   func exportFile(to url: URL) async throws(VersoError)
+}
+
+/// §2.5：同一时间只有一篇文章在翻译。进度走 EventBus 的 translation* 事件。
+public protocol TranslationService: Sendable {
+  /// 打开文章时调用；有缓存直接带上译文，不发请求
+  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView
+  /// 只算还没翻的部分
+  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate
+  /// 立即返回。没有 Key → 立即抛 NO_KEY，不发请求；另一篇在翻译时先停掉它
+  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError)
+  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError)
+  /// 中止未返回的请求，已完成的段落保留
+  func stop(_ articleId: Int64) async
+  /// 删除该文章全部译文和 titleZh，状态回到 none
+  func clear(_ articleId: Int64) async throws(VersoError)
+  /// 每次请求最多 30 条；跳过已有 titleZh、无标题、本来就是中文的；返回本次新译出的
+  func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String]
+  /// §2.6：NO_KEY / AUTH / NETWORK / TIMEOUT
+  func testConnection() async throws(VersoError) -> ConnectionTest
+  /// §2.6：GET {baseUrl}/models
+  func listModels() async throws(VersoError) -> [String]
+}
+
+/// §2.6
+public protocol UsageService: Sendable {
+  /// 本月（本地时间自然月）用量；按北京时间峰谷分别计价
+  func month() async throws(VersoError) -> MonthUsage
 }

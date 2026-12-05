@@ -45,6 +45,11 @@ public enum Prompt {
 
   /// 粗略估算 token：英文约 4 个字符 1 个 token（JS 的 length 是 UTF-16 长度）
   public static func estimateTokens(_ text: String) -> Int { (text.utf16.count + 3) / 4 }
+  /// 与 prompt.ts 相同的估算常数
+  public static let systemTokens = 220
+  public static let perBatchOverhead = 60
+  /// 中文译文 token 数 ≈ 英文原文 token 数 × 1.2
+  public static let outputRatio = 1.2
 }
 
 /// 与 JS 的 JSON.stringify 输出逐字相同（不转义 / 和非 ASCII，孤立代理项输出 \uXXXX）

@@ -26,6 +26,10 @@ public struct ChatUsage: Equatable, Sendable {
 public struct ChatResponse: Equatable, Sendable {
   public var content: String
   public var usage: ChatUsage
+  public init(content: String, usage: ChatUsage) {
+    self.content = content
+    self.usage = usage
+  }
 }
 
 public struct ChatRequest: Sendable {
@@ -85,20 +89,38 @@ public struct DeepSeekClient: Sendable {
     return VersoError(.network, "网络连接失败，请检查网络或代理。", detail: error.localizedDescription)
   }
 
-  /// 请求体：model、temperature 0.3、messages，按需加 response_format / stream / max_tokens（与 TS 版相同）
+  /// 请求体，与 TS 版 JSON.stringify 的输出逐字节相同（键顺序 model、temperature、messages、response_format、stream、stream_options、max_tokens；
+  /// 字符串转义规则同 JSON.stringify：不转义 / 和非 ASCII）。S3-04 用 Golden/prompts 基准比对。
   public static func requestBody(_ req: ChatRequest) -> Data {
-    var body: [String: Any] = [
-      "model": req.model,
-      "temperature": 0.3,
-      "messages": req.messages.map { ["role": $0.role.rawValue, "content": $0.content] }
-    ]
-    if req.json { body["response_format"] = ["type": "json_object"] }
-    if req.stream {
-      body["stream"] = true
-      body["stream_options"] = ["include_usage": true]
+    var s = #"{"model":"# + JSString.quote(req.model) + #","temperature":0.3,"messages":["#
+    s += req.messages.map { #"{"role":"\#($0.role.rawValue)","content":"# + JSString.quote($0.content) + "}" }.joined(separator: ",")
+    s += "]"
+    if req.json { s += #","response_format":{"type":"json_object"}"# }
+    if req.stream { s += #","stream":true,"stream_options":{"include_usage":true}"# }
+    if let m = req.maxTokens, m != 0 { s += #","max_tokens":\#(m)"# }
+    return Data((s + "}").utf8)
+  }
+
+  /// 流式事件：每闭合一个 {id, text} 发一个 .item，最后发 .done。取消迭代的 Task 即中止请求。
+  public enum ChatEvent: Sendable {
+    case item(id: String, text: String)
+    case done(ChatResponse)
+  }
+
+  /// 错误一律是 VersoError（取消 → CANCELLED）
+  public func events(_ req: ChatRequest) -> AsyncThrowingStream<ChatEvent, any Error> {
+    AsyncThrowingStream { cont in
+      let task = Task {
+        do throws(VersoError) {
+          let r = try await chat(req) { id, text in cont.yield(.item(id: id, text: text)) }
+          cont.yield(.done(r))
+          cont.finish()
+        } catch {
+          cont.finish(throwing: error)
+        }
+      }
+      cont.onTermination = { _ in task.cancel() }
     }
-    if let m = req.maxTokens { body["max_tokens"] = m }
-    return (try? JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes])) ?? Data()
   }
 
   /// onItem：流式时每闭合一个 {id, text} 回调一次（在任意线程）

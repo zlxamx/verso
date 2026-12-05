@@ -47,7 +47,9 @@ let package = Package(
       swiftSettings: strict
     ),
     .testTarget(name: "VersoDOMTests", dependencies: ["VersoDOM"], swiftSettings: strict),
-    .testTarget(name: "VersoTranslationTests", dependencies: ["VersoTranslation"], swiftSettings: strict),
+    .testTarget(
+      name: "VersoTranslationTests",
+      dependencies: ["VersoTranslation", "VersoDOM", "VersoStorage", .product(name: "GRDB", package: "GRDB.swift")], swiftSettings: strict),
     .testTarget(name: "VersoStorageTests", dependencies: ["VersoStorage", .product(name: "GRDB", package: "GRDB.swift")], swiftSettings: strict),
     .testTarget(name: "VersoFeedsTests", dependencies: ["VersoFeeds", "VersoDOM", "VersoStorage", .product(name: "GRDB", package: "GRDB.swift")], swiftSettings: strict)
   ]

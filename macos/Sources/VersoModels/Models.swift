@@ -278,6 +278,70 @@ public struct TranslationCounts: Equatable, Sendable {
   }
 }
 
+public struct TranslationView: Sendable {
+  public var articleId: Int64
+  /// 可翻译的块带 data-block-id="b0"…
+  public var segmentedHtml: String
+  public var titleZh: String?
+  public var blocks: [String: BlockView]
+  public var status: TranslationStatus
+  public var counts: TranslationCounts
+  public init(
+    articleId: Int64, segmentedHtml: String, titleZh: String?, blocks: [String: BlockView], status: TranslationStatus,
+    counts: TranslationCounts
+  ) {
+    self.articleId = articleId
+    self.segmentedHtml = segmentedHtml
+    self.titleZh = titleZh
+    self.blocks = blocks
+    self.status = status
+    self.counts = counts
+  }
+}
+
+/// needsConfirm：剩余正文 > 15000 词
+public struct Estimate: Equatable, Sendable {
+  public var remainingBlocks: Int
+  public var inputTokens: Int
+  public var outputTokens: Int
+  public var needsConfirm: Bool
+  public init(remainingBlocks: Int, inputTokens: Int, outputTokens: Int, needsConfirm: Bool) {
+    self.remainingBlocks = remainingBlocks
+    self.inputTokens = inputTokens
+    self.outputTokens = outputTokens
+    self.needsConfirm = needsConfirm
+  }
+}
+
+public enum TranslateMode: String, Sendable {
+  case `continue`
+  case retryFailed = "retry_failed"
+  case retranslate
+}
+
+public struct ConnectionTest: Equatable, Sendable {
+  public var latencyMs: Int
+  public var model: String
+  public init(latencyMs: Int, model: String) {
+    self.latencyMs = latencyMs
+    self.model = model
+  }
+}
+
+public struct MonthUsage: Equatable, Sendable {
+  public var articles: Int
+  public var inputTokens: Int
+  public var outputTokens: Int
+  /// 对应单价没填时为 nil，界面显示「—」
+  public var estimatedCost: Double?
+  public init(articles: Int, inputTokens: Int, outputTokens: Int, estimatedCost: Double?) {
+    self.articles = articles
+    self.inputTokens = inputTokens
+    self.outputTokens = outputTokens
+    self.estimatedCost = estimatedCost
+  }
+}
+
 // ---------- 设置 ----------
 
 /// 元 / 百万 tokens
