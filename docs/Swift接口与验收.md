@@ -128,6 +128,7 @@ public struct AddFeedInput: Sendable { var feedUrl: String; var title: String; v
 public struct FeedPatch: Sendable { var title: String?; var folderId: Int64??; var alwaysFullText: Bool? }   // folderId: .some(nil) = 移出文件夹
 
 public enum RefreshTarget: Sendable { case all, feeds([Int64]) }
+public struct OPMLImportResult: Equatable, Sendable { var feeds: Int; var folders: Int; var skipped: Int }   // OPMLService.importFile 的返回值
 public struct FeedFailure: Sendable { var feedId: Int64; var error: VersoError }
 public struct RefreshSummary: Sendable { var added: Int; var failed: [FeedFailure] }
 
@@ -240,8 +241,8 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 
 | 方法 | 说明 |
 |---|---|
-| `get() → (Settings, ApiKeyStatus)` | |
-| `update(_ edit: @Sendable (inout Settings) -> Void) → Settings` | 校验：`readerFontSize` 在 15–18，`refreshIntervalMin ≥ 0`，`baseUrl` 是 http(s)；不合法 → `VALIDATION` |
+| `get() → (Settings, ApiKeyStatus)` | S1 实现 `get / update / observe / setApiKey / clearApiKey`；`testConnection / listModels` 在 S3 随 `DeepSeekClient` 加入 |
+| `update(_ edit: @Sendable (inout Settings) -> Void) → Settings` | 校验：`readerFontSize` 在 15–18（文案「正文字号需要在 15 到 18 之间。」，TS 版没有这项校验），`refreshIntervalMin ≥ 0`，`baseUrl` 是 http(s)；不合法 → `VALIDATION` |
 | `observe() → AsyncStream<Settings>` | 外观、刷新间隔等设置改了立即生效 |
 | `setApiKey(_:) → ApiKeyStatus` | 存 Keychain；空串 → `VALIDATION` |
 | `clearApiKey() → ApiKeyStatus` | |
@@ -254,7 +255,7 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 
 | 方法 | 说明 |
 |---|---|
-| `importFile(_ url: URL) → (feeds: Int, folders: Int, skipped: Int)` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
+| `importFile(_ url: URL) → OPMLImportResult` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
 | `exportFile(to url: URL) → Void` | 标准 OPML 2.0；只导出有订阅源的文件夹 |
 
 ### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）
@@ -295,7 +296,10 @@ public enum VersoEvent: Sendable {
   case translationFatal(articleId: Int64, error: VersoError)   // 只用于 NO_KEY / AUTH / BALANCE
   case opmlProgress(done: Int, total: Int)
 }
-public protocol EventBus: Sendable { func stream() -> AsyncStream<VersoEvent> }   // 每次调用得到一个独立订阅
+public protocol EventBus: Sendable {
+  func stream() -> AsyncStream<VersoEvent>   // 每次调用得到一个独立订阅
+  func emit(_ event: VersoEvent)             // 服务内部发事件用
+}
 ```
 
 ### 2.10 旧接口对照
@@ -332,17 +336,27 @@ public struct SegBlock: Equatable, Sendable {
 public struct Segmented: Sendable { var segmentedHtml: String; var blocks: [SegBlock] }
 public struct Restored: Sendable { var html: String; var plainFallback: Bool }
 public struct Extracted: Sendable { var title: String?; var contentHtml: String }
+// 订阅源 HTML（S1 起，原版 feeds/html.ts、discover.ts、fulltext.ts 的代码）
+public struct HTMLProcessInput: Sendable { … }     // 一条文章的原始正文、摘要、链接、base
+public struct HTMLProcessOutput: Sendable { … }    // 入库 HTML、snippet、词数、首图
+public struct HTMLLinks: Sendable { … }            // <link rel=alternate> 与图标
+public struct FullTextExtraction: Sendable { … }   // 全文 HTML、首图；抽不到 / 变短时带原因
 
 public actor DOMWorker {
   func segment(_ html: String) throws(VersoError) -> Segmented
   func restore(_ translated: String, source: String, links: [String]) throws(VersoError) -> Restored
   func readability(_ html: String, url: String) throws(VersoError) -> Extracted?   // nil = 抽不到
+  func processArticles(_ inputs: [HTMLProcessInput]) throws(VersoError) -> [HTMLProcessOutput]   // 批量，顺序与输入相同
+  func htmlToPlainText(_ html: String) throws(VersoError) -> String
+  func extractFirstHtmlImage(_ html: String, baseUrl: String?) throws(VersoError) -> String?
+  func extractHtmlLinks(_ html: String, pageUrl: String) throws(VersoError) -> HTMLLinks
+  func extractFullText(_ html: String, baseUrl: String, existingHtml: String) throws(VersoError) -> FullTextExtraction
 }
 ```
 
-- JS 侧全局对象 `VersoDOM`，三个函数分别对应上面三个方法，入参出参都是 JSON 字符串。JS 抛异常 → `INTERNAL`，`detail` 带 JS 的错误信息。
-- `JSContext` 只创建一次，串行使用；不注入任何网络、文件、定时器能力。
-- **一致性要求**：对同一输入，`segment` / `restore` / `readability` 的输出必须与 `bcd1ad0` 的 TS 实现逐字节相同（见 §8 的基准文件）。
+- JS 侧全局对象 `VersoDOM`，八个函数分别对应上面八个方法，入参出参都是 JSON 字符串。JS 抛异常 → `INTERNAL`，`detail` 带 JS 的错误信息。
+- `JSContext` 只创建一次，串行使用；不注入任何网络、文件、定时器能力。JavaScriptCore 没有 `URL`，由 Swift 的 `WHATWGURL` 注入垫片（`__versoParseURL`）。
+- **一致性要求**：对同一输入，以上方法的输出必须与 `bcd1ad0` 的 TS 实现逐字节相同（见 §8 的基准文件）。改 `segmenter.ts`、`feeds/html.ts`、`feeds/http.ts`，或升级 linkedom / readability 后，必须 `make dom-worker && make golden && make test && make compare-db`。
 
 ---
 
@@ -405,7 +419,7 @@ public actor DOMWorker {
 - 路径：`~/Library/Application Support/Verso/rss.db`（与 Electron 版相同，不开沙盒）。
 - `user_version` 1、2 的 SQL 与 `src/main/db/migrations.ts` **逐字相同**，冻结不改。
 - v3 及以后**只能新增**表、列、索引，不能改名、删除或修改现有列和触发器。Electron 版看到更高的 `user_version` 会跳过迁移，照常读写。
-- PRAGMA 与 `src/main/db/client.ts` 相同。
+- PRAGMA 与 `src/main/db/client.ts` 相同。例外：GRDB `DatabasePool` 的读连接 busy_timeout 固定为 10 秒（写连接 3 秒，与 client.ts 相同）；WAL 下读不会被写挡住，不影响行为。
 
 ### 6.2 `settings` 表的键
 
