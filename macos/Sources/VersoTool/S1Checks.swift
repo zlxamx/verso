@@ -79,3 +79,49 @@ enum S1Checks {
     samples.forEach { print($0) }
   }
 }
+
+/// S1-06 真实数据补充：把副本库里每个订阅源抓一次存到目录（body + 元数据），再用 Swift 解析，输出 JSON 给 compare-parse.mjs 和 TS 版比对
+enum ParseCorpus {
+  struct Meta: Codable { var feedUrl: String; var finalUrl: String; var contentType: String?; var status: Int }
+
+  static func fetch(_ dbPath: String, _ dir: String) async throws {
+    S1Checks.requireCopy(dbPath)
+    S1Checks.requireCopy(dir)
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let rows = try FeedRepository(try LibraryDatabase.openReadOnly(path: dbPath)).allRows()
+    let http = URLSessionHTTPClient()
+    for (i, row) in rows.enumerated() {
+      do {
+        let res = try await http.get(row.feedUrl, HTTPRequestOptions(accept: RefreshCoordinator.feedAccept))
+        try res.body.write(toFile: "\(dir)/\(i).body", atomically: true, encoding: .utf8)
+        let meta = Meta(feedUrl: row.feedUrl, finalUrl: res.url, contentType: res.header("content-type"), status: res.status)
+        try JSONEncoder().encode(meta).write(to: URL(filePath: "\(dir)/\(i).meta.json"))
+        print("\(i) \(res.status) \(res.body.utf8.count) 字节 \(row.feedUrl)")
+      } catch {
+        print("\(i) 抓取失败 \(row.feedUrl)：\(error)")
+      }
+    }
+  }
+
+  static func parse(_ dir: String, now: Int64) async throws {
+    let worker = try makeWorker()
+    var out: [String: Any] = [:]
+    let files = try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix(".meta.json") }
+    for f in files {
+      let id = String(f.dropLast(".meta.json".count))
+      let meta = try JSONDecoder().decode(Meta.self, from: Data(contentsOf: URL(filePath: "\(dir)/\(f)")))
+      let body = try String(contentsOfFile: "\(dir)/\(id).body", encoding: .utf8)
+      let result: Result<ParsedFeed, VersoError>
+      do {
+        result = .success(try await FeedParser.parse(body: body, feedUrl: meta.finalUrl, contentType: meta.contentType, now: now, html: worker))
+      } catch {
+        result = .failure(error)
+      }
+      switch result {
+      case .success(let parsed): out[id] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(parsed))
+      case .failure(let e): out[id] = ["error": ["code": e.code.rawValue, "message": e.message]]
+      }
+    }
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]))
+  }
+}

@@ -55,8 +55,14 @@ do {
   case "refresh":
     guard args.count == 2 else { fail("用法：verso-tool refresh <.local/副本>") }
     try await S1Checks.refresh(args[args.startIndex + 1])
+  case "fetch-corpus":
+    guard args.count == 3 else { fail("用法：verso-tool fetch-corpus <.local/副本库> <.local/目录>") }
+    try await ParseCorpus.fetch(args[args.startIndex + 1], args[args.startIndex + 2])
+  case "parse-corpus":
+    guard args.count == 3, let now = Int64(args[args.startIndex + 2]) else { fail("用法：verso-tool parse-corpus <目录> <now 毫秒>") }
+    try await ParseCorpus.parse(args[args.startIndex + 1], now: now)
   default:
-    fail("命令：reconcile | compare-db | fill | fulltext | readability-file | open-db | refresh")
+    fail("命令：fetch-corpus | parse-corpus | reconcile | compare-db | fill | fulltext | readability-file | open-db | refresh")
   }
 } catch {
   fail("失败：\(error)")

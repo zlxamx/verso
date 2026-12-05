@@ -114,7 +114,7 @@ public actor RefreshCoordinator {
     }
   }
 
-  static let feedAccept = "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8"
+  public static let feedAccept = "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8"
 
   private nonisolated func fetchAndStoreThrowing(_ feed: FeedRow) async throws(VersoError) -> Int {
     let res = try await fetchWithRetry(feed)
