@@ -16,7 +16,8 @@ enum Smoke {
     await waitUntil { app.list.loadedOnce && app.treeLoaded }
     // VERSO_SMOKE_IDLE=1（S5 迁移演练）：只等列表上屏就退出，不打开文章（打开会标已读，改变计数）
     if env["VERSO_SMOKE_IDLE"] != nil {
-      Log.info("smoke-idle：列表 \(app.list.rows.count) 行，订阅 \(app.tree.feeds.count) 个，未读 \(app.counts.unread)")
+      Log.info(String(format: "smoke 内存：启动后空闲 %.1f MB", footprintMB()))
+      Log.info(String(format: "smoke-idle：列表 %d 行，订阅 %d 个，未读 %d；进程启动后 %.0f ms，首次列表上屏 %.0f ms", app.list.rows.count, app.tree.feeds.count, app.counts.unread, msSinceProcessStart(), app.firstListRenderedMs ?? -1))
       exit(app.env.startupError == nil && !app.list.rows.isEmpty ? 0 : 1)
     }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
@@ -172,11 +173,24 @@ enum Smoke {
       let ms = millis(since: t0)
       let r = app.reader
       let shown = await r.bridge.call("return document.querySelectorAll('.verso-zh:not(.verso-zh-pending):not(.verso-zh-failed)').length") as? Int ?? -1
+      guard ProcessInfo.processInfo.environment["VERSO_SMOKE_ANY"] == nil else { continue }
       check(r.status == .done && r.counts.done == r.counts.total && shown == r.counts.total,
         String(format: "文章 %lld：%@ %d/%d 段，页面上 %d 段译文，打开 %.0f ms", id, r.status.rawValue, r.counts.done, r.counts.total, shown, ms))
     }
     try? await Task.sleep(for: .seconds(1))
+    Log.info(String(format: "smoke 内存：打开 %d 篇后 phys_footprint %.1f MB", ids.count, footprintMB()))
+    if let hold = ProcessInfo.processInfo.environment["VERSO_SMOKE_HOLD"].flatMap(Double.init) { try? await Task.sleep(for: .seconds(hold)) }
     exit(failed ? 1 : 0)
+  }
+
+  /// 与「活动监视器」「footprint」一致的内存占用
+  static func footprintMB() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let kr = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
   }
 
   static func exitIfFailed() { if failed { exit(1) } }

@@ -118,6 +118,7 @@ final class ArticleListStore {
     reloadStartedAt = nil
     let ms = millis(since: t0)
     lastSwitchMs = ms
+    if app?.firstListRenderedMs == nil { app?.firstListRenderedMs = msSinceProcessStart() }
     Log.info(String(format: "换范围到上屏：%.1f ms", ms))
   }
 

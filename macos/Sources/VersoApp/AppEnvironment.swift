@@ -70,6 +70,7 @@ final class AppEnvironment {
     self.readerWorker = readerWorker
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
     Log.info("启动：版本 \(AppInfo.version) db=\(location?.dbPath ?? "-") \(startupError ?? "")")
+    Log.info(String(format: "启动：进程启动后 %.0f ms 装配完成", msSinceProcessStart()))
   }
 
   private static func openDatabase(_ loc: DataLocation, _ problems: inout [String]) -> LibraryDatabase? {

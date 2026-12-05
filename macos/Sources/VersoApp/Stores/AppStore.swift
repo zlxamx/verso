@@ -56,6 +56,8 @@ final class AppStore {
   @ObservationIgnored var scheduleStarted = false
   /// 只在翻译状态变化时写日志（进度事件每段都发）
   @ObservationIgnored var loggedStatus: [Int64: TranslationStatus] = [:]
+  /// 进程启动到第一次列表上屏的毫秒数（S5-06）
+  @ObservationIgnored var firstListRenderedMs: Double?
   /// 完成过几次刷新（make smoke-system 用）
   @ObservationIgnored private(set) var refreshDoneCount = 0
 
@@ -66,6 +68,8 @@ final class AppStore {
     scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
     list.app = self
     reader.app = self
+    // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
+    Task { await self.observeAll() }
   }
 
   var isReady: Bool { env.kit != nil }

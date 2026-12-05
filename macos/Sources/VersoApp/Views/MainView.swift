@@ -33,7 +33,6 @@ struct MainView: View {
       OPMLImportPanel(app: app)
     }
     .background(WindowAccessor { KeyboardShortcuts.shared.mainWindow = $0 })
-    .task { await app.observeAll() }
   }
 
   private var threeColumns: some View {
