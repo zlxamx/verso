@@ -1,0 +1,47 @@
+[
+  {
+    "input": {
+      "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Example Site</title>\n    <link rel=\"icon\" href=\"/favicon.ico\" />\n    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Main RSS\" href=\"/rss.xml\" />\n    <link rel=\"alternate\" type=\"application/feed+json\" title=\"Main JSON\" href=\"/feed.json\" />\n  </head>\n  <body>\n    <h1>Welcome to Example Site</h1>\n    <p>Homepage content.</p>\n  </body>\n</html>\n",
+      "pageUrl": "https://site.example.com/"
+    },
+    "output": {
+      "feedUrls": [
+        "https://site.example.com/rss.xml",
+        "https://site.example.com/feed.json"
+      ],
+      "iconUrl": "https://site.example.com/favicon.ico"
+    }
+  },
+  {
+    "input": {
+      "html": "<html><head><link rel=icon href=/favicon.png></head></html>",
+      "pageUrl": "https://a.test/"
+    },
+    "output": {
+      "feedUrls": [],
+      "iconUrl": "https://a.test/favicon.png"
+    }
+  },
+  {
+    "input": {
+      "html": "<link rel=\"Alternate  feed\" type=\"application/RSS+XML; charset=utf-8\" href=\"/a.xml\"><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/a.xml\"><link rel=\"shortcut icon\" href=\"//cdn/x.ico\"><link rel=\"alternate\" type=\"text/html\" href=\"/x\"><link rel=\"alternate\" type=\"application/atom+xml\" href=\"javascript:x\">",
+      "pageUrl": "https://b.test/blog/"
+    },
+    "output": {
+      "feedUrls": [
+        "https://b.test/a.xml"
+      ],
+      "iconUrl": "https://cdn/x.ico"
+    }
+  },
+  {
+    "input": {
+      "html": "<link rel=\"icon\" href=\"\">",
+      "pageUrl": "https://c.test/"
+    },
+    "output": {
+      "feedUrls": [],
+      "iconUrl": null
+    }
+  }
+]

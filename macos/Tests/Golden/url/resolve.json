@@ -1,0 +1,292 @@
+[
+  {
+    "input": "https://example.com",
+    "base": null,
+    "output": "https://example.com/"
+  },
+  {
+    "input": "HTTP://Example.COM:443/a/../b c?q=ä#x",
+    "base": null,
+    "output": "http://example.com:443/b%20c?q=%C3%A4#x"
+  },
+  {
+    "input": "https://example.com:443/",
+    "base": null,
+    "output": "https://example.com/"
+  },
+  {
+    "input": "http://example.com:80",
+    "base": null,
+    "output": "http://example.com/"
+  },
+  {
+    "input": "../img.png",
+    "base": "https://ex.com/a/b/c",
+    "output": "https://ex.com/a/img.png"
+  },
+  {
+    "input": "//cdn.x.com/a",
+    "base": "http://y.com/",
+    "output": "http://cdn.x.com/a"
+  },
+  {
+    "input": "?q=1",
+    "base": "https://a.com/p/x?y#z",
+    "output": "https://a.com/p/x?q=1"
+  },
+  {
+    "input": "#f",
+    "base": "https://a.com/p",
+    "output": "https://a.com/p#f"
+  },
+  {
+    "input": "",
+    "base": "https://a.com/p?q#h",
+    "output": null
+  },
+  {
+    "input": "/abs/./x/../y",
+    "base": "https://a.com/p/q",
+    "output": "https://a.com/abs/y"
+  },
+  {
+    "input": "javascript:alert(1)",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "mailto:a@b.c",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "data:text/plain,hi",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://bücher.de/über",
+    "base": null,
+    "output": "https://xn--bcher-kva.de/%C3%BCber"
+  },
+  {
+    "input": "http://0x7f.1/",
+    "base": null,
+    "output": "http://127.0.0.1/"
+  },
+  {
+    "input": "http://192.168.0.257/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "http://[::1]:8080/",
+    "base": null,
+    "output": "http://[::1]:8080/"
+  },
+  {
+    "input": "http://[2001:db8:0:0:0:0:2:1]/",
+    "base": null,
+    "output": "http://[2001:db8::2:1]/"
+  },
+  {
+    "input": "foo",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "foo",
+    "base": "https://a.com/b/",
+    "output": "https://a.com/b/foo"
+  },
+  {
+    "input": "https://a.com/p?x y'z",
+    "base": null,
+    "output": "https://a.com/p?x%20y%27z"
+  },
+  {
+    "input": "http://a b.com/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://user:pa ss@a.com/",
+    "base": null,
+    "output": "https://user:pa%20ss@a.com/"
+  },
+  {
+    "input": "  https://a.com/\t\nx  ",
+    "base": null,
+    "output": "https://a.com/x"
+  },
+  {
+    "input": "https:\\\\a.com\\b\\c",
+    "base": null,
+    "output": "https://a.com/b/c"
+  },
+  {
+    "input": "https://a.com/%2e%2E/b",
+    "base": null,
+    "output": "https://a.com/b"
+  },
+  {
+    "input": "https://a.com/a%zz",
+    "base": null,
+    "output": "https://a.com/a%zz"
+  },
+  {
+    "input": "https://a.com:65536/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://a.com:0080/",
+    "base": null,
+    "output": "https://a.com:80/"
+  },
+  {
+    "input": "file:///Users/x/a b.txt",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "urn:uuid:atom-entry-1",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "tag:edge,2026:1",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://a.com/p?q=1 2#frag ment",
+    "base": null,
+    "output": "https://a.com/p?q=1%202#frag%20ment"
+  },
+  {
+    "input": "https://EXAMPLE.com./",
+    "base": null,
+    "output": "https://example.com./"
+  },
+  {
+    "input": "https://a.com/😀?😀#😀",
+    "base": null,
+    "output": "https://a.com/%F0%9F%98%80?%F0%9F%98%80#%F0%9F%98%80"
+  },
+  {
+    "input": "relative/path.html",
+    "base": "https://edge.example.com/feed",
+    "output": "https://edge.example.com/relative/path.html"
+  },
+  {
+    "input": "/2026/11/second?ref=rss&x=1",
+    "base": "https://rdf.example.com/",
+    "output": "https://rdf.example.com/2026/11/second?ref=rss&x=1"
+  },
+  {
+    "input": "https://edge.example.com/a b/ü?q=1 2#frag",
+    "base": null,
+    "output": "https://edge.example.com/a%20b/%C3%BC?q=1%202#frag"
+  },
+  {
+    "input": "http://Edge.Example.COM:80/blog/../",
+    "base": null,
+    "output": "http://edge.example.com/"
+  },
+  {
+    "input": "https://例子.测试/图.png",
+    "base": null,
+    "output": "https://xn--fsqu00a.xn--0zwm56d/%E5%9B%BE.png"
+  },
+  {
+    "input": "/路径/ü?q=a b",
+    "base": "https://x.example.com/dir/",
+    "output": "https://x.example.com/%E8%B7%AF%E5%BE%84/%C3%BC?q=a%20b"
+  },
+  {
+    "input": "https://a.com/a/b",
+    "base": "not a url",
+    "output": null
+  },
+  {
+    "input": "wss://h.com:443/x",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "ftp://h.com:21/x",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "HTTPS://A.COM/%7Efoo",
+    "base": null,
+    "output": "https://a.com/%7Efoo"
+  },
+  {
+    "input": "https://a.com/?%41",
+    "base": null,
+    "output": "https://a.com/?%41"
+  },
+  {
+    "input": "https://a..com/",
+    "base": null,
+    "output": "https://a..com/"
+  },
+  {
+    "input": "https://-a.com/",
+    "base": null,
+    "output": "https://-a.com/"
+  },
+  {
+    "input": "https://a_b.com/",
+    "base": null,
+    "output": "https://a_b.com/"
+  },
+  {
+    "input": "https://a.com/<>\"`{}|^",
+    "base": null,
+    "output": "https://a.com/%3C%3E%22%60%7B%7D|%5E"
+  },
+  {
+    "input": "http://1.2.3/",
+    "base": null,
+    "output": "http://1.2.0.3/"
+  },
+  {
+    "input": "http://4294967295/",
+    "base": null,
+    "output": "http://255.255.255.255/"
+  },
+  {
+    "input": "http://4294967296/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://a.com#",
+    "base": null,
+    "output": "https://a.com/#"
+  },
+  {
+    "input": "https://a.com?",
+    "base": null,
+    "output": "https://a.com/?"
+  },
+  {
+    "input": "https://a.com/?#",
+    "base": null,
+    "output": "https://a.com/?#"
+  },
+  {
+    "input": "sc://ñ.com/x",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://xn--bcher-kva.de/",
+    "base": null,
+    "output": "https://xn--bcher-kva.de/"
+  }
+]

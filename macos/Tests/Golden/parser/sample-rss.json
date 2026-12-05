@@ -1,0 +1,56 @@
+{
+  "input": {
+    "file": "sample-rss.xml",
+    "feedUrl": "https://tech.example.com/rss.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Minimal Tech RSS",
+    "siteUrl": "https://tech.example.com/",
+    "iconUrl": "https://tech.example.com/logo.png",
+    "lastUpdatedAt": 1795428000000,
+    "items": [
+      {
+        "guid": "rss-guid-1",
+        "title": "First RSS Post",
+        "url": "https://tech.example.com/posts/first-post",
+        "author": "Alice Tester",
+        "snippet": "Full encoded body with relative link and .",
+        "contentHtml": "<p>Full encoded body with <a href=\"https://tech.example.com/docs/guide\">relative link</a> and <img src=\"https://tech.example.com/images/pic.png\" alt=\"pic\">.</p>",
+        "wordCount": 8,
+        "publishedAt": 1795428000000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://tech.example.com/images/pic.png",
+        "audio": null
+      },
+      {
+        "guid": "https://tech.example.com/posts/second-post",
+        "title": "Link Fallback Guid Post",
+        "url": "https://tech.example.com/posts/second-post",
+        "author": null,
+        "snippet": "Summary only body with 中文测试内容 here.",
+        "contentHtml": "<p>Summary only body with 中文测试内容 here.</p>",
+        "wordCount": 8,
+        "publishedAt": 1795338000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "6c29b9d3963ef8a2978a31e96adfe6a3f7bb86df365dc34ef13522ccc40dca61",
+        "title": "Hash Fallback Guid Post",
+        "url": null,
+        "author": null,
+        "snippet": "Neither guid nor link is present on this item.",
+        "contentHtml": "<p>Neither guid nor link is present on this item.</p>",
+        "wordCount": 9,
+        "publishedAt": 1795248000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

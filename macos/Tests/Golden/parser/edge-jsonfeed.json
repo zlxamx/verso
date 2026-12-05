@@ -1,0 +1,73 @@
+{
+  "input": {
+    "file": "edge-jsonfeed.json",
+    "feedUrl": "https://edge-json.example.com/feed.json",
+    "contentType": "application/json",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Edge JSON",
+    "siteUrl": "https://edge-json.example.com/",
+    "iconUrl": "https://edge-json.example.com/fav.ico",
+    "lastUpdatedAt": 1795186800000,
+    "items": [
+      {
+        "guid": "https://edge-json.example.com/posts/1",
+        "title": "Numeric id",
+        "url": "https://edge-json.example.com/posts/1",
+        "author": "Frank",
+        "snippet": "Line oneline twoPara two <not a tag> & \"quotes\"",
+        "contentHtml": "<p>Line one<br>line two</p><p>Para two &lt;not a tag&gt; &amp; \"quotes\"</p>",
+        "wordCount": 9,
+        "publishedAt": 1795186800000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "https://other.example.com/x",
+        "title": "(无标题)",
+        "url": "https://other.example.com/x",
+        "author": "Gina",
+        "snippet": "Only summary",
+        "contentHtml": "<p>Only summary</p>",
+        "wordCount": 2,
+        "publishedAt": 1795082400000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://other.example.com/img/b.jpg",
+        "audio": null
+      },
+      {
+        "guid": "52d27fd7c19981288d42f468654333eb2b30c01a46fdab7d01b28284a9a3d830",
+        "title": "(无标题)",
+        "url": null,
+        "author": null,
+        "snippet": "No title",
+        "contentHtml": "<p>No title</p>",
+        "wordCount": 2,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://edge-json.example.com/a.png",
+        "audio": {
+          "url": "https://edge-json.example.com/a.mp3",
+          "durationSec": 62,
+          "coverUrl": "https://edge-json.example.com/fav.ico"
+        }
+      },
+      {
+        "guid": "dup",
+        "title": "Has html and text",
+        "url": null,
+        "author": null,
+        "snippet": "Fallback text",
+        "contentHtml": "<p>Fallback text</p>",
+        "wordCount": 2,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

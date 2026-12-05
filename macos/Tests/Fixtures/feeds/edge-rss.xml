@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>  Edge Cases  </title>
+    <link>http://Edge.Example.COM:80/blog/../</link>
+    <atom:link href="https://edge.example.com/feed" rel="self" type="application/rss+xml" />
+    <item>
+      <title><![CDATA[CDATA title & stuff]]></title>
+      <guid isPermaLink="false">  tag:edge,2026:1  </guid>
+      <link>https://edge.example.com/a b/ü?q=1 2#frag</link>
+      <author>someone@example.com (Some One)</author>
+      <pubDate>Tue, 24 Nov 2026 9:05 EST</pubDate>
+      <description>Text with no tags at all, just words.</description>
+    </item>
+    <item>
+      <title>No guid, no link</title>
+      <pubDate>Mon, 23 Nov 2026 10:00:00 +0000</pubDate>
+      <description><![CDATA[<p>Neither guid nor link.</p>]]></description>
+    </item>
+    <item>
+      <title>No guid, no link, no date</title>
+      <description><![CDATA[<p>Uses fallbackNow.</p>]]></description>
+    </item>
+    <item>
+      <title>Bad date</title>
+      <pubDate>yesterday-ish</pubDate>
+      <description><![CDATA[<p>Unparseable date keeps raw string in guid.</p>]]></description>
+    </item>
+    <item>
+      <guid></guid>
+      <link>relative/path.html</link>
+      <dc:date>2026-11-22T10:00:00</dc:date>
+      <description><![CDATA[<img src="data:image/png;base64,AAAA"><img src="//cdn.example.com/x.jpg?w=1,2"><p srcset="a.jpg 1x, b.jpg 2x">srcset</p><a href="mailto:x@y.z">mail</a><a href="#top">top</a>]]></description>
+    </item>
+    <item>
+      <title>Media types</title>
+      <guid>media-1</guid>
+      <media:content url="https://edge.example.com/v.mp4" medium="video" />
+      <media:content url="https://edge.example.com/i.jpg" type="image/jpeg" width="1px" />
+      <media:content url="https://edge.example.com/i2.jpg" type="image/jpeg" width="2" />
+      <description>  </description>
+    </item>
+    <item>
+      <title>Emoji snippet</title>
+      <guid>emoji-1</guid>
+      <description><![CDATA[<p>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀 tail</p>]]></description>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<h3>Rotary position embeddings</h3>\n<p>Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href=\"https://arxiv.org/abs/2104.09864\">RoFormer paper</a>.</p>\n<pre><code class=\"language-python\">def apply_rope(q, k, pos):\n    # rotate pairs of dims\n    cos, sin = freqs(pos)\n    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin\n</code></pre>\n<p>The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>\n<pre>plain pre block\n  with <b>bold</b> inside and   multiple   spaces</pre>\n<div class=\"highlight\"><pre><span class=\"k\">import</span> torch</pre></div>\n<p>x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<h3>Rotary position embeddings</h3>\n<p>Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href=\"https://arxiv.org/abs/2104.09864\">RoFormer paper</a>.</p>\n<pre><code class=\"language-python\">def apply_rope(q, k, pos):\n    # rotate pairs of dims\n    cos, sin = freqs(pos)\n    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin\n</code></pre>\n<p>The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>\n<pre>plain pre block\n  with <b>bold</b> inside and   multiple   spaces</pre>\n<div class=\"highlight\"><pre><span class=\"k\">import</span> torch</pre></div>\n<p>x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>\n",
+    "plainText": "Rotary position embeddings Call apply_rope(q, k, pos) before computing attention scores; see the RoFormer paper. def apply_rope(q, k, pos): # rotate pairs of dims cos, sin = freqs(pos) return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin The shape of q is [batch, heads, seq, dim]. Note that <T> generics & entities survive. plain pre block with bold inside and multiple spaces import torch xi and e = mc2 are written with sub and sup tags in this sentence.",
+    "snippet": "Rotary position embeddings Call apply_rope(q, k, pos) before computing attention scores; see the RoFormer paper. def apply_rope(q, k, pos): # rotate pairs of dims cos, sin = freqs(pos) return q * cos",
+    "wordCount": 85,
+    "firstImageUrl": null
+  }
+}

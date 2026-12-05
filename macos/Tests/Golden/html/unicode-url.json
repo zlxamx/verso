@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<a href=\"/路径/ü?q=a b\">u</a><img src=\"https://例子.测试/图.png\">",
+    "baseUrl": "https://x.example.com/dir/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<a href=\"https://x.example.com/%E8%B7%AF%E5%BE%84/%C3%BC?q=a%20b\">u</a><img src=\"https://xn--fsqu00a.xn--0zwm56d/%E5%9B%BE.png\">",
+    "plainText": "u",
+    "snippet": "u",
+    "wordCount": 1,
+    "firstImageUrl": "https://xn--fsqu00a.xn--0zwm56d/%E5%9B%BE.png"
+  }
+}

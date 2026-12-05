@@ -1,4 +1,4 @@
-// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：src/main/services/translation/segmenter.ts + linkedom + @mozilla/readability
+// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：src/main/services/translation/segmenter.ts、feeds/html.ts、feeds/http.ts + linkedom + @mozilla/readability
 if (typeof globalThis.atob !== 'function') {
   globalThis.atob = function (input) {
     var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -11,6 +11,20 @@ if (typeof globalThis.atob !== 'function') {
       if (bc++ % 4) out += String.fromCharCode(255 & (bs >> ((-2 * bc) & 6)));
     }
     return out;
+  };
+}
+if (typeof globalThis.URL !== 'function' && typeof globalThis.__versoParseURL === 'function') {
+  var __versoNativeParse = globalThis.__versoParseURL;
+  globalThis.URL = class URL {
+    constructor(input, base) {
+      var r = __versoNativeParse(String(input), base === undefined ? null : String(base));
+      if (!r) throw new TypeError('Invalid URL');
+      this.href = r.href; this.protocol = r.protocol; this.username = r.username; this.password = r.password;
+      this.host = r.host; this.hostname = r.hostname; this.port = r.port; this.pathname = r.pathname;
+      this.search = r.search; this.hash = r.hash; this.origin = r.origin;
+    }
+    toString() { return this.href; }
+    toJSON() { return this.href; }
   };
 }
 (() => {
@@ -22007,6 +22021,194 @@ ${indentedBody}
     return { html: normalizeSpace(r.innerHTML), plainFallback: false };
   }
 
+  // ../src/shared/srcset.ts
+  function parseSrcset(srcset) {
+    const candidates = [];
+    let i = 0;
+    while (i < srcset.length) {
+      while (i < srcset.length && /[\s,]/.test(srcset.charAt(i))) i++;
+      if (i >= srcset.length) break;
+      let end = i;
+      while (end < srcset.length && !/\s/.test(srcset.charAt(end))) end++;
+      let url = srcset.slice(i, end);
+      i = end;
+      let descriptor = "";
+      if (url.endsWith(",")) {
+        url = url.replace(/,+$/, "");
+      } else {
+        const comma = srcset.indexOf(",", i);
+        const stop = comma === -1 ? srcset.length : comma;
+        descriptor = srcset.slice(i, stop).trim();
+        i = stop + 1;
+      }
+      if (url) candidates.push({ url, descriptor });
+    }
+    return candidates;
+  }
+
+  // ../src/main/services/feeds/html.ts
+  var SKIP_PROTOCOL_RE = /^(?:mailto:|tel:|javascript:|data:|blob:|about:|#)/i;
+  var CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g;
+  var TINY_INLINE_STYLE_RE = /(?:^|;)\s*(?:width|height)\s*:\s*(?:0|1)(?:\.0+)?px\b/i;
+  function resolveAttrUrl(value, baseUrl) {
+    const trimmed = value.trim();
+    if (!trimmed || SKIP_PROTOCOL_RE.test(trimmed)) return value;
+    try {
+      return new URL(trimmed, baseUrl).toString();
+    } catch {
+      return value;
+    }
+  }
+  function resolveSrcset(srcset, baseUrl) {
+    return parseSrcset(srcset).map(({ url, descriptor }) => {
+      const resolved = resolveAttrUrl(url, baseUrl);
+      return descriptor ? `${resolved} ${descriptor}` : resolved;
+    }).join(", ");
+  }
+  function isTinyDimension(raw) {
+    if (raw === null || raw === void 0) return false;
+    if (typeof raw === "number") return Number.isFinite(raw) && raw <= 1;
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) return false;
+    const m = trimmed.match(/^(\d+(?:\.\d+)?)(?:px)?$/);
+    if (!m) return false;
+    return Number(m[1]) <= 1;
+  }
+  function isAcceptableImageUrl(url) {
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      if (parsed.pathname.toLowerCase().endsWith(".gif")) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function rewriteRootUrls(root, baseUrl) {
+    const urlAttrs = ["src", "href", "poster"];
+    for (const attr of urlAttrs) {
+      const nodes = root.querySelectorAll(`[${attr}]`);
+      for (const node of nodes) {
+        const current = node.getAttribute(attr);
+        if (current !== null) {
+          node.setAttribute(attr, resolveAttrUrl(current, baseUrl));
+        }
+      }
+    }
+    const srcsetNodes = root.querySelectorAll("[srcset]");
+    for (const node of srcsetNodes) {
+      const current = node.getAttribute("srcset");
+      if (current !== null) {
+        node.setAttribute("srcset", resolveSrcset(current, baseUrl));
+      }
+    }
+  }
+  function pickFirstImageFromRoot(root, baseUrl) {
+    for (const img of root.querySelectorAll("img")) {
+      if (isTinyDimension(img.getAttribute("width")) || isTinyDimension(img.getAttribute("height")) || TINY_INLINE_STYLE_RE.test(img.getAttribute("style") ?? "")) {
+        continue;
+      }
+      const rawSrc = img.getAttribute("src")?.trim();
+      if (!rawSrc) continue;
+      let resolved = rawSrc;
+      if (baseUrl) {
+        try {
+          resolved = new URL(rawSrc, baseUrl).toString();
+        } catch {
+          resolved = null;
+        }
+      }
+      if (isAcceptableImageUrl(resolved)) return resolved;
+    }
+    return null;
+  }
+  function truncatePlainSnippet(plain, maxChars = 200) {
+    if (plain.length <= maxChars) return plain;
+    const chars = Array.from(plain);
+    let out = "";
+    for (const ch of chars) {
+      if (out.length + ch.length > maxChars) break;
+      out += ch;
+    }
+    return out.trimEnd();
+  }
+  function countWordsFromPlain(plain) {
+    if (!plain) return 0;
+    const cjkMatches = plain.match(CJK_RE);
+    const cjkCount = cjkMatches ? cjkMatches.length : 0;
+    const withoutCjk = plain.replace(CJK_RE, " ").trim();
+    const nonCjkWords = withoutCjk ? withoutCjk.split(/\s+/).filter(Boolean).length : 0;
+    return nonCjkWords + Math.round(cjkCount / 2);
+  }
+  function processArticleHtml(rawHtml, baseUrl, opts = {}) {
+    if (!rawHtml) {
+      const fallbackPlain = opts.snippetFallback ? htmlToPlainText(opts.snippetFallback) : "";
+      return {
+        contentHtml: "",
+        plainText: "",
+        snippet: truncatePlainSnippet(fallbackPlain, 200),
+        wordCount: 0,
+        firstImageUrl: null
+      };
+    }
+    let validBase = null;
+    if (baseUrl) {
+      try {
+        new URL(baseUrl);
+        validBase = baseUrl;
+      } catch {
+        validBase = null;
+      }
+    }
+    const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_root__">${rawHtml}</div></body></html>`);
+    const root = document.getElementById("__verso_root__");
+    if (!root) {
+      return {
+        contentHtml: rawHtml,
+        plainText: "",
+        snippet: opts.snippetFallback ? makeSnippet(opts.snippetFallback) : "",
+        wordCount: 0,
+        firstImageUrl: null
+      };
+    }
+    if (validBase) {
+      rewriteRootUrls(root, validBase);
+    }
+    const contentHtml = validBase ? root.innerHTML : rawHtml;
+    const plainText = (root.textContent ?? "").replace(/\s+/g, " ").trim();
+    const snippetSource = plainText || (opts.snippetFallback ? htmlToPlainText(opts.snippetFallback) : "");
+    const snippet = truncatePlainSnippet(snippetSource, 200);
+    const wordCount = countWordsFromPlain(plainText);
+    const firstImageUrl = opts.needImage ? pickFirstImageFromRoot(root, validBase) : null;
+    return { contentHtml, plainText, snippet, wordCount, firstImageUrl };
+  }
+  function htmlToPlainText(html) {
+    if (!html) return "";
+    if (!/[<&]/.test(html)) return html.replace(/\s+/g, " ").trim();
+    const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_root__">${html}</div></body></html>`);
+    const root = document.getElementById("__verso_root__");
+    const rawText = root?.textContent ?? "";
+    return rawText.replace(/\s+/g, " ").trim();
+  }
+  function makeSnippet(html, maxChars = 200) {
+    return truncatePlainSnippet(htmlToPlainText(html), maxChars);
+  }
+
+  // ../src/main/services/feeds/http.ts
+  function resolveAbsoluteUrl(raw, baseUrl) {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed);
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") return null;
+      return resolved.toString();
+    } catch {
+      return null;
+    }
+  }
+
   // Scripts/dom-worker-entry.ts
   var wellFormed = (s) => typeof s.toWellFormed === "function" ? s.toWellFormed() : s;
   function ensureHtmlDocument(rawHtml) {
@@ -22015,6 +22217,38 @@ ${indentedBody}
       return rawHtml;
     }
     return `<!doctype html><html><head><meta charset="utf-8"></head><body>${rawHtml}</body></html>`;
+  }
+  function extractFirstHtmlImage(html, baseUrl) {
+    if (!html) return null;
+    const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_img__">${html}</div></body></html>`);
+    const root = document.getElementById("__verso_img__");
+    if (!root) return null;
+    return pickFirstImageFromRoot(root, baseUrl);
+  }
+  var ALTERNATE_FEED_TYPES = /* @__PURE__ */ new Set(["application/rss+xml", "application/atom+xml", "application/feed+json"]);
+  function extractHtmlLinks(html, pageUrl) {
+    const { document } = parseHTML(html);
+    const linkElements = document.querySelectorAll("link[href]");
+    const feedUrls = [];
+    const seen = /* @__PURE__ */ new Set();
+    let iconUrl = null;
+    for (const el of linkElements) {
+      const relRaw = (el.getAttribute("rel") ?? "").toLowerCase();
+      const relTokens = relRaw.split(/\s+/).filter(Boolean);
+      const href = el.getAttribute("href");
+      const resolved = resolveAbsoluteUrl(href, pageUrl);
+      if (!resolved) continue;
+      if (relTokens.includes("alternate")) {
+        const typeRaw = (el.getAttribute("type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+        if (ALTERNATE_FEED_TYPES.has(typeRaw) && !seen.has(resolved)) {
+          seen.add(resolved);
+          feedUrls.push(resolved);
+        }
+      } else if (!iconUrl && relTokens.includes("icon")) {
+        iconUrl = resolved;
+      }
+    }
+    return { feedUrls, iconUrl };
   }
   var VersoDOM = {
     segment(json) {
@@ -22036,6 +22270,46 @@ ${indentedBody}
       const parsed = new import_readability.Readability(document).parse();
       if (!parsed?.content) return "null";
       return JSON.stringify({ title: parsed.title ?? null, contentHtml: parsed.content });
+    },
+    /** 入库前的 HTML 处理（html.ts processArticleHtml），一次处理一个源的全部新文章 */
+    processArticles(json) {
+      const items = JSON.parse(json);
+      return JSON.stringify(
+        items.map((it) => processArticleHtml(it.rawHtml, it.baseUrl, { snippetFallback: it.snippetFallback, needImage: it.needImage }))
+      );
+    },
+    htmlToPlainText(json) {
+      const { html } = JSON.parse(json);
+      return JSON.stringify(htmlToPlainText(html));
+    },
+    extractFirstHtmlImage(json) {
+      const { html, baseUrl } = JSON.parse(json);
+      return JSON.stringify(extractFirstHtmlImage(html, baseUrl));
+    },
+    extractHtmlLinks(json) {
+      const { html, pageUrl } = JSON.parse(json);
+      return JSON.stringify(extractHtmlLinks(html, pageUrl));
+    },
+    /**
+     * fulltext.ts extractArticleFullText 在抓到网页之后的部分：Readability → processArticleHtml(按最终地址补路径) → 「变短即失败」。
+     * 长度比较用 JS 字符串长度（UTF-16），所以放在 JS 里做。失败返回 {ok:false, detail}
+     */
+    extractFullText(json) {
+      const { html, baseUrl, existingHtml } = JSON.parse(json);
+      let parsedContent;
+      try {
+        const { document } = parseHTML(ensureHtmlDocument(html));
+        parsedContent = new import_readability.Readability(document).parse()?.content;
+      } catch (err) {
+        return JSON.stringify({ ok: false, detail: err instanceof Error ? err.message : String(err) });
+      }
+      if (!parsedContent) return JSON.stringify({ ok: false, detail: "readability returned empty content" });
+      const processed = processArticleHtml(parsedContent, baseUrl);
+      const oldPlain = htmlToPlainText(existingHtml);
+      if (!processed.plainText || oldPlain.length > 0 && processed.plainText.length < oldPlain.length) {
+        return JSON.stringify({ ok: false, detail: "extracted text is shorter than existing content" });
+      }
+      return JSON.stringify({ ok: true, contentHtml: processed.contentHtml, wordCount: processed.wordCount });
     }
   };
   globalThis.VersoDOM = VersoDOM;

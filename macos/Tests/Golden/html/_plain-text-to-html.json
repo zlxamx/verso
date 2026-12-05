@@ -1,0 +1,30 @@
+[
+  {
+    "input": "",
+    "output": ""
+  },
+  {
+    "input": "one line",
+    "output": "<p>one line</p>"
+  },
+  {
+    "input": "a\nb",
+    "output": "<p>a<br>b</p>"
+  },
+  {
+    "input": "p1\n\np2\n\n\n\np3",
+    "output": "<p>p1</p><p>p2</p><p>p3</p>"
+  },
+  {
+    "input": "  spaced  \n\n  ",
+    "output": "<p>spaced</p>"
+  },
+  {
+    "input": "<tag> & \"q\" 's",
+    "output": "<p>&lt;tag&gt; &amp; &quot;q&quot; 's</p>"
+  },
+  {
+    "input": "x\r\n\r\ny",
+    "output": "<p>x\r<br>\r<br>y</p>"
+  }
+]

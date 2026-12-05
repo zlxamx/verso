@@ -37,6 +37,55 @@ public struct Extracted: Equatable, Sendable, Codable {
   public var contentHtml: String
 }
 
+public struct HTMLProcessInput: Codable, Sendable, Equatable {
+  public var rawHtml: String
+  public var baseUrl: String?
+  public var snippetFallback: String?
+  public var needImage: Bool
+  public init(rawHtml: String, baseUrl: String?, snippetFallback: String?, needImage: Bool) {
+    self.rawHtml = rawHtml
+    self.baseUrl = baseUrl
+    self.snippetFallback = snippetFallback
+    self.needImage = needImage
+  }
+  // 可选值也要写成 null（JS 侧用 ?? / 真值判断，undefined 和 null 等价，这里只为与 TS 的 JSON 一致）
+  public func encode(to encoder: any Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(rawHtml, forKey: .rawHtml)
+    try c.encode(baseUrl, forKey: .baseUrl)
+    try c.encode(snippetFallback, forKey: .snippetFallback)
+    try c.encode(needImage, forKey: .needImage)
+  }
+  enum CodingKeys: String, CodingKey { case rawHtml, baseUrl, snippetFallback, needImage }
+}
+
+public struct HTMLProcessOutput: Codable, Sendable, Equatable {
+  public var contentHtml: String
+  public var plainText: String
+  public var snippet: String
+  public var wordCount: Int
+  public var firstImageUrl: String?
+}
+
+public struct HTMLLinks: Codable, Sendable, Equatable {
+  public var feedUrls: [String]
+  public var iconUrl: String?
+}
+
+public struct FullTextExtraction: Codable, Sendable, Equatable {
+  public var ok: Bool
+  public var contentHtml: String?
+  public var wordCount: Int?
+  public var detail: String?
+}
+
+/// 入库前的 HTML 处理（FeedParser 用；DOMWorker 实现，测试也用真的 DOMWorker）
+public protocol ArticleHTMLProcessing: Sendable {
+  func processArticles(_ inputs: [HTMLProcessInput]) async throws(VersoError) -> [HTMLProcessOutput]
+}
+
+extension DOMWorker: ArticleHTMLProcessing {}
+
 /// para_hash 的算法：与 TS 版 `createHash('sha256').update(s).digest('hex').slice(0, 16)` 相同
 public enum ParaHash {
   public static func of(_ input: String) -> String {
@@ -54,6 +103,16 @@ public actor DOMWorker {
   public init(scriptSource: String) throws(VersoError) {
     guard let ctx = JSContext() else { throw .internal("JSContext 创建失败") }
     ctx.name = "VersoDOM"
+    // JavaScriptCore 没有 URL：注入 Swift 的 WHATWGURL，dom-worker.js 开头的垫片据此定义 globalThis.URL（纯计算，不联网）
+    let parseURL: @convention(block) (String, JSValue) -> Any = { input, base in
+      let b: String? = base.isNull || base.isUndefined ? nil : base.toString()
+      guard let u = WHATWGURL(input, base: b) else { return NSNull() }
+      return [
+        "href": u.href, "protocol": u.protocol, "username": u.username, "password": u.password, "host": u.host,
+        "hostname": u.hostname, "port": u.port, "pathname": u.pathname, "search": u.search, "hash": u.hash, "origin": u.origin,
+      ]
+    }
+    ctx.setObject(parseURL, forKeyedSubscript: "__versoParseURL" as NSString)
     ctx.evaluateScript(scriptSource, withSourceURL: URL(string: "verso://dom-worker.js"))
     if let ex = ctx.exception { throw .internal("dom-worker.js 加载失败：\(ex)") }
     guard let api = ctx.objectForKeyedSubscript("VersoDOM"), api.isObject else {
@@ -90,7 +149,43 @@ public actor DOMWorker {
     try call("readability", ["html": html, "url": url])
   }
 
+  // MARK: - 订阅源 HTML（html.ts / discover.ts / parser.ts 的原版代码）
+
+  /// processArticleHtml 批量版：输出顺序与输入相同
+  public func processArticles(_ inputs: [HTMLProcessInput]) throws(VersoError) -> [HTMLProcessOutput] {
+    guard !inputs.isEmpty else { return [] }
+    return try call("processArticles", inputs)
+  }
+
+  public func htmlToPlainText(_ html: String) throws(VersoError) -> String {
+    try call("htmlToPlainText", ["html": html])
+  }
+
+  public func extractFirstHtmlImage(_ html: String, baseUrl: String?) throws(VersoError) -> String? {
+    try call("extractFirstHtmlImage", FirstImageInput(html: html, baseUrl: baseUrl))
+  }
+
+  public func extractHtmlLinks(_ html: String, pageUrl: String) throws(VersoError) -> HTMLLinks {
+    try call("extractHtmlLinks", ["html": html, "pageUrl": pageUrl])
+  }
+
+  /// 抓到网页后的全文抽取（fulltext.ts）：nil = 抽不到或比原内容短，detail 写进 reason
+  public func extractFullText(_ html: String, baseUrl: String, existingHtml: String) throws(VersoError) -> FullTextExtraction {
+    try call("extractFullText", ["html": html, "baseUrl": baseUrl, "existingHtml": existingHtml])
+  }
+
   // MARK: - JS 调用
+
+  private struct FirstImageInput: Encodable {
+    var html: String
+    var baseUrl: String?
+    func encode(to encoder: any Encoder) throws {
+      var c = encoder.container(keyedBy: CodingKeys.self)
+      try c.encode(html, forKey: .html)
+      try c.encode(baseUrl, forKey: .baseUrl)
+    }
+    enum CodingKeys: String, CodingKey { case html, baseUrl }
+  }
 
   private struct RawBlock: Decodable {
     var id: String, source: String, links: [String], text: String, hashInput: String

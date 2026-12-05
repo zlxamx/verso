@@ -1,0 +1,35 @@
+{
+  "input": {
+    "file": "sample-rss.xml",
+    "feedUrl": "https://tech.example.com/rss.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": {
+      "knownGuids": [
+        "rss-guid-1",
+        "https://tech.example.com/posts/second-post"
+      ]
+    }
+  },
+  "output": {
+    "title": "Minimal Tech RSS",
+    "siteUrl": "https://tech.example.com/",
+    "iconUrl": "https://tech.example.com/logo.png",
+    "lastUpdatedAt": 1795428000000,
+    "items": [
+      {
+        "guid": "6c29b9d3963ef8a2978a31e96adfe6a3f7bb86df365dc34ef13522ccc40dca61",
+        "title": "Hash Fallback Guid Post",
+        "url": null,
+        "author": null,
+        "snippet": "Neither guid nor link is present on this item.",
+        "contentHtml": "<p>Neither guid nor link is present on this item.</p>",
+        "wordCount": 9,
+        "publishedAt": 1795248000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

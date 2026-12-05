@@ -1,0 +1,14 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "body": "   \n  ",
+  "error": {
+    "code": "FEED_PARSE",
+    "message": "订阅源返回了空内容。"
+  }
+}

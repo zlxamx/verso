@@ -1,0 +1,73 @@
+{
+  "input": {
+    "file": "image-priority.xml",
+    "feedUrl": "https://img.example.com/rss.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Image Priority",
+    "siteUrl": "https://img.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": null,
+    "items": [
+      {
+        "guid": "img-1",
+        "title": "From media:content",
+        "url": "https://img.example.com/posts/1",
+        "author": null,
+        "snippet": "",
+        "contentHtml": "<p><img src=\"https://img.example.com/html/body.png\"></p>",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://img.example.com/media/hero.jpg",
+        "audio": null
+      },
+      {
+        "guid": "img-2",
+        "title": "From media:thumbnail",
+        "url": "https://img.example.com/posts/2",
+        "author": null,
+        "snippet": "",
+        "contentHtml": "",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://img.example.com/posts/thumb/cover.webp",
+        "audio": null
+      },
+      {
+        "guid": "img-3",
+        "title": "From image enclosure",
+        "url": "https://img.example.com/posts/3",
+        "author": null,
+        "snippet": "",
+        "contentHtml": "<p><img src=\"https://img.example.com/html/later.jpg\"></p>",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://img.example.com/enc/photo.png",
+        "audio": {
+          "url": "https://img.example.com/audio/clip.mp3",
+          "durationSec": null,
+          "coverUrl": null
+        }
+      },
+      {
+        "guid": "img-4",
+        "title": "From HTML img",
+        "url": "https://img.example.com/posts/4",
+        "author": null,
+        "snippet": "Intro and",
+        "contentHtml": "<p>Intro <img src=\"https://img.example.com/posts/assets/first.jpg\"> and <img src=\"https://img.example.com/posts/assets/second.jpg\"></p>",
+        "wordCount": 2,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://img.example.com/posts/assets/first.jpg",
+        "audio": null
+      }
+    ]
+  }
+}

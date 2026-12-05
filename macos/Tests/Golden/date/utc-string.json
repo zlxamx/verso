@@ -1,0 +1,26 @@
+[
+  {
+    "input": 0,
+    "output": "Thu, 01 Jan 1970 00:00:00 GMT"
+  },
+  {
+    "input": 1764000000000,
+    "output": "Mon, 24 Nov 2025 16:00:00 GMT"
+  },
+  {
+    "input": 1795000000000,
+    "output": "Wed, 18 Nov 2026 11:06:40 GMT"
+  },
+  {
+    "input": -1,
+    "output": "Wed, 31 Dec 1969 23:59:59 GMT"
+  },
+  {
+    "input": 1767196800000,
+    "output": "Wed, 31 Dec 2025 16:00:00 GMT"
+  },
+  {
+    "input": 253402300799999,
+    "output": "Fri, 31 Dec 9999 23:59:59 GMT"
+  }
+]

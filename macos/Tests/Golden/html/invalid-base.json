@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p><img src=\"/rel.png\"> body</p>",
+    "baseUrl": "not a url",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<p><img src=\"/rel.png\"> body</p>",
+    "plainText": "body",
+    "snippet": "body",
+    "wordCount": 1,
+    "firstImageUrl": null
+  }
+}

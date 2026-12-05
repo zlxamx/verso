@@ -1,0 +1,14 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "body": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>t</title><entry><title>e</title><id>1</id><published>not a date</published></entry></feed>",
+  "error": {
+    "code": "FEED_PARSE",
+    "message": "无法解析该订阅源的 XML 格式。"
+  }
+}

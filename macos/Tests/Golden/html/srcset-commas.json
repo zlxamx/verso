@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<img src=\"a.jpg\" srcset=\"https://substackcdn.com/image/fetch/$s_!x!,w_424,c_limit/a.jpg 424w, /b.jpg 2x, c.jpg\">",
+    "baseUrl": "https://s.example.com/p/1",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<img src=\"https://s.example.com/p/a.jpg\" srcset=\"https://substackcdn.com/image/fetch/$s_!x!,w_424,c_limit/a.jpg 424w, https://s.example.com/b.jpg 2x, https://s.example.com/p/c.jpg\">",
+    "plainText": "",
+    "snippet": "",
+    "wordCount": 0,
+    "firstImageUrl": "https://s.example.com/p/a.jpg"
+  }
+}

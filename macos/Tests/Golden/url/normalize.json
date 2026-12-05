@@ -1,0 +1,68 @@
+[
+  {
+    "input": "example.com",
+    "output": "https://example.com/"
+  },
+  {
+    "input": "  https://Example.com/feed  ",
+    "output": "https://example.com/feed"
+  },
+  {
+    "input": "http://localhost:8080/rss",
+    "output": "http://localhost:8080/rss"
+  },
+  {
+    "input": "ftp://x.com/",
+    "error": {
+      "code": "VALIDATION",
+      "message": "只支持 http 或 https 网址。"
+    }
+  },
+  {
+    "input": "nodot",
+    "error": {
+      "code": "VALIDATION",
+      "message": "网址格式不正确，请检查域名是否完整。"
+    }
+  },
+  {
+    "input": "",
+    "error": {
+      "code": "VALIDATION",
+      "message": "请输入有效的网址。"
+    }
+  },
+  {
+    "input": "   ",
+    "error": {
+      "code": "VALIDATION",
+      "message": "请输入有效的网址。"
+    }
+  },
+  {
+    "input": "https://",
+    "error": {
+      "code": "VALIDATION",
+      "message": "网址格式不正确，请检查后重试。"
+    }
+  },
+  {
+    "input": "example.com/rss?x=1#h",
+    "output": "https://example.com/rss?x=1#h"
+  },
+  {
+    "input": "HTTPS://[::1]/",
+    "output": "https://[::1]/"
+  },
+  {
+    "input": "mailto:x@y.z",
+    "error": {
+      "code": "VALIDATION",
+      "message": "只支持 http 或 https 网址。"
+    }
+  },
+  {
+    "input": "https://例子.测试/rss",
+    "output": "https://xn--fsqu00a.xn--0zwm56d/rss"
+  }
+]

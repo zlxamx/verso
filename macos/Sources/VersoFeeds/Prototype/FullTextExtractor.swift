@@ -1,11 +1,10 @@
-// 全文抽取（S0 最小版）：URLSession 抓网页 → DOMWorker.readability。
-// S1 补齐：补全相对路径、算词数、「变短即失败」、更新封面（见 src/main/services/feeds/fulltext.ts）。
+// 原型专用（S0）：ReaderStore 和 verso-tool fulltext 在用。正式实现是 FullTextService（WebHelpers.swift）。
 
 public import Foundation
 public import VersoDOM
 public import VersoModels
 
-public let fullTextFailedMessage = "没能抓取到全文，可能需要登录或付费。可以在浏览器中打开原文。"
+// 文案常量见 WebHelpers.swift 的 fullTextFailedMessage
 
 public struct FullTextResult: Sendable {
   public var finalURL: String

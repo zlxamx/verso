@@ -28,6 +28,23 @@ const ATOB_POLYFILL = `if (typeof globalThis.atob !== 'function') {
   };
 }`
 
+// JavaScriptCore 没有 URL。用 Swift 的 WHATWGURL（与 Node 的 new URL 逐字节相同）实现：DOMWorker 注入原生函数
+// __versoParseURL(input, base|null) → {href, protocol, …} | null。html.ts、http.ts、Readability 都用到 new URL。
+const URL_SHIM = `if (typeof globalThis.URL !== 'function' && typeof globalThis.__versoParseURL === 'function') {
+  var __versoNativeParse = globalThis.__versoParseURL;
+  globalThis.URL = class URL {
+    constructor(input, base) {
+      var r = __versoNativeParse(String(input), base === undefined ? null : String(base));
+      if (!r) throw new TypeError('Invalid URL');
+      this.href = r.href; this.protocol = r.protocol; this.username = r.username; this.password = r.password;
+      this.host = r.host; this.hostname = r.hostname; this.port = r.port; this.pathname = r.pathname;
+      this.search = r.search; this.hash = r.hash; this.origin = r.origin;
+    }
+    toString() { return this.href; }
+    toJSON() { return this.href; }
+  };
+}`
+
 const segmenterPatch = {
   name: 'segmenter-hash-input',
   setup(b) {
@@ -56,14 +73,16 @@ const result = await build({
   legalComments: 'eof',
   charset: 'utf8',
   nodePaths: [path.join(repo, 'node_modules')],
+  alias: { '@shared': path.join(repo, 'src/shared') },
   plugins: [segmenterPatch],
   logLevel: 'warning',
   metafile: true,
   banner: {
     js: [
-      '// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：src/main/services/translation/segmenter.ts + linkedom + @mozilla/readability',
+      '// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：src/main/services/translation/segmenter.ts、feeds/html.ts、feeds/http.ts + linkedom + @mozilla/readability',
       // JavaScriptCore 没有 atob；entities 库初始化时要用它解码实体表。纯计算，不引入任何外部能力。
-      ATOB_POLYFILL
+      ATOB_POLYFILL,
+      URL_SHIM
     ].join('\n')
   }
 })

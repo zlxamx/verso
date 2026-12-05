@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<div class=\"post-body\">First paragraph of an old Blogger post, written in 2009.<br>It continues on the same paragraph after a single break.<br><br>Second paragraph after a double break, with a <a href=\"http://old.example.com/link\">link</a>.<br />\n<br />\n<div style=\"text-align:center\"><img src=\"http://old.example.com/photo.jpg\" width=\"400\"></div><br>\nThird paragraph after the centered image.<br><br><div>A nested div with enough text to be its own block of content.</div>\nTrailing loose text at the end of the container.</div>\n<div>Short</div>\n<div><span>Text wrapped in spans only, long enough to count as a block.</span><br/><span>Second line.</span></div>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<div class=\"post-body\">First paragraph of an old Blogger post, written in 2009.<br>It continues on the same paragraph after a single break.<br><br>Second paragraph after a double break, with a <a href=\"http://old.example.com/link\">link</a>.<br>\n<br>\n<div style=\"text-align:center\"><img src=\"http://old.example.com/photo.jpg\" width=\"400\"></div><br>\nThird paragraph after the centered image.<br><br><div>A nested div with enough text to be its own block of content.</div>\nTrailing loose text at the end of the container.</div>\n<div>Short</div>\n<div><span>Text wrapped in spans only, long enough to count as a block.</span><br><span>Second line.</span></div>\n",
+    "plainText": "First paragraph of an old Blogger post, written in 2009.It continues on the same paragraph after a single break.Second paragraph after a double break, with a link. Third paragraph after the centered image.A nested div with enough text to be its own block of content. Trailing loose text at the end of the container. Short Text wrapped in spans only, long enough to count as a block.Second line.",
+    "snippet": "First paragraph of an old Blogger post, written in 2009.It continues on the same paragraph after a single break.Second paragraph after a double break, with a link. Third paragraph after the centered i",
+    "wordCount": 68,
+    "firstImageUrl": "http://old.example.com/photo.jpg"
+  }
+}

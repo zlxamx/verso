@@ -1,0 +1,14 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": "text/html",
+    "now": 1795000000000,
+    "options": null
+  },
+  "body": "<!DOCTYPE html><html><head><title>x</title></head><body>hi</body></html>",
+  "error": {
+    "code": "FEED_PARSE",
+    "message": "返回内容是网页而不是订阅源。"
+  }
+}

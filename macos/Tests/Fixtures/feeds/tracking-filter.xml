@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+          <title>Tracking Filter</title>
+          <link>https://track.example.com/</link>
+          <item>
+            <title>Skip gif and 1x1 pixels</title>
+            <guid>t-1</guid>
+            <link>https://track.example.com/p/1</link>
+            <media:content url="/animated.GIF?v=1" medium="image" />
+            <media:thumbnail url="/pixel.png" width="1" height="1" />
+            <enclosure url="/banner.gif" type="image/gif" length="100" />
+            <description><![CDATA[
+              <img src="https://track.example.com/p1.png" width="1" height="1" />
+              <img src="https://track.example.com/p2.png" style="width: 1px; height: 1px" />
+              <img src="https://track.example.com/anim.gif" />
+              <img src="/real-photo.jpg" width="600" height="400" />
+            ]]></description>
+          </item>
+          <item>
+            <title>Only trackers</title>
+            <guid>t-2</guid>
+            <link>https://track.example.com/p/2</link>
+            <description><![CDATA[
+              <img src="https://track.example.com/open.png" width="1" />
+              <img src="https://track.example.com/spinner.gif" />
+            ]]></description>
+          </item>
+        </channel>
+      </rss>

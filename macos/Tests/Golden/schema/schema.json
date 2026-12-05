@@ -1,0 +1,89 @@
+{
+  "userVersion": 2,
+  "objects": [
+    {
+      "type": "index",
+      "name": "idx_articles_feed_pub",
+      "tbl_name": "articles",
+      "sql": "CREATE INDEX idx_articles_feed_pub ON articles (feed_id, published_at DESC, id DESC)"
+    },
+    {
+      "type": "index",
+      "name": "idx_articles_pub_id",
+      "tbl_name": "articles",
+      "sql": "CREATE INDEX idx_articles_pub_id ON articles (published_at DESC, id DESC)"
+    },
+    {
+      "type": "index",
+      "name": "idx_articles_starred",
+      "tbl_name": "articles",
+      "sql": "CREATE INDEX idx_articles_starred ON articles (is_starred, published_at DESC, id DESC)"
+    },
+    {
+      "type": "index",
+      "name": "idx_articles_unread",
+      "tbl_name": "articles",
+      "sql": "CREATE INDEX idx_articles_unread ON articles (is_read, published_at DESC, id DESC)"
+    },
+    {
+      "type": "index",
+      "name": "idx_usage_created",
+      "tbl_name": "usage_log",
+      "sql": "CREATE INDEX idx_usage_created ON usage_log (created_at)"
+    },
+    {
+      "type": "table",
+      "name": "article_bodies",
+      "tbl_name": "article_bodies",
+      "sql": "CREATE TABLE article_bodies (\n    article_id   INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,\n    content_html TEXT NOT NULL DEFAULT ''\n  )"
+    },
+    {
+      "type": "table",
+      "name": "articles",
+      "tbl_name": "articles",
+      "sql": "CREATE TABLE articles (\n    id                INTEGER PRIMARY KEY,\n    feed_id           INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,\n    guid              TEXT NOT NULL,     -- 缺失时依次回退：link → sha256(title + 日期)\n    title             TEXT NOT NULL,\n    title_zh          TEXT,\n    url               TEXT,\n    author            TEXT,\n    snippet           TEXT NOT NULL DEFAULT '',\n    content_html      TEXT NOT NULL DEFAULT '',\n    is_full_text      INTEGER NOT NULL DEFAULT 0,\n    word_count        INTEGER NOT NULL DEFAULT 0,\n    published_at      INTEGER NOT NULL,\n    fetched_at        INTEGER NOT NULL,\n    is_read           INTEGER NOT NULL DEFAULT 0,\n    is_starred        INTEGER NOT NULL DEFAULT 0,\n    translation_state TEXT NOT NULL DEFAULT 'none',   -- none | partial | done\n    audio_url         TEXT,\n    audio_duration    INTEGER,\n    cover_url         TEXT,\n    UNIQUE (feed_id, guid)\n  )"
+    },
+    {
+      "type": "table",
+      "name": "feeds",
+      "tbl_name": "feeds",
+      "sql": "CREATE TABLE feeds (\n    id               INTEGER PRIMARY KEY,\n    folder_id        INTEGER REFERENCES folders(id) ON DELETE SET NULL,\n    title            TEXT NOT NULL,\n    feed_url         TEXT NOT NULL UNIQUE,\n    site_url         TEXT,\n    icon_url         TEXT,\n    always_full_text INTEGER NOT NULL DEFAULT 0,\n    etag             TEXT,\n    last_modified    TEXT,\n    last_fetched_at  INTEGER,\n    last_error       TEXT,              -- VersoError 的 JSON\n    sort_order       INTEGER NOT NULL DEFAULT 0,\n    created_at       INTEGER NOT NULL\n  )"
+    },
+    {
+      "type": "table",
+      "name": "folders",
+      "tbl_name": "folders",
+      "sql": "CREATE TABLE folders (\n    id          INTEGER PRIMARY KEY,\n    name        TEXT NOT NULL UNIQUE,\n    sort_order  INTEGER NOT NULL DEFAULT 0\n  )"
+    },
+    {
+      "type": "table",
+      "name": "settings",
+      "tbl_name": "settings",
+      "sql": "CREATE TABLE settings (\n    key   TEXT PRIMARY KEY,\n    value TEXT NOT NULL                 -- JSON；API Key 存 safeStorage 加密后的 base64\n  )"
+    },
+    {
+      "type": "table",
+      "name": "translations",
+      "tbl_name": "translations",
+      "sql": "CREATE TABLE translations (\n    article_id      INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,\n    para_hash       TEXT NOT NULL,\n    translated_html TEXT NOT NULL,\n    model           TEXT NOT NULL,\n    created_at      INTEGER NOT NULL,\n    PRIMARY KEY (article_id, para_hash)\n  )"
+    },
+    {
+      "type": "table",
+      "name": "usage_log",
+      "tbl_name": "usage_log",
+      "sql": "CREATE TABLE usage_log (\n    id                INTEGER PRIMARY KEY,\n    article_id        INTEGER,\n    model             TEXT NOT NULL,\n    prompt_tokens     INTEGER NOT NULL,\n    completion_tokens INTEGER NOT NULL,\n    created_at        INTEGER NOT NULL\n  )"
+    },
+    {
+      "type": "trigger",
+      "name": "trg_articles_body_insert",
+      "tbl_name": "articles",
+      "sql": "CREATE TRIGGER trg_articles_body_insert\n  AFTER INSERT ON articles\n  WHEN NEW.content_html != ''\n  BEGIN\n    INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (NEW.id, NEW.content_html);\n    UPDATE articles SET content_html = '' WHERE id = NEW.id;\n  END"
+    },
+    {
+      "type": "trigger",
+      "name": "trg_articles_body_update",
+      "tbl_name": "articles",
+      "sql": "CREATE TRIGGER trg_articles_body_update\n  AFTER UPDATE OF content_html ON articles\n  WHEN NEW.content_html != ''\n  BEGIN\n    INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (NEW.id, NEW.content_html);\n    UPDATE articles SET content_html = '' WHERE id = NEW.id;\n  END"
+    }
+  ]
+}

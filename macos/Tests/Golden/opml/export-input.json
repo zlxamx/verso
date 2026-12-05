@@ -1,0 +1,50 @@
+{
+  "folders": [
+    {
+      "id": 1,
+      "name": "Tech & <News>",
+      "sort_order": 0
+    },
+    {
+      "id": 2,
+      "name": "Empty",
+      "sort_order": 1
+    },
+    {
+      "id": 3,
+      "name": "Bob's \"Pods\"",
+      "sort_order": 2
+    }
+  ],
+  "feeds": [
+    {
+      "id": 1,
+      "folder_id": 1,
+      "title": "A & B",
+      "feed_url": "https://a.example.com/rss?x=1&y=2",
+      "site_url": "https://a.example.com/"
+    },
+    {
+      "id": 2,
+      "folder_id": 3,
+      "title": "Pod <1>",
+      "feed_url": "https://p.example.com/feed",
+      "site_url": null
+    },
+    {
+      "id": 3,
+      "folder_id": null,
+      "title": "无文件夹",
+      "feed_url": "https://c.example.com/atom.xml",
+      "site_url": "https://c.example.com/"
+    },
+    {
+      "id": 4,
+      "folder_id": 1,
+      "title": "It's",
+      "feed_url": "https://d.example.com/feed.json",
+      "site_url": null
+    }
+  ],
+  "now": 1764000000000
+}

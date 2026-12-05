@@ -1,0 +1,34 @@
+{
+  "output": [
+    {
+      "folderName": "Tech",
+      "title": "Feed Alpha",
+      "feedUrl": "https://alpha.example.com/rss.xml",
+      "siteUrl": "https://alpha.example.com/"
+    },
+    {
+      "folderName": "Tech",
+      "title": "Feed Beta",
+      "feedUrl": "https://beta.example.com/atom.xml",
+      "siteUrl": "https://beta.example.com/"
+    },
+    {
+      "folderName": "AI",
+      "title": "Feed Gamma",
+      "feedUrl": "https://gamma.example.com/feed.json",
+      "siteUrl": "https://gamma.example.com/"
+    },
+    {
+      "folderName": "Podcasts",
+      "title": "Feed Delta",
+      "feedUrl": "https://delta.example.com/podcast.xml",
+      "siteUrl": "https://delta.example.com/"
+    },
+    {
+      "folderName": null,
+      "title": "Top Level Feed",
+      "feedUrl": "https://top.example.com/feed",
+      "siteUrl": "https://top.example.com/"
+    }
+  ]
+}

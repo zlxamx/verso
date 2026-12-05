@@ -1,0 +1,30 @@
+{
+  "input": {
+    "file": "long-snippet.xml",
+    "feedUrl": "https://snip.example.com/rss.xml",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Long Snippet",
+    "siteUrl": "https://snip.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": null,
+    "items": [
+      {
+        "guid": "snip-1",
+        "title": "Long",
+        "url": null,
+        "author": null,
+        "snippet": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "contentHtml": "<p>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p>",
+        "wordCount": 1,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

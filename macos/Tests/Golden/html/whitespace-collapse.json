@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>  a \n\n b\t c  </p>\n<div> d </div>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p>  a \n\n b\t c  </p>\n<div> d </div>",
+    "plainText": "a b c d",
+    "snippet": "a b c d",
+    "wordCount": 4,
+    "firstImageUrl": null
+  }
+}

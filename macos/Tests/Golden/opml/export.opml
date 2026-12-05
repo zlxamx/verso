@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head>
+    <title>Verso 订阅</title>
+    <dateCreated>Mon, 24 Nov 2025 16:00:00 GMT</dateCreated>
+  </head>
+  <body>
+    <outline text="Tech &amp; &lt;News&gt;" title="Tech &amp; &lt;News&gt;">
+      <outline type="rss" text="A &amp; B" title="A &amp; B" xmlUrl="https://a.example.com/rss?x=1&amp;y=2" htmlUrl="https://a.example.com/" />
+      <outline type="rss" text="It&apos;s" title="It&apos;s" xmlUrl="https://d.example.com/feed.json" />
+    </outline>
+    <outline text="Bob&apos;s &quot;Pods&quot;" title="Bob&apos;s &quot;Pods&quot;">
+      <outline type="rss" text="Pod &lt;1&gt;" title="Pod &lt;1&gt;" xmlUrl="https://p.example.com/feed" />
+    </outline>
+    <outline type="rss" text="无文件夹" title="无文件夹" xmlUrl="https://c.example.com/atom.xml" htmlUrl="https://c.example.com/" />
+  </body>
+</opml>

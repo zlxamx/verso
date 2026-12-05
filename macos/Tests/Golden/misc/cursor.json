@@ -1,0 +1,37 @@
+[
+  {
+    "input": {
+      "p": 1733400000000,
+      "i": 42
+    },
+    "output": "eyJwIjoxNzMzNDAwMDAwMDAwLCJpIjo0Mn0"
+  },
+  {
+    "input": {
+      "p": 0,
+      "i": 1
+    },
+    "output": "eyJwIjowLCJpIjoxfQ"
+  },
+  {
+    "input": {
+      "p": 1795000000000,
+      "i": 999999
+    },
+    "output": "eyJwIjoxNzk1MDAwMDAwMDAwLCJpIjo5OTk5OTl9"
+  },
+  {
+    "input": {
+      "p": -1,
+      "i": 5
+    },
+    "output": "eyJwIjotMSwiaSI6NX0"
+  },
+  {
+    "input": {
+      "p": 1,
+      "i": 9007199254740991
+    },
+    "output": "eyJwIjoxLCJpIjo5MDA3MTk5MjU0NzQwOTkxfQ"
+  }
+]

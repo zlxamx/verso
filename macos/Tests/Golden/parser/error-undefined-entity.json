@@ -1,0 +1,16 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "A B",
+    "siteUrl": null,
+    "iconUrl": null,
+    "lastUpdatedAt": null,
+    "items": []
+  }
+}

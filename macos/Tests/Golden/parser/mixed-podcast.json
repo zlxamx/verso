@@ -1,0 +1,47 @@
+{
+  "input": {
+    "file": "mixed-podcast.xml",
+    "feedUrl": "https://mix.example.com/rss.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Mixed Feed",
+    "siteUrl": "https://mix.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": 1795514400000,
+    "items": [
+      {
+        "guid": "m-1",
+        "title": "Article with Image",
+        "url": null,
+        "author": null,
+        "snippet": "",
+        "contentHtml": "",
+        "wordCount": 0,
+        "publishedAt": 1795514400000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://mix.example.com/cover.jpg",
+        "audio": null
+      },
+      {
+        "guid": "m-2",
+        "title": "Podcast Episode",
+        "url": null,
+        "author": null,
+        "snippet": "",
+        "contentHtml": "",
+        "wordCount": 0,
+        "publishedAt": 1795428000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": {
+          "url": "https://mix.example.com/ep.mp3",
+          "durationSec": null,
+          "coverUrl": "https://mix.example.com/pod-cover.jpg"
+        }
+      }
+    ]
+  }
+}

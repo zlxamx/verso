@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<img src=\"/t1.png\" width=\"1\" height=\"1\"><img src=\"/t2.png\" style=\"width:0px;height:0px\"><img src=\"/a.gif\"><img src=\"data:image/png;base64,AA\"><img src=\"/real.jpg\">",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<img src=\"https://x.example.com/t1.png\" width=\"1\" height=\"1\"><img src=\"https://x.example.com/t2.png\" style=\"width:0px;height:0px\"><img src=\"https://x.example.com/a.gif\"><img src=\"data:image/png;base64,AA\"><img src=\"https://x.example.com/real.jpg\">",
+    "plainText": "",
+    "snippet": "",
+    "wordCount": 0,
+    "firstImageUrl": "https://x.example.com/real.jpg"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "input": {
+    "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Paywalled Article</title>\n  </head>\n  <body>\n    <main>\n      <article>\n        <h1>Paywalled Article</h1>\n        <p>Subscribe to continue reading.</p>\n      </article>\n    </main>\n  </body>\n</html>\n",
+    "finalUrl": "https://example.com/paywalled",
+    "existingHtml": "<p>teaser</p>"
+  },
+  "output": {
+    "contentHtml": "<div class=\"page\" id=\"readability-page-1\"><div>\n      <article>\n        \n        <p>Subscribe to continue reading.</p>\n      </article>\n    </div></div>",
+    "wordCount": 4
+  }
+}

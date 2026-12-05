@@ -1,0 +1,28 @@
+{
+  "output": [
+    {
+      "folderName": "Tech & <News>",
+      "title": "A & B",
+      "feedUrl": "https://a.example.com/rss?x=1&y=2",
+      "siteUrl": "https://a.example.com/"
+    },
+    {
+      "folderName": "Tech & <News>",
+      "title": "It's",
+      "feedUrl": "https://d.example.com/feed.json",
+      "siteUrl": null
+    },
+    {
+      "folderName": "Bob's \"Pods\"",
+      "title": "Pod <1>",
+      "feedUrl": "https://p.example.com/feed",
+      "siteUrl": null
+    },
+    {
+      "folderName": null,
+      "title": "无文件夹",
+      "feedUrl": "https://c.example.com/atom.xml",
+      "siteUrl": "https://c.example.com/"
+    }
+  ]
+}

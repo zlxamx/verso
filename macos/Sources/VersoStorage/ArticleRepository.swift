@@ -1,27 +1,75 @@
-// 文章读取（S0 最小集）。SQL 与 src/main/services/feeds/articles.ts 相同：只读热表、复合索引 + 游标分页。
+// 文章读写。SQL 与 src/main/services/feeds/articles.ts、refresh.ts 相同：热表 + 冷表 article_bodies、复合索引 + 游标分页。
 
+import GRDB
 public import VersoModels
 import Foundation
-import GRDB
+
+/// 刷新时一条新文章（parser.ts ParsedArticle 的入库字段）
+public struct NewArticle: Sendable {
+  public var guid: String
+  public var title: String
+  public var url: String?
+  public var author: String?
+  public var snippet: String
+  public var contentHtml: String
+  public var wordCount: Int
+  public var publishedAt: EpochMillis
+  public var audioUrl: String?
+  public var audioDuration: Int?
+  /// audio.coverUrl ?? imageUrl
+  public var coverUrl: String?
+  public init(
+    guid: String, title: String, url: String?, author: String?, snippet: String, contentHtml: String, wordCount: Int,
+    publishedAt: EpochMillis, audioUrl: String?, audioDuration: Int?, coverUrl: String?
+  ) {
+    self.guid = guid
+    self.title = title
+    self.url = url
+    self.author = author
+    self.snippet = snippet
+    self.contentHtml = contentHtml
+    self.wordCount = wordCount
+    self.publishedAt = publishedAt
+    self.audioUrl = audioUrl
+    self.audioDuration = audioDuration
+    self.coverUrl = coverUrl
+  }
+}
+
+/// 本次刷新真正插入的文章（给 always_full_text 用）
+public struct InsertedArticle: Sendable {
+  public var id: Int64
+  public var url: String?
+  public var contentHtml: String
+  public var coverUrl: String?
+  public var hasAudio: Bool
+}
+
+/// 抓全文要用的原文章字段
+public struct ArticleSource: Sendable {
+  public var id: Int64
+  public var url: String?
+  public var contentHtml: String
+  public var coverUrl: String?
+  public var hasAudio: Bool
+}
 
 public struct ArticleRepository: Sendable {
   let db: LibraryDatabase
   public init(_ db: LibraryDatabase) { self.db = db }
 
+  /// 播客只保留最新 50 集（星标的不删）
+  public static let podcastKeep = 50
+
+  // MARK: - 列表与详情
+
   public func list(_ q: ListQuery) throws(VersoError) -> Page<ArticleListItem> {
     guard q.limit > 0 else { throw VersoError(.validation, "每页条数必须是正整数。") }
     var conditions: [String] = []
     var args: [any DatabaseValueConvertible] = []
-    switch q.scope {
-    case .all: break
-    case .unread: conditions.append("a.is_read = 0")
-    case .starred: conditions.append("a.is_starred = 1")
-    case .folder(let id):
-      conditions.append("a.feed_id IN (SELECT id FROM feeds WHERE folder_id = ?)")
-      args.append(id)
-    case .feed(let id):
-      conditions.append("a.feed_id = ?")
-      args.append(id)
+    if let (clause, a) = Self.scopeCondition(q.scope) {
+      conditions.append(clause)
+      args += a
     }
     if q.unreadOnly, q.scope != .unread { conditions.append("a.is_read = 0") }
     if let cursor = q.cursor {
@@ -47,22 +95,183 @@ public struct ArticleRepository: Sendable {
     return Page(items: Array(items), nextCursor: next)
   }
 
+  static func scopeCondition(_ scope: Scope) -> (String, [any DatabaseValueConvertible])? {
+    switch scope {
+    case .all: nil
+    case .unread: ("a.is_read = 0", [])
+    case .starred: ("a.is_starred = 1", [])
+    case .folder(let id): ("a.feed_id IN (SELECT id FROM feeds WHERE folder_id = ?)", [id])
+    case .feed(let id): ("a.feed_id = ?", [id])
+    }
+  }
+
+  static let fullSelect = """
+    SELECT a.id, a.feed_id, a.guid, a.title, a.title_zh, a.url, a.author, a.snippet,
+           COALESCE(b.content_html, a.content_html, '') AS content_html,
+           a.is_full_text, a.word_count, a.published_at, a.fetched_at,
+           a.is_read, a.is_starred, a.translation_state,
+           a.audio_url, a.audio_duration, a.cover_url
+    FROM articles a
+    LEFT JOIN article_bodies b ON b.article_id = a.id
+    WHERE a.id = ?
+    """
+
   public func get(_ id: Int64) throws(VersoError) -> Article {
-    let sql = """
-      SELECT a.id, a.feed_id, a.title, a.title_zh, a.url, a.author, a.snippet,
-             COALESCE(b.content_html, a.content_html, '') AS content_html,
-             a.is_full_text, a.word_count, a.published_at,
-             a.is_read, a.is_starred, a.translation_state,
-             a.audio_url, a.audio_duration, a.cover_url
-      FROM articles a LEFT JOIN article_bodies b ON b.article_id = a.id
-      WHERE a.id = ?
-      """
-    let row = try wrap("读取文章") { try db.writer.read { try Row.fetchOne($0, sql: sql, arguments: [id]) } }
-    guard let row else { throw VersoError(.validation, "找不到这篇文章。", detail: "article id=\(id)") }
+    let row = try wrap("读取文章") { try db.writer.read { try Row.fetchOne($0, sql: Self.fullSelect, arguments: [id]) } }
+    guard let row else { throw Self.notFound(id) }
     return Article(
       item: Self.listItem(row), url: row["url"], author: row["author"], contentHtml: row["content_html"],
       isFullText: (row["is_full_text"] as Int64? ?? 0) == 1, wordCount: row["word_count"] ?? 0)
   }
+
+  public func source(_ id: Int64) throws(VersoError) -> ArticleSource {
+    let row = try wrap("读取文章") { try db.writer.read { try Row.fetchOne($0, sql: Self.fullSelect, arguments: [id]) } }
+    guard let row else { throw Self.notFound(id) }
+    let audio: String? = row["audio_url"]
+    return ArticleSource(id: id, url: row["url"], contentHtml: row["content_html"], coverUrl: row["cover_url"], hasAudio: audio != nil)
+  }
+
+  static func notFound(_ id: Int64) -> VersoError { VersoError(.validation, "找不到这篇文章。", detail: "article id=\(id)") }
+
+  static func listItem(_ row: Row) -> ArticleListItem {
+    let audioUrl: String? = row["audio_url"]
+    let cover: String? = row["cover_url"]
+    let state: String = row["translation_state"] ?? "none"
+    return ArticleListItem(
+      id: row["id"], feedId: row["feed_id"], title: row["title"], titleZh: row["title_zh"], snippet: row["snippet"] ?? "",
+      publishedAt: row["published_at"], isRead: (row["is_read"] as Int64? ?? 0) == 1, isStarred: (row["is_starred"] as Int64? ?? 0) == 1,
+      translationState: state == "partial" || state == "done" ? TranslationState(rawValue: state)! : .none,
+      imageUrl: audioUrl == nil ? cover : nil,
+      audio: audioUrl.map { AudioInfo(url: $0, durationSec: row["audio_duration"], coverUrl: cover) })
+  }
+
+  // MARK: - 状态
+
+  /// 每 500 条一批，同一个事务
+  public func setRead(_ ids: [Int64], _ read: Bool) throws(VersoError) {
+    guard !ids.isEmpty else { return }
+    try wrap("标记已读") {
+      try db.writer.write { db in
+        for start in stride(from: 0, to: ids.count, by: 500) {
+          let chunk = Array(ids[start..<min(start + 500, ids.count)])
+          let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+          try db.execute(
+            sql: "UPDATE articles SET is_read = ? WHERE id IN (\(marks))",
+            arguments: StatementArguments([read ? 1 : 0] + chunk))
+        }
+      }
+    }
+  }
+
+  /// markAllRead 要标的 id（scope 为 unread 时只看 is_read = 0）
+  public func unreadIds(in scope: Scope) throws(VersoError) -> [Int64] {
+    var conditions = ["a.is_read = 0"]
+    var args: [any DatabaseValueConvertible] = []
+    if scope != .unread, let (clause, a) = Self.scopeCondition(scope) {
+      conditions.append(clause)
+      args += a
+    }
+    let sql = "SELECT a.id FROM articles a WHERE \(conditions.joined(separator: " AND "))"
+    let finalArgs = args
+    return try wrap("读取文章") { try db.writer.read { try Int64.fetchAll($0, sql: sql, arguments: StatementArguments(finalArgs)) } }
+  }
+
+  public func star(_ id: Int64, _ starred: Bool) throws(VersoError) {
+    try wrap("加星标") {
+      try db.writer.write { try $0.execute(sql: "UPDATE articles SET is_starred = ? WHERE id = ?", arguments: [starred ? 1 : 0, id]) }
+    }
+  }
+
+  // MARK: - 刷新入库
+
+  /// refresh.ts 的入库事务：源已被删就什么也不做；更新源信息、INSERT OR IGNORE 新文章、正文进冷表、清理播客
+  public func storeRefresh(
+    feedId: Int64, siteUrl: String?, iconUrl: String?, etag: String?, lastModified: String?, now: EpochMillis, items: [NewArticle]
+  ) throws(VersoError) -> [InsertedArticle] {
+    try wrap("保存文章") {
+      try db.writer.write { db -> [InsertedArticle] in
+        guard try Bool.fetchOne(db, sql: "SELECT 1 FROM feeds WHERE id = ?", arguments: [feedId]) == true else { return [] }
+        try db.execute(
+          sql: """
+            UPDATE feeds
+            SET site_url = COALESCE(?, site_url),
+                icon_url = COALESCE(?, icon_url),
+                etag = ?,
+                last_modified = ?,
+                last_fetched_at = ?,
+                last_error = NULL
+            WHERE id = ?
+            """,
+          arguments: [siteUrl, iconUrl, etag, lastModified, now, feedId])
+        var added: [InsertedArticle] = []
+        for item in items {
+          try db.execute(
+            sql: """
+              INSERT OR IGNORE INTO articles (
+                feed_id, guid, title, url, author, snippet,
+                is_full_text, word_count, published_at, fetched_at,
+                audio_url, audio_duration, cover_url
+              ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+              """,
+            arguments: [
+              feedId, item.guid, item.title, item.url, item.author, item.snippet, item.wordCount, item.publishedAt, now,
+              item.audioUrl, item.audioDuration, item.coverUrl,
+            ])
+          guard db.changesCount > 0 else { continue }
+          let id = db.lastInsertedRowID
+          if !item.contentHtml.isEmpty {
+            try db.execute(
+              sql: "INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)", arguments: [id, item.contentHtml])
+          }
+          added.append(InsertedArticle(id: id, url: item.url, contentHtml: item.contentHtml, coverUrl: item.coverUrl, hasAudio: item.audioUrl != nil))
+        }
+        try Self.prunePodcast(db, feedId: feedId)
+        return added
+      }
+    }
+  }
+
+  static func prunePodcast(_ db: Database, feedId: Int64) throws {
+    try db.execute(
+      sql: """
+        DELETE FROM articles WHERE feed_id = ? AND audio_url IS NOT NULL AND is_starred = 0 AND id NOT IN (
+          SELECT id FROM articles WHERE feed_id = ? AND audio_url IS NOT NULL ORDER BY published_at DESC, id DESC LIMIT ?
+        )
+        """,
+      arguments: [feedId, feedId, Self.podcastKeep])
+  }
+
+  // MARK: - 全文
+
+  /// 刷新时自动抓全文：只换正文、词数、封面，不动翻译状态（与 refresh.ts 相同）
+  public func saveAutoFullText(_ id: Int64, contentHtml: String, wordCount: Int, coverUrl: String?) throws(VersoError) {
+    try wrap("保存全文") {
+      try db.writer.write { db in
+        try db.execute(
+          sql: "UPDATE articles SET content_html = '', is_full_text = 1, word_count = ?, cover_url = ? WHERE id = ?",
+          arguments: [wordCount, coverUrl, id])
+        try db.execute(sql: "INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)", arguments: [id, contentHtml])
+      }
+    }
+  }
+
+  /// 手动抓全文：正文变了，旧译文只能覆盖一部分，已翻译过的文章降为 partial（与 articles.ts 相同）
+  public func saveManualFullText(_ id: Int64, contentHtml: String, wordCount: Int, coverUrl: String?) throws(VersoError) {
+    try wrap("保存全文") {
+      try db.writer.write { db in
+        try db.execute(
+          sql: """
+            UPDATE articles SET content_html = '', is_full_text = 1, word_count = ?, cover_url = ?,
+              translation_state = CASE WHEN translation_state = 'none' THEN 'none' ELSE 'partial' END
+            WHERE id = ?
+            """,
+          arguments: [wordCount, coverUrl, id])
+        try db.execute(sql: "INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)", arguments: [id, contentHtml])
+      }
+    }
+  }
+
+  // MARK: - 原型 / 工具用
 
   public func feedTitles() throws(VersoError) -> [Int64: String] {
     try wrap("读取订阅源") {
@@ -86,27 +295,17 @@ public struct ArticleRepository: Sendable {
       }
     }
   }
-
-  static func listItem(_ row: Row) -> ArticleListItem {
-    let audioUrl: String? = row["audio_url"]
-    let cover: String? = row["cover_url"]
-    return ArticleListItem(
-      id: row["id"], feedId: row["feed_id"], title: row["title"], titleZh: row["title_zh"], snippet: row["snippet"] ?? "",
-      publishedAt: row["published_at"], isRead: (row["is_read"] as Int64? ?? 0) == 1, isStarred: (row["is_starred"] as Int64? ?? 0) == 1,
-      translationState: TranslationState(rawValue: row["translation_state"] ?? "none") ?? .none,
-      imageUrl: audioUrl == nil ? cover : nil,
-      audio: audioUrl.map { AudioInfo(url: $0, durationSec: row["audio_duration"], coverUrl: cover) })
-  }
 }
 
-/// 游标：无填充 base64url 编码的 {"p":publishedAt,"i":id}，与 TS 版相同
+/// 游标：无填充 base64url 编码的 {"p":publishedAt,"i":id}，与 TS 版 Buffer.toString('base64url') 相同
 public enum Cursor {
   public static func encode(publishedAt: Int64, id: Int64) -> String {
     Data(#"{"p":\#(publishedAt),"i":\#(id)}"#.utf8).base64EncodedString()
       .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
   }
 
-  static func decode(_ s: String) throws(VersoError) -> (p: Int64, i: Int64) {
+  /// 与 decodeCursor 相同：p 是有限数、i 是整数，否则 VALIDATION
+  public static func decode(_ s: String) throws(VersoError) -> (p: Int64, i: Int64) {
     var b64 = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
     while b64.count % 4 != 0 { b64 += "=" }
     struct C: Decodable { var p: Int64; var i: Int64 }

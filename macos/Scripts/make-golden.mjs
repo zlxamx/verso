@@ -1,5 +1,5 @@
 // 用 TS 版原始代码（Node 直接跑 .ts，不经过打包）生成基准文件，Swift 测试逐字节比对（契约 §8.1）。
-//   make golden                         → 写 macos/Tests/Golden/{segment,restore,readability}/*.json（提交进仓库）
+//   make golden                         → 写 macos/Tests/Golden/ 下全部基准（提交进仓库）；S1 部分见 make-golden-s1.mjs
 //   node Scripts/make-golden.mjs --db <rss.db> --out <file>
 //                                       → 只读打开真实库副本，对每篇文章正文切段，写一个本地基准文件（不提交）
 import { readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises'
@@ -7,8 +7,12 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
-import { restoreTranslation, segment } from '../../src/main/services/translation/segmenter.ts'
-import { buildMessages, buildTitleMessages } from '../../src/main/services/translation/prompt.ts'
+import { goldenS1 } from './make-golden-s1.mjs'
+
+// src/ 下的 TS 要在注册钩子之后才能 import（静态 import 会先于钩子解析）
+await import('./ts-hooks.mjs')
+const { restoreTranslation, segment } = await import('../../src/main/services/translation/segmenter.ts')
+const { buildMessages, buildTitleMessages } = await import('../../src/main/services/translation/prompt.ts')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../..')
@@ -110,6 +114,7 @@ async function writeGolden() {
     })
   )
   console.log(`segment ${Object.keys(segInputs).length} 个，restore ${Object.keys(RESTORE).length} 个，readability 2 个 → ${path.relative(process.cwd(), goldenDir)}`)
+  await goldenS1(goldenDir)
 }
 
 async function writeDbGolden(dbPath, outPath) {

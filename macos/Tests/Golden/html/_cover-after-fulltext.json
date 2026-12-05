@@ -1,0 +1,42 @@
+[
+  {
+    "input": {
+      "oldCover": "https://a/old.jpg",
+      "oldHtml": "<img src=\"https://a/old.jpg\">",
+      "newHtml": "<p>x</p><img src=\"https://b/new.jpg\">"
+    },
+    "output": "https://b/new.jpg"
+  },
+  {
+    "input": {
+      "oldCover": "https://a/thumb.jpg",
+      "oldHtml": "<p>no img</p>",
+      "newHtml": "<img src=\"https://b/new.jpg\">"
+    },
+    "output": "https://a/thumb.jpg"
+  },
+  {
+    "input": {
+      "oldCover": null,
+      "oldHtml": "",
+      "newHtml": "<img src=\"https://b/new.jpg\">"
+    },
+    "output": "https://b/new.jpg"
+  },
+  {
+    "input": {
+      "oldCover": "https://a/old.jpg",
+      "oldHtml": "<img src=\"https://a/old.jpg\">",
+      "newHtml": "<p>none</p>"
+    },
+    "output": "https://a/old.jpg"
+  },
+  {
+    "input": {
+      "oldCover": null,
+      "oldHtml": "",
+      "newHtml": "<img src=\"/relative.jpg\"><img src=\"https://b/abs.jpg\">"
+    },
+    "output": "https://b/abs.jpg"
+  }
+]

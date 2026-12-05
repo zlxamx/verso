@@ -1,0 +1,43 @@
+{
+  "input": {
+    "file": "sample-atom.xml",
+    "feedUrl": "https://atom.example.com/atom.xml",
+    "contentType": "application/atom+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Minimal Atom Journal",
+    "siteUrl": "https://atom.example.com/",
+    "iconUrl": "https://atom.example.com/icon.png",
+    "lastUpdatedAt": 1795521600000,
+    "items": [
+      {
+        "guid": "urn:uuid:atom-entry-1",
+        "title": "Atom Full Content Entry",
+        "url": "https://atom.example.com/articles/atom-1",
+        "author": "Bob Writer",
+        "snippet": "Detailed atom content with nested link and .",
+        "contentHtml": "<p>Detailed atom content with <a href=\"https://atom.example.com/articles/sub/ref.html\">nested link</a> and <img src=\"https://atom.example.com/assets/hero.jpg\">.</p>",
+        "wordCount": 8,
+        "publishedAt": 1795521600000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://atom.example.com/assets/hero.jpg",
+        "audio": null
+      },
+      {
+        "guid": "urn:uuid:atom-entry-2",
+        "title": "Atom Summary Only Entry",
+        "url": "https://atom.example.com/articles/atom-2",
+        "author": null,
+        "snippet": "Only a summary is provided in this entry.",
+        "contentHtml": "<p>Only a summary is provided in this entry.</p>",
+        "wordCount": 8,
+        "publishedAt": 1795435200000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}
