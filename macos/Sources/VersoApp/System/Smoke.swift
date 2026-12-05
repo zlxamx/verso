@@ -25,6 +25,7 @@ enum Smoke {
     if env["VERSO_SMOKE_SKIM"] != nil { app.skimMode = true }
     if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
     if let pdf = env["VERSO_SMOKE_PDF"] { await exportPDF(app, to: URL(filePath: pdf)) }
+    if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }
     try? await Task.sleep(for: .seconds(2))
     await capture(app: app, output: output)
   }
@@ -155,8 +156,10 @@ enum Smoke {
 
   @MainActor private static var failed = false
 
+  static func exitIfFailed() { if failed { exit(1) } }
+
   static func check(_ ok: Bool, _ what: String) {
-    Log.info("smoke-translate：\(ok ? "通过" : "失败") \(what)")
+    Log.info("smoke 检查：\(ok ? "通过" : "失败") \(what)")
     if !ok { failed = true }
   }
 

@@ -56,6 +56,8 @@ final class AppStore {
   @ObservationIgnored var scheduleStarted = false
   /// 只在翻译状态变化时写日志（进度事件每段都发）
   @ObservationIgnored var loggedStatus: [Int64: TranslationStatus] = [:]
+  /// 完成过几次刷新（make smoke-system 用）
+  @ObservationIgnored private(set) var refreshDoneCount = 0
 
   init(env: AppEnvironment) {
     self.env = env
@@ -207,6 +209,7 @@ final class AppStore {
     case .refreshProgress(let done, let total):
       refreshing = done < total ? (done, total) : nil
     case .refreshDone(let summary):
+      refreshDoneCount += 1
       refreshing = nil
       list.mergeNewArticles()
       let manual = manualRefresh

@@ -1,6 +1,7 @@
 // 定时刷新（S4-02，对应 src/main/index.ts 的 schedule）：按 refreshIntervalMin 刷新全部订阅；0 = 只手动刷新。
 // 改了间隔立即重新计时；电脑睡眠唤醒后补刷一次并重新计时；启动后（间隔 > 0）先等 5 秒刷新一次。
 // 只调用注入的 refresh（= FeedService.refresh(.all)），不碰翻译。sleep 注入，测试不用真等。
+// 重新计时不会取消正在进行的那次刷新。
 
 public import Foundation
 
@@ -60,7 +61,10 @@ public actor RefreshScheduler {
   private func fire(_ gen: Int) async -> Bool {
     guard gen == generation, !Task.isCancelled else { return false }
     runs += 1
-    await refresh()
+    // 刷新与计时分开：改间隔、唤醒会取消计时循环，但不能取消正在进行的刷新
+    // （否则每个源的请求都被取消，侧栏全部标红「请求已取消」）
+    let refresh = self.refresh
+    await Task.detached { await refresh() }.value
     return gen == generation
   }
 }

@@ -91,4 +91,30 @@ struct RefreshSchedulerTests {
     await settle()
     #expect(await count.n == 0)
   }
+
+  @Test("刷新进行中改间隔或唤醒：不取消正在进行的刷新")
+  func restartDoesNotCancelRunningRefresh() async {
+    let gate = Gate(), started = HitCounter(), finished = HitCounter(), cancelled = HitCounter()
+    let release = Gate()
+    let s = RefreshScheduler(sleep: { try await gate.sleep($0) }, refresh: {
+      await started.hit()
+      do { try await release.sleep(.zero) } catch { await cancelled.hit() }
+      if Task.isCancelled { await cancelled.hit() }
+      await finished.hit()
+    })
+    await s.setInterval(30, initialDelay: .seconds(5))
+    await settle()
+    await gate.release()
+    await settle()
+    #expect(await started.n == 1)
+    // 刷新还没结束：唤醒、改间隔
+    await s.didWake()
+    await s.setInterval(15)
+    await settle()
+    await release.release()
+    await settle()
+    #expect(await finished.n >= 1)
+    #expect(await cancelled.n == 0)
+    await s.stop()
+  }
 }

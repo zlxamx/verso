@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf smoke-system verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -43,6 +43,11 @@ smoke-translate: app work-db  ## 用本地模拟 DeepSeek 跑一遍流式翻译�
 smoke-pdf: app work-db ## 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观恢复
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-pdf.png" VERSO_SMOKE_SCHEME=dark \
 	  VERSO_SMOKE_PDF="$(CURDIR)/build/smoke.pdf" VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-system: app      ## S4 系统集成自查（在 .local/s4sys/rss.db 副本上，真实联网刷新）：定时 / 唤醒刷新、Dock 角标、登录项（测完恢复）、快照、日志
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	mkdir -p .local/s4sys && rm -rf .local/s4sys/* && sqlite3 .local/rss.db ".backup .local/s4sys/rss.db" && sqlite3 .local/s4sys/rss.db "select 1" >/dev/null
+	VERSO_DB="$(CURDIR)/.local/s4sys/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-system.png" VERSO_SMOKE_SYSTEM=1 build/debug/Verso.app/Contents/MacOS/Verso
 
 golden:                ## 用 Node 跑 TS 版代码重新生成 Tests/Golden（只在改基准时用）
 	node Scripts/make-golden.mjs

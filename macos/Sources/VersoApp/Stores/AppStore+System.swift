@@ -26,8 +26,9 @@ extension AppStore {
 
   /// 设置推送过来时调用：间隔变了重新计时（第一次带 5 秒的启动刷新）
   func applySchedule(_ s: VersoModels.Settings) {
-    // make smoke 系列不做定时刷新（结果要可重复，不联网）
-    guard let scheduler, env.smokePath == nil else { return }
+    // make smoke 系列不做定时刷新（结果要可重复，不联网）；make smoke-system 专门测它
+    let smokeSystem = ProcessInfo.processInfo.environment["VERSO_SMOKE_SYSTEM"] != nil
+    guard let scheduler, env.smokePath == nil || smokeSystem else { return }
     let first = !scheduleStarted
     scheduleStarted = true
     let minutes = s.refreshIntervalMin
