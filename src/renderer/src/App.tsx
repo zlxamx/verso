@@ -1,17 +1,27 @@
-import { useEffect, useState, type PointerEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type PointerEvent } from 'react'
 import type { ReaderLineHeight, Settings } from '@shared/api'
 import { cx, ToastViewport } from './components/ui'
-import { AddFeedDialog } from './features/feeds/AddFeedDialog'
-import { EditFeedDialog } from './features/feeds/EditFeedDialog'
 import { ArticleList } from './features/list/ArticleList'
 import { PlayerHost } from './features/player'
 import { Reader } from './features/reader/Reader'
-import { SettingsDialog } from './features/settings/SettingsDialog'
 import { Sidebar } from './features/sidebar/Sidebar'
 import { call, useVersoEvent, verso } from './lib/api'
 import { refreshScope, takeManualRefresh } from './lib/refresh'
 import { useFeeds, useFeedsSync } from './stores/feeds'
 import { toast, useUi } from './stores/ui'
+
+const LazySettingsDialog = lazy(async () => {
+  const m = await import('./features/settings/SettingsDialog')
+  return { default: m.SettingsDialog }
+})
+const LazyAddFeedDialog = lazy(async () => {
+  const m = await import('./features/feeds/AddFeedDialog')
+  return { default: m.AddFeedDialog }
+})
+const LazyEditFeedDialog = lazy(async () => {
+  const m = await import('./features/feeds/EditFeedDialog')
+  return { default: m.EditFeedDialog }
+})
 
 const LINE_HEIGHT_MAP: Record<ReaderLineHeight, string> = {
   compact: '1.62',
@@ -315,8 +325,24 @@ export function App(): React.JSX.Element {
 
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed)
   const skimMode = useUi((s) => s.skimMode)
+  const settingsOpen = useUi((s) => s.settings.open)
+  const addFeedOpen = useUi((s) => s.addFeedOpen)
+  const editFeedOpen = useUi((s) => s.editFeedId !== null)
+  const [everOpenedSettings, setEverOpenedSettings] = useState(false)
+  const [everOpenedAdd, setEverOpenedAdd] = useState(false)
+  const [everOpenedEdit, setEverOpenedEdit] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(() => readStoredWidth('verso.sidebarWidth', DEFAULT_SIDEBAR_W, 190, 360))
   const [listWidth, setListWidth] = useState(() => readStoredWidth('verso.listWidth', DEFAULT_LIST_W, 280, 520))
+
+  useEffect(() => {
+    if (settingsOpen) setEverOpenedSettings(true)
+  }, [settingsOpen])
+  useEffect(() => {
+    if (addFeedOpen) setEverOpenedAdd(true)
+  }, [addFeedOpen])
+  useEffect(() => {
+    if (editFeedOpen) setEverOpenedEdit(true)
+  }, [editFeedOpen])
 
   return (
     <div data-print="app" className="flex h-full overflow-hidden bg-bg text-ink">
@@ -351,9 +377,11 @@ export function App(): React.JSX.Element {
           <Reader />
         </>
       )}
-      <SettingsDialog />
-      <AddFeedDialog />
-      <EditFeedDialog />
+      <Suspense fallback={null}>
+        {(settingsOpen || everOpenedSettings) && <LazySettingsDialog />}
+        {(addFeedOpen || everOpenedAdd) && <LazyAddFeedDialog />}
+        {(editFeedOpen || everOpenedEdit) && <LazyEditFeedDialog />}
+      </Suspense>
       <PlayerHost />
       <ToastViewport />
     </div>

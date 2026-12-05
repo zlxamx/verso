@@ -75,5 +75,44 @@ export const MIGRATIONS: string[] = [
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL                 -- JSON；API Key 存 safeStorage 加密后的 base64
   );
+  `,
+
+  // v2：冷热分表（把大体积 content_html 拆出 articles 热表，避免列表扫描溢出页）+ 复合分页索引
+  `
+  CREATE TABLE article_bodies (
+    article_id   INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    content_html TEXT NOT NULL DEFAULT ''
+  );
+
+  INSERT INTO article_bodies (article_id, content_html)
+  SELECT id, content_html FROM articles WHERE content_html != '';
+
+  UPDATE articles SET content_html = '' WHERE content_html != '';
+
+  DROP INDEX IF EXISTS idx_articles_feed_pub;
+  DROP INDEX IF EXISTS idx_articles_unread;
+  DROP INDEX IF EXISTS idx_articles_starred;
+
+  CREATE INDEX idx_articles_pub_id ON articles (published_at DESC, id DESC);
+  CREATE INDEX idx_articles_feed_pub ON articles (feed_id, published_at DESC, id DESC);
+  CREATE INDEX idx_articles_unread ON articles (is_read, published_at DESC, id DESC);
+  CREATE INDEX idx_articles_starred ON articles (is_starred, published_at DESC, id DESC);
+
+  -- 兼容直接向 articles.content_html 写入的场景（如旧调用或单元测试）：自动转存冷表并清空热表列
+  CREATE TRIGGER trg_articles_body_insert
+  AFTER INSERT ON articles
+  WHEN NEW.content_html != ''
+  BEGIN
+    INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (NEW.id, NEW.content_html);
+    UPDATE articles SET content_html = '' WHERE id = NEW.id;
+  END;
+
+  CREATE TRIGGER trg_articles_body_update
+  AFTER UPDATE OF content_html ON articles
+  WHEN NEW.content_html != ''
+  BEGIN
+    INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (NEW.id, NEW.content_html);
+    UPDATE articles SET content_html = '' WHERE id = NEW.id;
+  END;
   `
 ]

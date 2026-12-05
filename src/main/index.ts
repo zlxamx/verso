@@ -8,6 +8,7 @@ import { emit, registerHandlers } from './ipc'
 import { SettingsService } from './services/settings'
 
 const isDev = !app.isPackaged && !!process.env['ELECTRON_RENDERER_URL']
+const mainDir = typeof __dirname !== 'undefined' ? __dirname : import.meta.dirname
 
 // 关闭 HTTP/3（QUIC）：有些网络对 UDP 限速，Chromium 握手成功后不会退回 HTTP/2，
 // 图片会一直挂着加载不出来（如 bitsflow.org）。必须在 app ready 之前设置。
@@ -57,7 +58,7 @@ function createWindow(): BrowserWindow {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      preload: join(mainDir, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -83,7 +84,7 @@ function createWindow(): BrowserWindow {
   if (isDev) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL']!)
   } else {
-    void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+    void win.loadFile(join(mainDir, '../renderer/index.html'))
   }
   return win
 }

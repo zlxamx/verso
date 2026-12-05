@@ -258,7 +258,8 @@ export interface ApiGroups {
   translation: {
     get(articleId: number): TranslationView
     estimate(articleId: number): Estimate
-    start(articleId: number, mode: TranslateMode): void
+    /** priorityBlockIds：当前视口内的段落 id，优先排在最前面翻译 */
+    start(articleId: number, mode: TranslateMode, priorityBlockIds?: string[]): void
     retryBlock(articleId: number, blockId: string): void
     stop(articleId: number): void
     clear(articleId: number): void

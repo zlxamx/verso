@@ -45,7 +45,34 @@ function decodeCursor(cursor: string): CursorData {
   throw new VersoFailure('VALIDATION', '分页游标无效。')
 }
 
-function mapArticleListItem(row: ArticleRow): ArticleListItem {
+type ArticleListRow = Pick<
+  ArticleRow,
+  | 'id'
+  | 'feed_id'
+  | 'title'
+  | 'title_zh'
+  | 'snippet'
+  | 'published_at'
+  | 'is_read'
+  | 'is_starred'
+  | 'translation_state'
+  | 'audio_url'
+  | 'audio_duration'
+  | 'cover_url'
+>
+
+const ARTICLE_FULL_SELECT = `
+  SELECT a.id, a.feed_id, a.guid, a.title, a.title_zh, a.url, a.author, a.snippet,
+         COALESCE(b.content_html, a.content_html, '') AS content_html,
+         a.is_full_text, a.word_count, a.published_at, a.fetched_at,
+         a.is_read, a.is_starred, a.translation_state,
+         a.audio_url, a.audio_duration, a.cover_url
+  FROM articles a
+  LEFT JOIN article_bodies b ON b.article_id = a.id
+  WHERE a.id = ?
+`
+
+function mapArticleListItem(row: ArticleListRow): ArticleListItem {
   return {
     id: row.id,
     feedId: row.feed_id,
@@ -149,13 +176,15 @@ export class ArticleService {
 
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
     const sql = `
-      SELECT a.*
+      SELECT a.id, a.feed_id, a.title, a.title_zh, a.snippet, a.published_at,
+             a.is_read, a.is_starred, a.translation_state,
+             a.audio_url, a.audio_duration, a.cover_url
       FROM articles a
       ${whereSql}
       ORDER BY a.published_at DESC, a.id DESC
       LIMIT ?
     `
-    const rows = this.deps.db.prepare(sql).all(...params, limit + 1) as unknown as ArticleRow[]
+    const rows = this.deps.db.prepare(sql).all(...params, limit + 1) as unknown as ArticleListRow[]
 
     const hasMore = rows.length > limit
     const pageRows = hasMore ? rows.slice(0, limit) : rows
@@ -169,7 +198,7 @@ export class ArticleService {
   }
 
   get(id: number): Article {
-    const row = this.deps.db.prepare('SELECT * FROM articles WHERE id = ?').get(id) as unknown as ArticleRow | undefined
+    const row = this.deps.db.prepare(ARTICLE_FULL_SELECT).get(id) as unknown as ArticleRow | undefined
     if (!row) {
       throw new VersoFailure('VALIDATION', '找不到这篇文章。', `article id=${id}`)
     }
@@ -220,25 +249,26 @@ export class ArticleService {
   }
 
   async fetchFullText(id: number): Promise<Article> {
-    const row = this.deps.db.prepare('SELECT * FROM articles WHERE id = ?').get(id) as unknown as ArticleRow | undefined
+    const row = this.deps.db.prepare(ARTICLE_FULL_SELECT).get(id) as unknown as ArticleRow | undefined
     if (!row) {
       throw new VersoFailure('VALIDATION', '找不到这篇文章。', `article id=${id}`)
     }
 
     const extracted = await extractArticleFullText(this.deps, row.url, row.content_html)
+    const nextCover = row.audio_url ? row.cover_url : coverAfterFullText(row.cover_url, row.content_html, extracted.contentHtml)
     // 正文变了，旧译文只能覆盖一部分：已翻译过的文章标为「部分已译」
-    this.deps.db
-      .prepare(
-        `UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ?, cover_url = ?,
-           translation_state = CASE WHEN translation_state = 'none' THEN 'none' ELSE 'partial' END
-         WHERE id = ?`
-      )
-      .run(
-        extracted.contentHtml,
-        extracted.wordCount,
-        row.audio_url ? row.cover_url : coverAfterFullText(row.cover_url, row.content_html, extracted.contentHtml),
-        id
-      )
+    tx(this.deps.db, () => {
+      this.deps.db
+        .prepare(
+          `UPDATE articles SET content_html = '', is_full_text = 1, word_count = ?, cover_url = ?,
+             translation_state = CASE WHEN translation_state = 'none' THEN 'none' ELSE 'partial' END
+           WHERE id = ?`
+        )
+        .run(extracted.wordCount, nextCover, id)
+      this.deps.db
+        .prepare('INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)')
+        .run(id, extracted.contentHtml)
+    })
 
     return this.get(id)
   }

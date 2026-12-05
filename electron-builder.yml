@@ -2,14 +2,19 @@
 appId: local.verso.reader
 productName: Verso
 copyright: Personal use
+compression: maximum
 directories:
   buildResources: build
   output: dist
 files:
   - out/**
   - package.json
+  - '!node_modules/**'
   - '!**/*.map'
 asar: true
+electronLanguages:
+  - zh_CN
+  - en
 mac:
   target:
     - target: dmg

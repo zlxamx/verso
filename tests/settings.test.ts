@@ -13,7 +13,27 @@ describe('数据库', () => {
     const v = db.prepare('PRAGMA user_version').get() as { user_version: number }
     expect(v.user_version).toBe(MIGRATIONS.length)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]
-    expect(tables.map((t) => t.name)).toEqual(['articles', 'feeds', 'folders', 'settings', 'translations', 'usage_log'])
+    expect(tables.map((t) => t.name)).toEqual([
+      'article_bodies',
+      'articles',
+      'feeds',
+      'folders',
+      'settings',
+      'translations',
+      'usage_log'
+    ])
+  })
+
+  it('冷热分表：直接写入 articles.content_html 会自动迁移至 article_bodies 并清空热表字段', () => {
+    const db = openDb(':memory:')
+    db.prepare("INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 0)").run()
+    db.prepare(
+      "INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g1', 'T1', '<p>Heavy HTML</p>', 0, 0)"
+    ).run()
+    const hot = db.prepare('SELECT content_html FROM articles WHERE id = 1').get() as { content_html: string }
+    const cold = db.prepare('SELECT content_html FROM article_bodies WHERE article_id = 1').get() as { content_html: string }
+    expect(hot.content_html).toBe('')
+    expect(cold.content_html).toBe('<p>Heavy HTML</p>')
   })
 })
 

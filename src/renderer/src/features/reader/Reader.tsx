@@ -17,7 +17,7 @@ import {
   User,
   X
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Article } from '@shared/api'
 import { FeedIcon } from '../../components/FeedIcon'
 import { Button, cx, Dialog, IconButton, MENU_CLS, MENU_ITEM_CLS, MENU_SEP_CLS, Spinner } from '../../components/ui'
@@ -29,8 +29,31 @@ import { isWrappedByImageLink, pickOriginalImage } from '../../lib/originalImage
 import { isUntitledArticle } from '../list/ArticleList'
 import { InlinePlayer } from '../player'
 import { BilingualBody, type ReadMode } from './BilingualBody'
-import { ImageLightbox, type LightboxImage } from './ImageLightbox'
+import type { LightboxImage } from './ImageLightbox'
 import { useTranslation } from './useTranslation'
+
+const LazyImageLightbox = lazy(async () => {
+  const m = await import('./ImageLightbox')
+  return { default: m.ImageLightbox }
+})
+
+/** 采集当前阅读滚动视口（含上下少量预读缓冲）内的段落 id，优先发给模型翻译 */
+function collectViewportBlockIds(scrollEl: HTMLDivElement | null): string[] | undefined {
+  if (!scrollEl) return undefined
+  const rect = scrollEl.getBoundingClientRect()
+  const topBound = rect.top - 120
+  const bottomBound = rect.bottom + 360
+  const ids: string[] = []
+  for (const el of scrollEl.querySelectorAll<HTMLElement>('[data-block-id]')) {
+    const id = el.dataset['blockId']
+    if (!id) continue
+    const r = el.getBoundingClientRect()
+    if (r.bottom >= topBound && r.top <= bottomBound) {
+      ids.push(id)
+    }
+  }
+  return ids.length > 0 ? ids : undefined
+}
 
 const BANNERS: Record<string, { title: string; action: string; tone: 'info' | 'danger' }> = {
   NO_KEY: { title: '还没有设置 API Key', action: '去设置', tone: 'info' },
@@ -61,7 +84,8 @@ export function Reader(): React.JSX.Element {
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const feed = useFeeds((s) => (article ? s.feeds.find((f) => f.id === article.feedId) : undefined))
-  const t = useTranslation(article?.id ?? null, article?.title ?? '')
+  // 直接传入 articleId 与 articles.get 并行拉取切段视图，避免串行瀑布与二次 DOM 重写
+  const t = useTranslation(articleId, article?.title ?? '')
   const showTokenEstimate = useUi((s) => s.prefs.showTokenEstimate)
 
   const loadArticle = useCallback((id: number, markAsRead: boolean): (() => void) => {
@@ -151,7 +175,7 @@ export function Reader(): React.JSX.Element {
     return () => window.removeEventListener('verso:reader-action', onAction)
   }, [article, patch])
 
-  if (articleId === null || (!article && !error)) {
+  if (articleId === null || ((!article || !t.ready) && !error)) {
     return (
       <main className="flex min-w-0 flex-1 flex-col bg-bg">
         <div className="drag h-[52px] shrink-0" />
@@ -191,7 +215,7 @@ export function Reader(): React.JSX.Element {
 
   const startTranslate = (): void => {
     if (t.estimate?.needsConfirm) setConfirmLong(true)
-    else t.start('continue')
+    else t.start('continue', collectViewportBlockIds(scrollRef.current))
   }
 
   const fetchFull = (): void => {
@@ -381,7 +405,11 @@ export function Reader(): React.JSX.Element {
             </DM.Trigger>
             <DM.Portal>
               <DM.Content align="end" sideOffset={6} className={MENU_CLS}>
-                <DM.Item className={MENU_ITEM_CLS} disabled={!hasSome || status === 'running'} onSelect={() => t.start('retranslate')}>
+                <DM.Item
+                  className={MENU_ITEM_CLS}
+                  disabled={!hasSome || status === 'running'}
+                  onSelect={() => t.start('retranslate', collectViewportBlockIds(scrollRef.current))}
+                >
                   <span>重新翻译</span>
                   <span className="text-xs text-faint">
                     {!showTokenEstimate ? (hasSome ? '' : '暂无译文') : hasSome ? `约 ${tokens(Math.round((t.estimate?.inputTokens ?? 0) + (counts?.total ?? 0) * 120))} tokens` : '暂无译文'}
@@ -547,7 +575,11 @@ export function Reader(): React.JSX.Element {
       </div>
 
       {/* 正文图片全屏灯箱预览 */}
-      <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
+      {lightbox && (
+        <Suspense fallback={null}>
+          <LazyImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
+        </Suspense>
+      )}
 
       <Dialog
         open={confirmClear}
@@ -584,7 +616,7 @@ export function Reader(): React.JSX.Element {
               variant="primary"
               onClick={() => {
                 setConfirmLong(false)
-                t.start('continue')
+                t.start('continue', collectViewportBlockIds(scrollRef.current))
               }}
             >
               翻译全文

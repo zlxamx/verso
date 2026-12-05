@@ -10,8 +10,10 @@ export interface TranslationApi {
   view: TranslationView | null
   estimate: Estimate | null
   banner: VersoError | null
+  /** 当前 articleId 的初始切段视图已就绪（避免 Reader 先渲染原始 HTML 再被 segmentedHtml 二次覆盖） */
+  ready: boolean
   dismissBanner(): void
-  start(mode: TranslateMode): void
+  start(mode: TranslateMode, priorityBlockIds?: string[]): void
   stop(): void
   retryBlock(blockId: string): void
   clear(): void
@@ -21,18 +23,23 @@ export function useTranslation(articleId: number | null, articleTitle: string): 
   const [view, setView] = useState<TranslationView | null>(null)
   const [estimate, setEstimate] = useState<Estimate | null>(null)
   const [banner, setBanner] = useState<VersoError | null>(null)
+  const [readyId, setReadyId] = useState<number | null>(null)
   const viewRef = useRef(view)
   viewRef.current = view
 
   const reload = useCallback(async (id: number) => {
-    const [v, e] = await Promise.all([call(verso.translation.get(id)), call(verso.translation.estimate(id))])
-    if (id !== currentId.current) return
-    setView(v)
-    setEstimate(e)
-    useUi.getState().patchArticle(id, {
-      titleZh: v.titleZh,
-      translationState: v.counts.done === 0 ? 'none' : v.counts.done === v.counts.total ? 'done' : 'partial'
-    })
+    try {
+      const [v, e] = await Promise.all([call(verso.translation.get(id)), call(verso.translation.estimate(id))])
+      if (id !== currentId.current) return
+      setView(v)
+      setEstimate(e)
+      useUi.getState().patchArticle(id, {
+        titleZh: v.titleZh,
+        translationState: v.counts.done === 0 ? 'none' : v.counts.done === v.counts.total ? 'done' : 'partial'
+      })
+    } finally {
+      if (id === currentId.current) setReadyId(id)
+    }
   }, [])
 
   const currentId = useRef<number | null>(articleId)
@@ -41,6 +48,7 @@ export function useTranslation(articleId: number | null, articleTitle: string): 
     setView(null)
     setEstimate(null)
     setBanner(null)
+    setReadyId(null)
     if (articleId !== null) void reload(articleId).catch(() => {})
     return () => {
       // 切走时正在翻译：停止，已翻好的段落保留（AC-M2-10）
@@ -78,11 +86,12 @@ export function useTranslation(articleId: number | null, articleTitle: string): 
     view,
     estimate,
     banner,
+    ready: articleId !== null && readyId === articleId,
     dismissBanner: () => setBanner(null),
-    start: (mode) => {
+    start: (mode, priorityBlockIds) => {
       if (articleId === null) return
       setBanner(null)
-      void call(verso.translation.start(articleId, mode)).catch(handleError)
+      void call(verso.translation.start(articleId, mode, priorityBlockIds)).catch(handleError)
     },
     stop: () => {
       if (articleId !== null) void verso.translation.stop(articleId)

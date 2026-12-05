@@ -15,7 +15,7 @@ export function createTranslationHandlers(
   return {
     'translation.get': (id) => t.get(id),
     'translation.estimate': (id) => t.estimate(id),
-    'translation.start': (id, mode) => t.start(id, mode),
+    'translation.start': (id, mode, priorityBlockIds) => t.start(id, mode, priorityBlockIds),
     'translation.retryBlock': (id, blockId) => t.retryBlock(id, blockId),
     'translation.stop': (id) => t.stop(id),
     'translation.clear': (id) => t.clear(id),

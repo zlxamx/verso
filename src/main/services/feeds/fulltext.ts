@@ -2,7 +2,7 @@ import { Readability } from '@mozilla/readability'
 import { parseHTML } from 'linkedom'
 import { VersoFailure } from '@shared/errors'
 import type { MainDeps } from '../../deps'
-import { countWords, htmlToPlainText, resolveRelativeUrls } from './html'
+import { htmlToPlainText, processArticleHtml } from './html'
 import { fetchText } from './http'
 import { extractFirstHtmlImage } from './parser'
 
@@ -71,14 +71,12 @@ export async function extractArticleFullText(
   }
 
   const baseUrl = res.url || articleUrl
-  const contentHtml = resolveRelativeUrls(parsedContent, baseUrl)
-  const newPlain = htmlToPlainText(contentHtml)
+  const processed = processArticleHtml(parsedContent, baseUrl)
   const oldPlain = htmlToPlainText(existingContentHtml)
 
-  if (!newPlain || (oldPlain.length > 0 && newPlain.length < oldPlain.length)) {
+  if (!processed.plainText || (oldPlain.length > 0 && processed.plainText.length < oldPlain.length)) {
     throw new VersoFailure('FULLTEXT_FAILED', FULLTEXT_FAILED_MESSAGE, 'extracted text is shorter than existing content')
   }
 
-  const wordCount = countWords(contentHtml)
-  return { contentHtml, wordCount }
+  return { contentHtml: processed.contentHtml, wordCount: processed.wordCount }
 }

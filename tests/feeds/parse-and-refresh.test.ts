@@ -402,19 +402,27 @@ describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 
     ).rejects.toSatisfy((err: unknown) => err instanceof VersoFailure && err.code === 'DUPLICATE' && err.message.includes('已经订阅'))
   })
 
-  it('全量刷新立即返回且最多同时并发 4 个源', async () => {
+  it('全量刷新立即返回且并发受控（总并发上限与单域名限流）', async () => {
     const rssXml = readFixture('sample-rss.xml')
     let inFlight = 0
     let maxInFlight = 0
+    let sameHostInFlight = 0
+    let maxSameHostInFlight = 0
     let delayEnabled = false
 
     const deps = makeDeps({
       fetch: (async (input: string | URL | Request) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        const isSameHost = url.startsWith('https://shared.example.com/')
         if (delayEnabled) {
           inFlight++
           if (inFlight > maxInFlight) maxInFlight = inFlight
+          if (isSameHost) {
+            sameHostInFlight++
+            if (sameHostInFlight > maxSameHostInFlight) maxSameHostInFlight = sameHostInFlight
+          }
           await new Promise((r) => setTimeout(r, 20))
+          if (isSameHost) sameHostInFlight--
           inFlight--
         }
         return makeResponse(rssXml, { url, headers: { 'content-type': 'application/rss+xml' } })
@@ -422,10 +430,18 @@ describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 
     })
     const handlers = createFeedHandlers(deps)
 
-    for (let i = 1; i <= 6; i++) {
+    for (let i = 1; i <= 18; i++) {
       await handlers['feeds.add']({
         feedUrl: `https://pool${i}.example.com/rss.xml`,
         title: `Pool Feed ${i}`,
+        folderId: null,
+        alwaysFullText: false
+      })
+    }
+    for (let i = 1; i <= 4; i++) {
+      await handlers['feeds.add']({
+        feedUrl: `https://shared.example.com/rss-${i}.xml`,
+        title: `Shared Host Feed ${i}`,
         folderId: null,
         alwaysFullText: false
       })
@@ -438,8 +454,9 @@ describe('刷新、去重、304、坏源隔离与重复订阅（AC-M1-03 / 04 / 
 
     const done = await waitForEvent<VersoEvents['feeds:refresh-done']>(deps, 'feeds:refresh-done', evStart)
     expect(done.failed).toEqual([])
-    expect(maxInFlight).toBeLessThanOrEqual(4)
-    expect(maxInFlight).toBeGreaterThanOrEqual(2)
+    expect(maxInFlight).toBeLessThanOrEqual(16)
+    expect(maxInFlight).toBeGreaterThanOrEqual(4)
+    expect(maxSameHostInFlight).toBeLessThanOrEqual(2)
   })
 })
 

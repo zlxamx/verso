@@ -1,4 +1,4 @@
-// 翻译调度：分批、并发、重试、停止/续翻、缓存、用量（docs/方案.md §4，docs/接口与验收.md §1.4 §2）
+// 翻译调度：流式单段即时回推、视口优先排期、分批、并发、重试、停止/续翻、缓存、用量（docs/方案.md §4，docs/接口与验收.md §1.4 §2）
 
 import type { BlockView, Estimate, MonthUsage, TranslateMode, TranslationCounts, TranslationStatus, TranslationView, VersoError } from '@shared/api'
 import { VersoFailure, toVersoError } from '@shared/errors'
@@ -26,6 +26,8 @@ const CONFIRM_WORDS = 15000
 const TITLE_ID = 't'
 /** 列表批量翻标题时每次请求最多带几条 */
 const TITLES_PER_REQUEST = 30
+/** 视口优先首屏快速出字批次大小 */
+const FAST_FIRST_BATCH_MAX = 3
 
 /** 标题主要是中文（汉字多于拉丁字母，且没有假名 / 谚文）时不用翻 */
 export function isMostlyChinese(text: string): boolean {
@@ -70,16 +72,23 @@ export class TranslationService {
     opts: TranslatorOptions = {}
   ) {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
-    this.concurrency = opts.concurrency ?? 2
+    this.concurrency = opts.concurrency ?? 3
     this.batchChars = opts.batchChars ?? 2000
-    this.batchMaxItems = opts.batchMaxItems ?? 10
+    this.batchMaxItems = opts.batchMaxItems ?? 8
     this.requestTimeoutMs = opts.requestTimeoutMs ?? 60_000
   }
 
   // ---------- 读取 ----------
 
   private article(id: number): ArticleRow {
-    const row = this.deps.db.prepare('SELECT id, title, content_html, title_zh FROM articles WHERE id = ?').get(id) as ArticleRow | undefined
+    const row = this.deps.db
+      .prepare(
+        `SELECT a.id, a.title, COALESCE(b.content_html, a.content_html, '') AS content_html, a.title_zh
+         FROM articles a
+         LEFT JOIN article_bodies b ON b.article_id = a.id
+         WHERE a.id = ?`
+      )
+      .get(id) as ArticleRow | undefined
     if (!row) throw new VersoFailure('VALIDATION', '找不到这篇文章。')
     return row
   }
@@ -89,7 +98,8 @@ export class TranslationService {
     if (cached && cached.html === a.content_html) return cached.seg
     const seg = segment(a.content_html)
     this.segCache.set(a.id, { html: a.content_html, seg })
-    if (this.segCache.size > 50) this.segCache.delete(this.segCache.keys().next().value!)
+    // 只保留最近打开的 3 篇文章切段结果，避免长文常驻主进程堆内存
+    if (this.segCache.size > 3) this.segCache.delete(this.segCache.keys().next().value!)
     return seg
   }
 
@@ -101,13 +111,21 @@ export class TranslationService {
     return new Map(rows.map((r) => [r.para_hash, r.translated_html]))
   }
 
+  /** 只读取主键索引中的 para_hash，用于高频进度计数，不读取大段译文 HTML */
+  private doneHashSet(articleId: number): Set<string> {
+    const rows = this.deps.db.prepare('SELECT para_hash FROM translations WHERE article_id = ?').all(articleId) as Array<{
+      para_hash: string
+    }>
+    return new Set(rows.map((r) => r.para_hash))
+  }
+
   private failMap(articleId: number): Map<string, VersoError> {
     let m = this.failures.get(articleId)
     if (!m) this.failures.set(articleId, (m = new Map()))
     return m
   }
 
-  private tally(seg: Segmented, done: Map<string, string>, failed: Map<string, VersoError>): TranslationCounts {
+  private tally(seg: Segmented, done: { has(hash: string): boolean }, failed: Map<string, VersoError>): TranslationCounts {
     const live = seg.blocks.filter((b) => !b.skipped)
     return {
       total: live.length,
@@ -143,9 +161,9 @@ export class TranslationService {
   estimate(articleId: number): Estimate {
     const a = this.article(articleId)
     const seg = this.seg(a)
-    const done = this.doneMap(articleId)
+    const done = this.doneHashSet(articleId)
     const remaining = seg.blocks.filter((b) => !b.skipped && !done.has(b.hash))
-    const batches = this.makeBatches(remaining.map((block) => ({ block })))
+    const batches = this.makeBatches(remaining.map((block) => ({ block })), false)
     const textTokens = remaining.reduce((s, b) => s + estimateTokens(b.source), 0)
     const words = remaining.reduce((s, b) => s + b.text.split(/\s+/).filter(Boolean).length, 0)
     return {
@@ -158,7 +176,7 @@ export class TranslationService {
 
   // ---------- 操作 ----------
 
-  start(articleId: number, mode: TranslateMode): void {
+  start(articleId: number, mode: TranslateMode, priorityBlockIds?: string[]): void {
     if (!this.settings.getApiKey()) throw new VersoFailure('NO_KEY', '还没有设置 API Key。')
     if (this.job?.articleId === articleId) return
     const a = this.article(articleId)
@@ -167,7 +185,7 @@ export class TranslationService {
       this.clear(articleId)
     }
     const seg = this.seg(a)
-    const done = this.doneMap(articleId)
+    const done = this.doneHashSet(articleId)
     const failed = this.failMap(articleId)
 
     let targets = seg.blocks.filter((b) => !b.skipped && !done.has(b.hash))
@@ -177,10 +195,23 @@ export class TranslationService {
     }
     for (const b of targets) failed.delete(b.id)
 
+    const hasPriority = !!priorityBlockIds && priorityBlockIds.length > 0
+    if (hasPriority) {
+      const prioOrder = new Map(priorityBlockIds.map((id, idx) => [id, idx]))
+      const prio: SegBlock[] = []
+      const rest: SegBlock[] = []
+      for (const b of targets) {
+        if (prioOrder.has(b.id)) prio.push(b)
+        else rest.push(b)
+      }
+      prio.sort((x, y) => prioOrder.get(x.id)! - prioOrder.get(y.id)!)
+      targets = [...prio, ...rest]
+    }
+
     const items: Item[] = targets.map((block) => ({ block }))
     const fresh = this.article(articleId)
     if (!fresh.title_zh) items.unshift({ title: fresh.title })
-    this.launch(fresh, seg, items)
+    this.launch(fresh, seg, items, hasPriority)
   }
 
   retryBlock(articleId: number, blockId: string): void {
@@ -191,7 +222,7 @@ export class TranslationService {
     const block = seg.blocks.find((b) => b.id === blockId && !b.skipped)
     if (!block) throw new VersoFailure('VALIDATION', '找不到这一段。')
     this.failMap(articleId).delete(blockId)
-    this.launch(a, seg, [{ block }])
+    this.launch(a, seg, [{ block }], false)
   }
 
   stop(articleId: number): void {
@@ -274,13 +305,15 @@ export class TranslationService {
 
   // ---------- 执行 ----------
 
-  private makeBatches(items: Item[]): Item[][] {
+  private makeBatches(items: Item[], fastFirstBatch: boolean): Item[][] {
     const out: Item[][] = []
     let cur: Item[] = []
     let chars = 0
     for (const it of items) {
       const len = 'block' in it ? it.block.source.length : it.title.length
-      if (cur.length && (chars + len > this.batchChars || cur.length >= this.batchMaxItems)) {
+      const maxItems = fastFirstBatch && out.length === 0 ? Math.min(FAST_FIRST_BATCH_MAX, this.batchMaxItems) : this.batchMaxItems
+      const maxChars = fastFirstBatch && out.length === 0 ? Math.min(800, this.batchChars) : this.batchChars
+      if (cur.length && (chars + len > maxChars || cur.length >= maxItems)) {
         out.push(cur)
         cur = []
         chars = 0
@@ -292,28 +325,29 @@ export class TranslationService {
     return out
   }
 
-  private launch(a: ArticleRow, seg: Segmented, items: Item[]): void {
+  private launch(a: ArticleRow, seg: Segmented, items: Item[], fastFirstBatch: boolean): void {
     if (this.job) this.job.controller.abort()
     const controller = new AbortController()
     const job: Job = { articleId: a.id, controller, promise: Promise.resolve() }
     this.job = job
-    job.promise = this.run(a, seg, items, controller.signal)
+    job.promise = this.run(a, seg, items, controller.signal, fastFirstBatch)
       .catch((err) => console.error('[verso] translation job crashed', err))
       .finally(() => {
         if (this.job === job) this.job = null
-        this.emitStatus(a.id)
+        this.updateState(a.id, seg)
+        this.emitStatus(a.id, seg)
       })
-    this.emitStatus(a.id)
+    this.emitStatus(a.id, seg)
   }
 
-  private async run(a: ArticleRow, seg: Segmented, items: Item[], signal: AbortSignal): Promise<void> {
+  private async run(a: ArticleRow, seg: Segmented, items: Item[], signal: AbortSignal, fastFirstBatch: boolean): Promise<void> {
     if (!items.length) return
     const s = this.settings.get()
     const key = this.settings.getApiKey()
     if (!key) throw new VersoFailure('NO_KEY', '还没有设置 API Key。')
     const ctx = { a, seg, signal, key, baseUrl: s.baseUrl, model: s.model, style: s.translationStyle }
 
-    const queue = this.makeBatches(items)
+    const queue = this.makeBatches(items, fastFirstBatch)
     let fatal: VersoError | null = null
 
     const worker = async (): Promise<void> => {
@@ -332,10 +366,10 @@ export class TranslationService {
           }
         }
         this.updateState(a.id, seg)
-        this.emitStatus(a.id)
+        this.emitStatus(a.id, seg)
       }
     }
-    await Promise.all(Array.from({ length: this.concurrency }, worker))
+    await Promise.all(Array.from({ length: Math.min(this.concurrency, queue.length) }, worker))
     if (fatal) this.deps.emit('translation:fatal', { articleId: a.id, error: fatal })
   }
 
@@ -344,21 +378,57 @@ export class TranslationService {
     batch: Item[],
     isResend: boolean
   ): Promise<void> {
-    const prompt: PromptItem[] = batch.map((it) => ('block' in it ? { id: it.block.id, text: it.block.source } : { id: TITLE_ID, text: it.title }))
-    const firstBlock = batch.find((it): it is { block: SegBlock } => 'block' in it)
-    const idx = firstBlock ? ctx.seg.blocks.indexOf(firstBlock.block) : -1
-    const prev = idx > 0 ? ctx.seg.blocks[idx - 1]!.text.slice(0, 300) : null
+    const itemById = new Map<string, Item>()
+    for (const it of batch) {
+      itemById.set('block' in it ? it.block.id : TITLE_ID, it)
+    }
+
+    const savedIds = new Set<string>()
+    const saveItem = (id: string, text: string): void => {
+      if (ctx.signal.aborted || savedIds.has(id)) return
+      const it = itemById.get(id)
+      if (!it) return
+      savedIds.add(id)
+      if ('title' in it) {
+        this.deps.db
+          .prepare('UPDATE articles SET title_zh = ? WHERE id = ?')
+          .run(restoreTranslation(text, { source: it.title, links: [] }).html, ctx.a.id)
+      } else {
+        this.saveBlock(ctx.a.id, ctx.model, it.block, text)
+      }
+    }
 
     let result: Map<string, string> | null = null
     let lastErr: VersoError | null = null
     for (let attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
       if (ctx.signal.aborted) return
+      const remainingBatch = batch.filter((it) => !savedIds.has('block' in it ? it.block.id : TITLE_ID))
+      if (!remainingBatch.length) {
+        result = new Map()
+        break
+      }
+      const prompt: PromptItem[] = remainingBatch.map((it) =>
+        'block' in it ? { id: it.block.id, text: it.block.source } : { id: TITLE_ID, text: it.title }
+      )
+      const firstBlock = remainingBatch.find((it): it is { block: SegBlock } => 'block' in it)
+      const idx = firstBlock ? ctx.seg.blocks.indexOf(firstBlock.block) : -1
+      const prev = idx > 0 ? ctx.seg.blocks[idx - 1]!.text.slice(0, 300) : null
+
       try {
         const res = await chat(this.deps.fetch, {
           baseUrl: ctx.baseUrl,
           apiKey: ctx.key,
           model: ctx.model,
           json: true,
+          stream: true,
+          onItem: (id, text) => {
+            const before = savedIds.size
+            saveItem(id, text)
+            if (savedIds.size > before && id !== TITLE_ID) {
+              this.updateState(ctx.a.id, ctx.seg)
+              this.emitStatus(ctx.a.id, ctx.seg)
+            }
+          },
           signal: ctx.signal,
           timeoutMs: this.requestTimeoutMs,
           messages: buildMessages(ctx.style, ctx.a.title, prev, prompt)
@@ -381,15 +451,15 @@ export class TranslationService {
 
     const missing: Item[] = []
     for (const it of batch) {
-      if ('title' in it) {
-        const zh = result?.get(TITLE_ID)
-        if (zh) this.deps.db.prepare('UPDATE articles SET title_zh = ? WHERE id = ?').run(restoreTranslation(zh, { source: it.title, links: [] }).html, ctx.a.id)
-        continue
+      const id = 'block' in it ? it.block.id : TITLE_ID
+      if (savedIds.has(id)) continue
+      const text = result?.get(id)
+      if (text) {
+        saveItem(id, text)
+      } else if ('block' in it) {
+        if (result && !isResend) missing.push(it)
+        else this.failBlock(ctx.a.id, it.block, lastErr ?? { code: 'UPSTREAM', message: '模型漏掉了这一段。' })
       }
-      const text = result?.get(it.block.id)
-      if (text) this.saveBlock(ctx.a.id, ctx.model, it.block, text)
-      else if (result && !isResend) missing.push(it)
-      else this.failBlock(ctx.a.id, it.block, lastErr ?? { code: 'UPSTREAM', message: '模型漏掉了这一段。' })
     }
     if (missing.length) await this.runBatch(ctx, missing, true)
   }
@@ -413,15 +483,19 @@ export class TranslationService {
   }
 
   private updateState(articleId: number, seg: Segmented): void {
-    const c = this.tally(seg, this.doneMap(articleId), new Map())
-    const state = c.done === 0 ? 'none' : c.done === c.total ? 'done' : 'partial'
-    this.deps.db.prepare('UPDATE articles SET translation_state = ? WHERE id = ?').run(state, articleId)
+    try {
+      const c = this.tally(seg, this.doneHashSet(articleId), new Map())
+      const state = c.done === 0 ? 'none' : c.done === c.total ? 'done' : 'partial'
+      this.deps.db.prepare('UPDATE articles SET translation_state = ? WHERE id = ?').run(state, articleId)
+    } catch {
+      // 文章可能已被删除
+    }
   }
 
-  private emitStatus(articleId: number): void {
+  private emitStatus(articleId: number, seg: Segmented): void {
     try {
-      const v = this.get(articleId)
-      this.deps.emit('translation:status', { articleId, status: v.status, counts: v.counts })
+      const counts = this.tally(seg, this.doneHashSet(articleId), this.failMap(articleId))
+      this.deps.emit('translation:status', { articleId, status: this.statusOf(articleId, counts), counts })
     } catch {
       // 文章可能已被删除
     }

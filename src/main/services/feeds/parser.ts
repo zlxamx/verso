@@ -2,9 +2,16 @@ import { createHash } from 'node:crypto'
 import { parseHTML } from 'linkedom'
 import Parser from 'rss-parser'
 import { VersoFailure } from '@shared/errors'
-import { countWords, makeSnippet, plainTextToHtml, resolveRelativeUrls } from './html'
+import { isAcceptableImageUrl, isTinyDimension, pickFirstImageFromRoot, plainTextToHtml, processArticleHtml } from './html'
 import { resolveAbsoluteUrl } from './http'
 import type { ParsedArticle, ParsedAudio, ParsedFeed } from './types'
+
+export interface ParseFeedOptions {
+  /** 已存在于数据库中的 guid 集合：命中后跳过 HTML DOM 解析与序列化 */
+  knownGuids?: ReadonlySet<string>
+  /** 播客源（过半条目带音频）在 HTML 解析前先按发布时间截取最新 N 集 */
+  maxPodcastItems?: number
+}
 
 interface RawXmlEnclosure {
   url?: string
@@ -197,56 +204,17 @@ function looksLikeHtmlDocument(body: string): boolean {
   return head.startsWith('<!doctype html') || head.startsWith('<html')
 }
 
-function isTinyDimension(raw: string | number | null | undefined): boolean {
-  if (raw === null || raw === undefined) return false
-  if (typeof raw === 'number') return Number.isFinite(raw) && raw <= 1
-  const trimmed = raw.trim().toLowerCase()
-  if (!trimmed) return false
-  const m = trimmed.match(/^(\d+(?:\.\d+)?)(?:px)?$/)
-  if (!m) return false
-  return Number(m[1]) <= 1
-}
-
-function hasTinyInlineStyle(style: string | null): boolean {
-  if (!style) return false
-  return /(?:^|;)\s*(?:width|height)\s*:\s*(?:0|1)(?:\.0+)?px\b/i.test(style)
-}
-
-function isAcceptableImageUrl(url: string | null): url is string {
-  if (!url) return false
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-    if (parsed.pathname.toLowerCase().endsWith('.gif')) return false
-    return true
-  } catch {
-    return false
-  }
-}
-
 export function extractFirstHtmlImage(html: string, baseUrl: string | null): string | null {
   if (!html) return null
   const { document } = parseHTML(`<!doctype html><html><body><div id="__verso_img__">${html}</div></body></html>`)
   const root = document.getElementById('__verso_img__')
   if (!root) return null
-
-  for (const img of root.querySelectorAll('img')) {
-    if (
-      isTinyDimension(img.getAttribute('width')) ||
-      isTinyDimension(img.getAttribute('height')) ||
-      hasTinyInlineStyle(img.getAttribute('style'))
-    ) {
-      continue
-    }
-    const resolved = resolveAbsoluteUrl(nonEmptyString(img.getAttribute('src')), baseUrl)
-    if (isAcceptableImageUrl(resolved)) return resolved
-  }
-  return null
+  return pickFirstImageFromRoot(root, baseUrl)
 }
 
-function extractXmlItemImageUrl(
+/** 仅从 XML 元数据节点（media / enclosure / atom link）提取图片，不做 HTML 解析 */
+function extractXmlItemMetaImageUrl(
   item: Parser.Item & CustomItemFields,
-  contentHtml: string,
   baseUrl: string | null
 ): string | null {
   // 1. media:content / media:thumbnail
@@ -302,8 +270,7 @@ function extractXmlItemImageUrl(
     }
   }
 
-  // 3. 正文 HTML 第一个有效 <img>
-  return extractFirstHtmlImage(contentHtml, baseUrl)
+  return null
 }
 
 function extractFirstAudioEnclosure(
@@ -360,7 +327,7 @@ function extractFirstAudioEnclosure(
   }
 }
 
-function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): ParsedFeed {
+function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number, opts?: ParseFeedOptions): ParsedFeed {
   let raw: unknown
   try {
     raw = JSON.parse(body)
@@ -385,8 +352,20 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
     resolveAbsoluteUrl(nonEmptyString(doc.icon), siteUrl ?? feedUrl) ??
     resolveAbsoluteUrl(nonEmptyString(doc.favicon), siteUrl ?? feedUrl)
 
-  const items: ParsedArticle[] = []
+  interface PreJsonItem {
+    item: JsonFeedItem
+    guid: string
+    articleTitle: string
+    articleUrl: string | null
+    baseUrl: string
+    publishedAt: number
+    hasPublishedDate: boolean
+    audio: ParsedAudio | null
+  }
+
+  const preItems: PreJsonItem[] = []
   let latestTimestamp: number | null = null
+  let audioCount = 0
 
   for (const entry of doc.items) {
     if (!entry || typeof entry !== 'object') continue
@@ -407,6 +386,47 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
       articleUrl ??
       computeFallbackGuid(articleTitle, rawDate)
 
+    const baseUrl = articleUrl ?? siteUrl ?? feedUrl
+    let audio: ParsedAudio | null = null
+    if (Array.isArray(item.attachments)) {
+      for (const att of item.attachments) {
+        const mime = nonEmptyString(att?.mime_type)?.toLowerCase()
+        const attUrl = resolveAbsoluteUrl(nonEmptyString(att?.url), baseUrl)
+        if (attUrl && mime && mime.startsWith('audio/')) {
+          const dur = typeof att.duration_in_seconds === 'number' ? parseDurationSeconds(att.duration_in_seconds) : null
+          const cover =
+            resolveAbsoluteUrl(nonEmptyString(item.image), baseUrl) ??
+            resolveAbsoluteUrl(nonEmptyString(item.banner_image), baseUrl) ??
+            iconUrl
+          audio = { url: attUrl, durationSec: dur, coverUrl: cover }
+          audioCount++
+          break
+        }
+      }
+    }
+
+    preItems.push({
+      item,
+      guid,
+      articleTitle,
+      articleUrl,
+      baseUrl,
+      publishedAt: parsedTs ?? fallbackNow,
+      hasPublishedDate: parsedTs !== null,
+      audio
+    })
+  }
+
+  const candidates =
+    opts?.maxPodcastItems && audioCount > preItems.length / 2
+      ? [...preItems].sort((x, y) => y.publishedAt - x.publishedAt).slice(0, opts.maxPodcastItems)
+      : preItems
+
+  const items: ParsedArticle[] = []
+  for (const pre of candidates) {
+    if (opts?.knownGuids?.has(pre.guid)) continue
+    const { item, baseUrl } = pre
+
     let author: string | null = null
     if (Array.isArray(item.authors)) {
       for (const a of item.authors) {
@@ -421,69 +441,49 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
       author = nonEmptyString(item.author?.name)
     }
 
-    const rawHtml =
-      nonEmptyString(item.content_html) ??
-      (nonEmptyString(item.content_text) ? plainTextToHtml(nonEmptyString(item.content_text)!) : null) ??
-      (nonEmptyString(item.summary) ? plainTextToHtml(nonEmptyString(item.summary)!) : '')
-
-    const baseUrl = articleUrl ?? siteUrl ?? feedUrl
-    const contentHtml = resolveRelativeUrls(rawHtml, baseUrl)
-    const summaryText = nonEmptyString(item.summary)
-    const snippet = makeSnippet(contentHtml || summaryText || '')
-    const wordCount = countWords(contentHtml)
-
-    let audio: ParsedAudio | null = null
-    if (Array.isArray(item.attachments)) {
-      for (const att of item.attachments) {
-        const mime = nonEmptyString(att?.mime_type)?.toLowerCase()
-        const attUrl = resolveAbsoluteUrl(nonEmptyString(att?.url), baseUrl)
-        if (attUrl && mime && mime.startsWith('audio/')) {
-          const dur = typeof att.duration_in_seconds === 'number' ? parseDurationSeconds(att.duration_in_seconds) : null
-          const cover =
-            resolveAbsoluteUrl(nonEmptyString(item.image), baseUrl) ??
-            resolveAbsoluteUrl(nonEmptyString(item.banner_image), baseUrl) ??
-            iconUrl
-          audio = { url: attUrl, durationSec: dur, coverUrl: cover }
-          break
-        }
-      }
-    }
-
-    let imageUrl: string | null = null
+    let metaImageUrl: string | null = null
     for (const candidate of [nonEmptyString(item.image), nonEmptyString(item.banner_image)]) {
       const resolved = resolveAbsoluteUrl(candidate, baseUrl)
       if (isAcceptableImageUrl(resolved)) {
-        imageUrl = resolved
+        metaImageUrl = resolved
         break
       }
     }
-    if (!imageUrl && Array.isArray(item.attachments)) {
+    if (!metaImageUrl && Array.isArray(item.attachments)) {
       for (const att of item.attachments) {
         const mime = nonEmptyString(att?.mime_type)?.toLowerCase()
         if (!mime || !mime.startsWith('image/') || mime === 'image/gif') continue
         const resolved = resolveAbsoluteUrl(nonEmptyString(att?.url), baseUrl)
         if (isAcceptableImageUrl(resolved)) {
-          imageUrl = resolved
+          metaImageUrl = resolved
           break
         }
       }
     }
-    if (!imageUrl) {
-      imageUrl = extractFirstHtmlImage(contentHtml, baseUrl)
-    }
+
+    const summaryText = nonEmptyString(item.summary)
+    const rawHtml =
+      nonEmptyString(item.content_html) ??
+      (nonEmptyString(item.content_text) ? plainTextToHtml(nonEmptyString(item.content_text)!) : null) ??
+      (summaryText ? plainTextToHtml(summaryText) : '')
+
+    const processed = processArticleHtml(rawHtml, baseUrl, {
+      snippetFallback: summaryText,
+      needImage: !metaImageUrl
+    })
 
     items.push({
-      guid,
-      title: articleTitle,
-      url: articleUrl,
+      guid: pre.guid,
+      title: pre.articleTitle,
+      url: pre.articleUrl,
       author,
-      snippet,
-      contentHtml,
-      wordCount,
-      publishedAt: parsedTs ?? fallbackNow,
-      hasPublishedDate: parsedTs !== null,
-      imageUrl,
-      audio
+      snippet: processed.snippet,
+      contentHtml: processed.contentHtml,
+      wordCount: processed.wordCount,
+      publishedAt: pre.publishedAt,
+      hasPublishedDate: pre.hasPublishedDate,
+      imageUrl: metaImageUrl ?? processed.firstImageUrl,
+      audio: pre.audio
     })
   }
 
@@ -496,7 +496,7 @@ function parseJsonFeed(body: string, feedUrl: string, fallbackNow: number): Pars
   }
 }
 
-async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number): Promise<ParsedFeed> {
+async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number, opts?: ParseFeedOptions): Promise<ParsedFeed> {
   if (looksLikeHtmlDocument(body)) {
     throw new VersoFailure('FEED_PARSE', '返回内容是网页而不是订阅源。')
   }
@@ -520,8 +520,20 @@ async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number):
     resolveAbsoluteUrl(nonEmptyString(parsed.atomIcon), feedBase) ??
     resolveAbsoluteUrl(nonEmptyString(parsed.atomLogo), feedBase)
 
-  const items: ParsedArticle[] = []
+  interface PreXmlItem {
+    item: Parser.Item & CustomItemFields
+    guid: string
+    articleTitle: string
+    articleUrl: string | null
+    baseUrl: string
+    publishedAt: number
+    hasPublishedDate: boolean
+    audio: ParsedAudio | null
+  }
+
+  const preItems: PreXmlItem[] = []
   let latestTimestamp: number | null = null
+  let audioCount = 0
 
   for (const item of parsed.items) {
     const articleTitle = nonEmptyString(item.title) ?? '(无标题)'
@@ -539,6 +551,32 @@ async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number):
       nonEmptyString(item.link) ??
       computeFallbackGuid(articleTitle, rawDate)
 
+    const baseUrl = articleUrl ?? feedBase
+    const audio = extractFirstAudioEnclosure(item, baseUrl, channelCoverUrl)
+    if (audio) audioCount++
+
+    preItems.push({
+      item,
+      guid,
+      articleTitle,
+      articleUrl,
+      baseUrl,
+      publishedAt: parsedTs ?? fallbackNow,
+      hasPublishedDate: parsedTs !== null,
+      audio
+    })
+  }
+
+  const candidates =
+    opts?.maxPodcastItems && audioCount > preItems.length / 2
+      ? [...preItems].sort((x, y) => y.publishedAt - x.publishedAt).slice(0, opts.maxPodcastItems)
+      : preItems
+
+  const items: ParsedArticle[] = []
+  for (const pre of candidates) {
+    if (opts?.knownGuids?.has(pre.guid)) continue
+    const { item, baseUrl } = pre
+
     let author: string | null = nonEmptyString(item.creator) ?? nonEmptyString(item.dcCreator)
     if (!author && typeof item.author === 'string') {
       author = nonEmptyString(item.author)
@@ -554,26 +592,24 @@ async function parseXmlFeed(body: string, feedUrl: string, fallbackNow: number):
       nonEmptyString(item.summary) ??
       ''
 
-    const baseUrl = articleUrl ?? feedBase
-    const contentHtml = resolveRelativeUrls(rawHtml, baseUrl)
-    const snippetSource = contentHtml || nonEmptyString(item.summary) || ''
-    const snippet = makeSnippet(snippetSource)
-    const wordCount = countWords(contentHtml)
-    const audio = extractFirstAudioEnclosure(item, baseUrl, channelCoverUrl)
-    const imageUrl = extractXmlItemImageUrl(item, contentHtml, baseUrl)
+    const metaImageUrl = extractXmlItemMetaImageUrl(item, baseUrl)
+    const processed = processArticleHtml(rawHtml, baseUrl, {
+      snippetFallback: nonEmptyString(item.summary),
+      needImage: !metaImageUrl
+    })
 
     items.push({
-      guid,
-      title: articleTitle,
-      url: articleUrl,
+      guid: pre.guid,
+      title: pre.articleTitle,
+      url: pre.articleUrl,
       author,
-      snippet,
-      contentHtml,
-      wordCount,
-      publishedAt: parsedTs ?? fallbackNow,
-      hasPublishedDate: parsedTs !== null,
-      imageUrl,
-      audio
+      snippet: processed.snippet,
+      contentHtml: processed.contentHtml,
+      wordCount: processed.wordCount,
+      publishedAt: pre.publishedAt,
+      hasPublishedDate: pre.hasPublishedDate,
+      imageUrl: metaImageUrl ?? processed.firstImageUrl,
+      audio: pre.audio
     })
   }
 
@@ -591,7 +627,8 @@ export async function parseFeedContent(
   body: string,
   feedUrl: string,
   contentType: string | null,
-  fallbackNow: number
+  fallbackNow: number,
+  opts?: ParseFeedOptions
 ): Promise<ParsedFeed> {
   const trimmed = body.trimStart()
   if (!trimmed) {
@@ -601,8 +638,8 @@ export async function parseFeedContent(
   const ct = (contentType ?? '').toLowerCase()
   const isJson = ct.includes('feed+json') || ct.includes('application/json') || trimmed.startsWith('{')
   if (isJson) {
-    return parseJsonFeed(body, feedUrl, fallbackNow)
+    return parseJsonFeed(body, feedUrl, fallbackNow, opts)
   }
 
-  return parseXmlFeed(body, feedUrl, fallbackNow)
+  return parseXmlFeed(body, feedUrl, fallbackNow, opts)
 }

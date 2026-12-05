@@ -6,7 +6,14 @@ import { coverAfterFullText, extractArticleFullText } from './fulltext'
 import { fetchText, httpStatusToFailure } from './http'
 import { parseFeedContent } from './parser'
 import { findSiteIcon } from './siteicon'
-import { PODCAST_KEEP, REFRESH_CONCURRENCY, REFRESH_RETRY_DELAY_MS, type FeedRow } from './types'
+import {
+  FULLTEXT_CONCURRENCY,
+  PODCAST_KEEP,
+  REFRESH_CONCURRENCY,
+  REFRESH_PER_HOST_CONCURRENCY,
+  REFRESH_RETRY_DELAY_MS,
+  type FeedRow
+} from './types'
 
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8'
 
@@ -76,6 +83,14 @@ async function fetchFeedWithRetry(deps: MainDeps, feed: FeedRow): ReturnType<typ
   }
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase()
+  } catch {
+    return url
+  }
+}
+
 /** 抓取单个订阅源并入库；失败时写入 feeds.last_error 并返回 error，不抛异常 */
 export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<SingleRefreshOutcome> {
   try {
@@ -92,11 +107,18 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
       return { added: 0, error: null }
     }
 
+    // 预读取已入库的 guid 集合（命中唯一索引），解析时直接跳过旧条目的 HTML DOM 构建
+    const existingRows = deps.db
+      .prepare('SELECT guid FROM articles WHERE feed_id = ?')
+      .all(feed.id) as Array<{ guid: string }>
+    const knownGuids = existingRows.length > 0 ? new Set(existingRows.map((r) => r.guid)) : undefined
+
     const parsed = await parseFeedContent(
       res.body,
       res.url || feed.feed_url,
       res.headers.get('content-type'),
-      now
+      now,
+      { knownGuids, maxPodcastItems: PODCAST_KEEP }
     )
 
     const etag = res.headers.get('etag')
@@ -119,43 +141,47 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
         )
         .run(parsed.siteUrl, parsed.iconUrl, etag, lastModified, now, feed.id)
 
-      const insertStmt = deps.db.prepare(
-        `INSERT OR IGNORE INTO articles (
-           feed_id, guid, title, url, author, snippet, content_html,
-           is_full_text, word_count, published_at, fetched_at,
-           audio_url, audio_duration, cover_url
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
-      )
-
       const addedItems: InsertedArticleInfo[] = []
-      // 播客（多数条目带音频）只取最新 PODCAST_KEEP 集，免得把几千集历史节目全部入库
-      const isPodcast = parsed.items.filter((i) => i.audio).length > parsed.items.length / 2
-      const items = isPodcast ? [...parsed.items].sort((x, y) => y.publishedAt - x.publishedAt).slice(0, PODCAST_KEEP) : parsed.items
-
-      for (const item of items) {
-        const result = insertStmt.run(
-          feed.id,
-          item.guid,
-          item.title,
-          item.url,
-          item.author,
-          item.snippet,
-          item.contentHtml,
-          item.wordCount,
-          item.publishedAt,
-          now,
-          item.audio?.url ?? null,
-          item.audio?.durationSec ?? null,
-          item.audio?.coverUrl ?? item.imageUrl ?? null
+      if (parsed.items.length > 0) {
+        const insertMetaStmt = deps.db.prepare(
+          `INSERT OR IGNORE INTO articles (
+             feed_id, guid, title, url, author, snippet,
+             is_full_text, word_count, published_at, fetched_at,
+             audio_url, audio_duration, cover_url
+           ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
         )
-        if (result.changes > 0) {
-          addedItems.push({
-            id: Number(result.lastInsertRowid),
-            url: item.url,
-            contentHtml: item.contentHtml,
-            coverUrl: item.audio?.coverUrl ?? item.imageUrl ?? null,
-            hasAudio: !!item.audio
-          })
+        const insertBodyStmt = deps.db.prepare(
+          'INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)'
+        )
+
+        for (const item of parsed.items) {
+          const result = insertMetaStmt.run(
+            feed.id,
+            item.guid,
+            item.title,
+            item.url,
+            item.author,
+            item.snippet,
+            item.wordCount,
+            item.publishedAt,
+            now,
+            item.audio?.url ?? null,
+            item.audio?.durationSec ?? null,
+            item.audio?.coverUrl ?? item.imageUrl ?? null
+          )
+          if (result.changes > 0) {
+            const id = Number(result.lastInsertRowid)
+            if (item.contentHtml) {
+              insertBodyStmt.run(id, item.contentHtml)
+            }
+            addedItems.push({
+              id,
+              url: item.url,
+              contentHtml: item.contentHtml,
+              coverUrl: item.audio?.coverUrl ?? item.imageUrl ?? null,
+              hasAudio: !!item.audio
+            })
+          }
         }
       }
       prunePodcast(deps, feed.id)
@@ -167,18 +193,30 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
     }
 
     if (feed.always_full_text === 1 && inserted.length > 0) {
-      const updateFullTextStmt = deps.db.prepare(
-        'UPDATE articles SET content_html = ?, is_full_text = 1, word_count = ?, cover_url = ? WHERE id = ?'
+      let nextIdx = 0
+      const updateMetaStmt = deps.db.prepare(
+        "UPDATE articles SET content_html = '', is_full_text = 1, word_count = ?, cover_url = ? WHERE id = ?"
       )
-      for (const art of inserted) {
-        try {
-          const full = await extractArticleFullText(deps, art.url, art.contentHtml)
-          const cover = art.hasAudio ? art.coverUrl : coverAfterFullText(art.coverUrl, art.contentHtml, full.contentHtml)
-          updateFullTextStmt.run(full.contentHtml, full.wordCount, cover, art.id)
-        } catch {
-          // always_full_text 抓全文失败时保留原内容，不报错
+      const updateBodyStmt = deps.db.prepare(
+        'INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)'
+      )
+      const ftWorker = async (): Promise<void> => {
+        while (true) {
+          const art = inserted[nextIdx++]
+          if (!art) return
+          try {
+            const full = await extractArticleFullText(deps, art.url, art.contentHtml)
+            const cover = art.hasAudio ? art.coverUrl : coverAfterFullText(art.coverUrl, art.contentHtml, full.contentHtml)
+            tx(deps.db, () => {
+              updateMetaStmt.run(full.wordCount, cover, art.id)
+              updateBodyStmt.run(art.id, full.contentHtml)
+            })
+          } catch {
+            // always_full_text 抓全文失败时保留原内容，不报错
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(FULLTEXT_CONCURRENCY, inserted.length) }, () => ftWorker()))
     }
 
     return { added: inserted.length, error: null }
@@ -198,12 +236,12 @@ export async function fetchAndStoreFeed(deps: MainDeps, feed: FeedRow): Promise<
 /** 正在刷新的订阅源：同一个源刷新没结束时再次触发会被忽略 */
 const inFlight = new Set<number>()
 
-/** 并发（最多 4 个）刷新一组订阅源，逐个推送进度并在结束后推送结果 */
+/** 高并发刷新一组订阅源（按域名限流防 429），逐个推送进度并在结束后推送结果 */
 export function startRefreshPool(deps: MainDeps, requested: FeedRow[]): void {
   if (requested.length > 0 && requested.every((f) => inFlight.has(f.id))) return // 都在刷新中，等那一轮结束即可
-  const feeds = requested.filter((f) => !inFlight.has(f.id))
-  for (const f of feeds) inFlight.add(f.id)
-  const total = feeds.length
+  const pending = requested.filter((f) => !inFlight.has(f.id))
+  for (const f of pending) inFlight.add(f.id)
+  const total = pending.length
 
   const run = async (): Promise<void> => {
     await Promise.resolve()
@@ -212,18 +250,46 @@ export function startRefreshPool(deps: MainDeps, requested: FeedRow[]): void {
       return
     }
 
-    let nextIndex = 0
     let done = 0
     let totalAdded = 0
     const failed: Array<{ feedId: number; error: VersoError }> = []
+    const hostActive = new Map<string, number>()
+    const waiters: Array<() => void> = []
+
+    const wakeWaiters = (): void => {
+      while (waiters.length > 0) waiters.shift()!()
+    }
+
+    const takeNextFeed = async (): Promise<{ feed: FeedRow; host: string } | null> => {
+      while (pending.length > 0) {
+        for (let i = 0; i < pending.length; i++) {
+          const candidate = pending[i]!
+          const host = hostOf(candidate.feed_url)
+          const activeOnHost = hostActive.get(host) ?? 0
+          if (activeOnHost < REFRESH_PER_HOST_CONCURRENCY) {
+            pending.splice(i, 1)
+            hostActive.set(host, activeOnHost + 1)
+            return { feed: candidate, host }
+          }
+        }
+        await new Promise<void>((resolve) => waiters.push(resolve))
+      }
+      return null
+    }
 
     const worker = async (): Promise<void> => {
       while (true) {
-        const idx = nextIndex++
-        const feed = feeds[idx]
-        if (!feed) return
+        const picked = await takeNextFeed()
+        if (!picked) return
+        const { feed, host } = picked
 
-        const outcome = await fetchAndStoreFeed(deps, feed).finally(() => inFlight.delete(feed.id))
+        const outcome = await fetchAndStoreFeed(deps, feed).finally(() => {
+          inFlight.delete(feed.id)
+          const left = (hostActive.get(host) ?? 1) - 1
+          if (left <= 0) hostActive.delete(host)
+          else hostActive.set(host, left)
+          wakeWaiters()
+        })
         totalAdded += outcome.added
         if (outcome.error) {
           failed.push({ feedId: feed.id, error: outcome.error })
@@ -235,11 +301,7 @@ export function startRefreshPool(deps: MainDeps, requested: FeedRow[]): void {
     }
 
     const workerCount = Math.min(REFRESH_CONCURRENCY, total)
-    const workers: Array<Promise<void>> = []
-    for (let i = 0; i < workerCount; i++) {
-      workers.push(worker())
-    }
-    await Promise.all(workers)
+    await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
     deps.emit('feeds:refresh-done', { added: totalAdded, failed })
   }

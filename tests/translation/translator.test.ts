@@ -326,3 +326,68 @@ describe('设置页：测试连接与模型列表（AC-M2-02/03）', () => {
     await expect(c.t.listModels()).resolves.toEqual(['deepseek-chat', 'deepseek-reasoner'])
   })
 })
+
+describe('翻译：SSE 流式即时上屏与视口优先排期', () => {
+  it('SSE 流式响应：同一批未结束前已完成段落立即落库并推送 translation:block，中途停止保留已流出段落', async () => {
+    const c = setup({ batchMaxItems: 5 })
+    let releaseRest: () => void = () => {}
+    const restGate = new Promise<void>((r) => (releaseRest = r))
+    const enc = new TextEncoder()
+
+    c.deps.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const signal = init?.signal
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(
+            enc.encode('data: {"choices":[{"delta":{"content":"{\\"translations\\":[{\\"id\\":\\"t\\",\\"text\\":\\"译:标题\\"},"}}]}\n\n')
+          )
+          controller.enqueue(
+            enc.encode('data: {"choices":[{"delta":{"content":"{\\"id\\":\\"b0\\",\\"text\\":\\"译:第一段\\"},"}}]}\n\n')
+          )
+          await restGate
+          if (signal?.aborted) {
+            controller.error(new DOMException('aborted', 'AbortError'))
+            return
+          }
+          controller.enqueue(
+            enc.encode('data: {"choices":[{"delta":{"content":"{\\"id\\":\\"b1\\",\\"text\\":\\"译:第二段\\"}]}"}}],"usage":{"prompt_tokens":80,"completion_tokens":40}}\n\n')
+          )
+          controller.enqueue(enc.encode('data: [DONE]\n\n'))
+          controller.close()
+        }
+      })
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      })
+    }) as typeof fetch
+
+    c.t.start(1, 'continue')
+    await new Promise((r) => setTimeout(r, 10))
+
+    // 流还没结束（卡在 restGate），b0 已经实时写入并发出事件
+    const midBlocks = c.deps.events.filter((e) => e.channel === 'translation:block')
+    expect(midBlocks).toHaveLength(1)
+    expect(c.t.get(1).blocks['b0']?.html).toBe('译:第一段')
+    expect(c.t.get(1).titleZh).toBe('译:标题')
+
+    // 中途停止：已流出的 b0 仍保留在数据库
+    c.t.stop(1)
+    releaseRest()
+    await c.t.idle()
+
+    const afterStop = c.t.get(1)
+    expect(afterStop.status).toBe('partial')
+    expect(afterStop.counts.done).toBe(1)
+    expect(afterStop.blocks['b0']?.status).toBe('done')
+  })
+
+  it('传入 priorityBlockIds 时优先翻译视口内段落', async () => {
+    const c = setup({ batchMaxItems: 2 })
+    c.t.start(1, 'continue', ['b3', 'b5'])
+    await c.t.idle()
+    // 标题 t + 视口优先的 b3、b5 排在最前，其余 b0、b1、b2 随后
+    expect(c.ds.calls.flat()).toEqual(['t', 'b3', 'b5', 'b0', 'b1', 'b2'])
+    expect(c.t.get(1).status).toBe('done')
+  })
+})
