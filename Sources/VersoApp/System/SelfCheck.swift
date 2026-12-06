@@ -28,7 +28,8 @@ enum SelfCheck {
     }
     print("Bundle.main = \(Bundle.main.bundlePath)")
     check("dom-worker.js", nil)
-    for f in ["reader-shell.html", "reader.css", "reader-bridge.js", "purify.min.js"] { check(f, "reader") }
+    for f in ["reader-shell.html", "reader.css", "reader-bridge.js", "purify.min.js", "katex.min.js", "katex.min.css", "mermaid.min.js"] { check(f, "reader") }
+    check("KaTeX_Main-Regular.woff2", "reader/fonts")
     let sem = DispatchSemaphore(value: 0)
     final class Box: @unchecked Sendable { var result = "" }
     let box = Box()

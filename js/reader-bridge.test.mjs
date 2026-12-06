@@ -8,9 +8,10 @@ const dir = new URL('../Sources/VersoApp/Resources/reader/', import.meta.url)
 const read = (name) => readFileSync(new URL(name, dir), 'utf8')
 const shell = read('reader-shell.html')
 const purify = read('purify.min.js')
+const katex = read('katex.min.js')
 const bridge = read('reader-bridge.js')
 
-function setup() {
+function setup(opts = {}) {
   const dom = new JSDOM(shell, { runScripts: 'outside-only', url: 'https://reader.invalid/reader-shell.html' })
   const { window } = dom
   const posted = []
@@ -19,7 +20,9 @@ function setup() {
   window.scrollTo = () => {}
   window.scrollBy = () => {}
   if (!window.CSS || !window.CSS.escape) window.CSS = { escape: (s) => String(s).replace(/["\\]/g, '\\$&') }
+  if (opts.mermaid) window.mermaid = opts.mermaid
   window.eval(purify)
+  if (opts.katex !== false) window.eval(katex)
   window.eval(bridge)
   window.document.dispatchEvent(new window.Event('DOMContentLoaded'))
   return { window, document: window.document, reader: window.VersoReader, posted }
@@ -326,5 +329,124 @@ describe('reader-bridge.js', () => {
     ctx.reader.setMode('bilingual')
     expect(header.classList.contains('verso-hide-zh')).toBe(false)
     expect(header.classList.contains('verso-only-zh')).toBe(false)
+  })
+
+  it('KaTeX 渲染块级公式（$$ / \\[\\]）和行内公式（\\(\\) / 安全单 $），同时不误伤金额、环境变量和代码块', () => {
+    const ctx = setup()
+    const html = [
+      '<p data-block-id="b0">$$\\text{G}(\\text{“0=0”}) = 2^1 \\times 3^3 \\times 5^1 = 270$$</p>',
+      '<p data-block-id="b1">连续 100 次活下来的概率只有 \\((5/6)^{100}\\)，设 $d = \\text{G}(P(x))$，当 $x$ 等于 $d$ 时。</p>',
+      '<p data-block-id="b2">\\[E = mc^2\\]</p>',
+      '<p data-block-id="b3">The price rose from $100 to $200, range ($50–$100), shell path $HOME/$USER, escaped \\$x\\$.</p>',
+      '<p data-block-id="b4">行内代码 <code>$x + y$</code> 不应渲染。</p>',
+      '<pre><code>$$a + b = c$$</code></pre>',
+      '<p data-block-id="b5">$\\href{javascript:alert(1)}{click}$</p>'
+    ].join('')
+    load(ctx, html)
+
+    const b0 = article(ctx).querySelector('[data-block-id="b0"]')
+    expect(b0.querySelector('.katex-display')).not.toBeNull()
+
+    const b1 = article(ctx).querySelector('[data-block-id="b1"]')
+    expect(b1.querySelectorAll('.katex').length).toBe(4)
+
+    const b2 = article(ctx).querySelector('[data-block-id="b2"]')
+    expect(b2.querySelector('.katex-display')).not.toBeNull()
+
+    // 金额、环境变量、转义美元符不能被误判为公式
+    const b3 = article(ctx).querySelector('[data-block-id="b3"]')
+    expect(b3.querySelector('.katex')).toBeNull()
+    expect(b3.textContent).toContain('$100 to $200')
+    expect(b3.textContent).toContain('$HOME/$USER')
+
+    // code 和 pre 内部不渲染公式
+    const b4 = article(ctx).querySelector('[data-block-id="b4"]')
+    expect(b4.querySelector('.katex')).toBeNull()
+    expect(b4.querySelector('code').textContent).toBe('$x + y$')
+    expect(article(ctx).querySelector('pre .katex')).toBeNull()
+
+    // trust: false 阻止 LaTeX 注入 javascript: 链接
+    const b5 = article(ctx).querySelector('[data-block-id="b5"]')
+    expect(b5.querySelector('a[href^="javascript:"]')).toBeNull()
+
+    // 译文块内的公式也能渲染
+    ctx.reader.applyBlock('b1', { status: 'done', html: '设 $x$ 满足 $P(x)$。' }, false)
+    const zh = article(ctx).querySelector('[data-verso-for="b1"]')
+    expect(zh.querySelectorAll('.katex').length).toBe(2)
+  })
+
+  it('Mermaid 兼容 class=language-mermaid、data-lang=mermaid 和 div.mermaid，失败回退源码且打印模式重渲浅色', async () => {
+    const calls = []
+    const inits = []
+    const fakeMermaid = {
+      initialize: (cfg) => inits.push(cfg),
+      render: async (id, text) => {
+        calls.push({ id, text })
+        if (text.includes('BROKEN')) throw new Error('syntax error')
+        return { svg: '<svg data-rendered="' + id + '"><text>' + text.slice(0, 12) + '</text></svg>' }
+      }
+    }
+    const ctx = setup({ mermaid: fakeMermaid })
+    const html = [
+      '<pre tabindex="0"><code class="language-mermaid" data-lang="mermaid">flowchart TB\nA-->B</code></pre>',
+      '<pre tabindex="0"><code data-lang="mermaid">sequenceDiagram\nC->>R: DNS</code></pre>',
+      '<pre><code class="language-mermaid">BROKEN GRAPH</code></pre>',
+      '<div class="mermaid">pie\n"A": 1</div>',
+      '<div class="mermaid"><p>Not a diagram</p></div>'
+    ].join('')
+    load(ctx, html)
+    await ctx.reader.whenMermaidReady()
+
+    expect(calls.length).toBe(4)
+    const holders = [...article(ctx).querySelectorAll('.verso-mermaid')]
+    expect(holders.length).toBe(4)
+
+    // 成功的 3 个图表上屏且源码块隐藏
+    expect(holders[0].hidden).toBe(false)
+    expect(holders[0].querySelector('svg')).not.toBeNull()
+    expect(holders[0].nextElementSibling.hidden).toBe(true)
+
+    expect(holders[1].hidden).toBe(false)
+    expect(holders[1].querySelector('svg')).not.toBeNull()
+
+    expect(holders[3].hidden).toBe(false)
+    expect(holders[3].querySelector('svg')).not.toBeNull()
+
+    // 语法错误的第 3 个退回显示原代码块
+    expect(holders[2].hidden).toBe(true)
+    expect(holders[2].nextElementSibling.hidden).toBe(false)
+    expect(holders[2].nextElementSibling.textContent).toContain('BROKEN GRAPH')
+
+    // 含富文本块标签的 div.mermaid 不被误吞
+    expect(article(ctx).textContent).toContain('Not a diagram')
+
+    // setPrintMode(true) 触发以浅色主题重渲
+    const beforeInits = inits.length
+    await ctx.reader.setPrintMode(true)
+    expect(inits.length).toBeGreaterThan(beforeInits)
+    expect(inits[inits.length - 1].themeVariables.darkMode).toBe(false)
+    expect(inits[inits.length - 1].securityLevel).toBe('strict')
+  })
+
+  it('快速切换文章时丢弃旧文章尚未完成的 Mermaid 渲染结果', async () => {
+    let resolveFirst
+    let markStarted
+    const started = new Promise((r) => { markStarted = r })
+    const fakeMermaid = {
+      initialize: () => {},
+      render: () => {
+        markStarted()
+        return new Promise((r) => { resolveFirst = r })
+      }
+    }
+    const ctx = setup({ mermaid: fakeMermaid })
+    load(ctx, '<pre><code data-lang="mermaid">flowchart TB\nOld-->Node</code></pre>')
+    await started
+    // 第一篇渲染已在进行中，此时切到第二篇普通文章
+    load(ctx, '<p data-block-id="b0">Second article</p>')
+    resolveFirst({ svg: '<svg><text>STALE</text></svg>' })
+    await ctx.reader.whenMermaidReady()
+    expect(article(ctx).querySelector('svg')).toBeNull()
+    expect(article(ctx).textContent).toBe('Second article')
   })
 })

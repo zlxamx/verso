@@ -34,6 +34,18 @@
     return parseSrcset(srcset).filter(function (c) { return !c.descriptor }).length > 1
   }
 
+  DOMPurify.addHook('beforeSanitizeAttributes', function (node) {
+    if (node.nodeType !== 1) return
+    var tag = node.tagName
+    if (tag === 'CODE' || tag === 'PRE' || tag === 'DIV') {
+      var cls = node.getAttribute('class') || ''
+      var lang = (node.getAttribute('data-lang') || '').trim().toLowerCase()
+      if (lang === 'mermaid' || /(?:^|\s)(?:language-mermaid|lang-mermaid|mermaid)(?:\s|$)/i.test(cls)) {
+        node.setAttribute('data-verso-mermaid', '1')
+      }
+    }
+  })
+
   DOMPurify.addHook('afterSanitizeAttributes', function (node) {
     if (node.tagName === 'A') {
       var href = node.getAttribute('href') || ''
@@ -52,7 +64,7 @@
 
   function sanitizeArticle(html) {
     return DOMPurify.sanitize(html, {
-      ADD_ATTR: ['data-block-id', 'data-verso-lead', 'referrerpolicy', 'loading', 'target'],
+      ADD_ATTR: ['data-block-id', 'data-verso-lead', 'data-verso-mermaid', 'referrerpolicy', 'loading', 'target'],
       FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button', 'object', 'embed'],
       ADD_FORBID_CONTENTS: ['button'],
       FORBID_ATTR: ['style', 'class', 'id']
@@ -87,6 +99,389 @@
   var sbDragging = false
   var sbDragStartY = 0
   var sbDragStartScroll = 0
+  var articleGen = 0
+  var mermaidSeq = 0
+  var mermaidItems = []
+  var mermaidLoader = null
+  var mermaidRenderChain = Promise.resolve()
+
+  // ---------- 数学公式（KaTeX） ----------
+
+  var MATH_SKIP_TAGS = {
+    PRE: 1, CODE: 1, SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1,
+    KBD: 1, SAMP: 1, SVG: 1, MATH: 1, OPTION: 1
+  }
+  var MATH_HINT_RE = /\$|\\[([\]]/
+
+  function isEscaped(text, idx) {
+    var count = 0
+    for (var i = idx - 1; i >= 0 && text.charAt(i) === '\\'; i--) count++
+    return (count & 1) === 1
+  }
+
+  function findClosing(text, start, delim, allowNewline) {
+    var i = start
+    while (i < text.length) {
+      var ch = text.charAt(i)
+      if (!allowNewline && (ch === '\n' || ch === '\r')) return -1
+      if (text.startsWith(delim, i) && !isEscaped(text, i)) return i
+      i++
+    }
+    return -1
+  }
+
+  /**
+   * 拆分一段文本里的 LaTeX 定界符：
+   * - 块级：$$...$$、\[...\]（可跨行）
+   * - 行内：\(...\)，以及保守版单 $...$（不跨行、首尾无空白、前非字母数字、后非字母数字下划线，避免误伤 $100-$200 / $HOME/$USER）
+   */
+  function splitMathSegments(text) {
+    if (!text || !MATH_HINT_RE.test(text)) return null
+    var out = []
+    var bufStart = 0
+    var i = 0
+    var len = text.length
+    var hasMath = false
+
+    function flushPlain(end) {
+      if (end > bufStart) out.push({ type: 'text', content: text.slice(bufStart, end) })
+    }
+
+    while (i < len) {
+      var ch = text.charAt(i)
+      if (ch === '\\' && !isEscaped(text, i) && i + 1 < len) {
+        var next = text.charAt(i + 1)
+        if (next === '(' || next === '[') {
+          var close = next === '(' ? '\\)' : '\\]'
+          var end = findClosing(text, i + 2, close, next === '[')
+          if (end > i + 2) {
+            var body = text.slice(i + 2, end)
+            if (body.trim()) {
+              flushPlain(i)
+              out.push({ type: 'math', display: next === '[', content: body })
+              hasMath = true
+              i = end + 2
+              bufStart = i
+              continue
+            }
+          }
+        }
+        i++
+        continue
+      }
+
+      if (ch === '$' && !isEscaped(text, i)) {
+        // 块级 $$...$$
+        if (text.charAt(i + 1) === '$') {
+          var endDD = findClosing(text, i + 2, '$$', true)
+          if (endDD > i + 2) {
+            var bodyDD = text.slice(i + 2, endDD)
+            if (bodyDD.trim()) {
+              flushPlain(i)
+              out.push({ type: 'math', display: true, content: bodyDD })
+              hasMath = true
+              i = endDD + 2
+              bufStart = i
+              continue
+            }
+          }
+          i += 2
+          continue
+        }
+
+        // 行内 $...$（保守边界）
+        var prev = i > 0 ? text.charAt(i - 1) : ''
+        var afterOpen = i + 1 < len ? text.charAt(i + 1) : ''
+        if (!/[0-9A-Za-z]/.test(prev) && afterOpen && !/[\s$]/.test(afterOpen)) {
+          var j = i + 1
+          var matched = -1
+          while (j < len) {
+            var c = text.charAt(j)
+            if (c === '\n' || c === '\r') break
+            if (c === '$' && !isEscaped(text, j)) {
+              // 不与 $$ 混配
+              if (text.charAt(j + 1) === '$') break
+              var beforeClose = text.charAt(j - 1)
+              var afterClose = j + 1 < len ? text.charAt(j + 1) : ''
+              if (!/\s/.test(beforeClose) && !/[0-9A-Za-z_]/.test(afterClose)) {
+                matched = j
+                break
+              }
+            }
+            j++
+          }
+          if (matched > i + 1) {
+            var bodyInline = text.slice(i + 1, matched)
+            if (bodyInline.trim()) {
+              flushPlain(i)
+              out.push({ type: 'math', display: false, content: bodyInline })
+              hasMath = true
+              i = matched + 1
+              bufStart = i
+              continue
+            }
+          }
+        }
+      }
+      i++
+    }
+
+    if (!hasMath) return null
+    flushPlain(len)
+    return out
+  }
+
+  function renderMathInContainer(container) {
+    if (!container || !window.katex || typeof window.katex.renderToString !== 'function') return
+    if (!MATH_HINT_RE.test(container.textContent || '')) return
+
+    var textNodes = []
+    function collect(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          if (MATH_HINT_RE.test(c.nodeValue || '')) textNodes.push(c)
+        } else if (c.nodeType === 1) {
+          if (MATH_SKIP_TAGS[c.tagName]) continue
+          if (c.hasAttribute('data-verso-mermaid')) continue
+          if (c.classList && (c.classList.contains('katex') || c.classList.contains('verso-mermaid'))) continue
+          collect(c)
+        }
+      }
+    }
+    collect(container)
+
+    for (var i = 0; i < textNodes.length; i++) {
+      var tn = textNodes[i]
+      if (!tn.parentNode) continue
+      var segments = splitMathSegments(tn.nodeValue || '')
+      if (!segments) continue
+      var frag = document.createDocumentFragment()
+      for (var k = 0; k < segments.length; k++) {
+        var seg = segments[k]
+        if (seg.type === 'text') {
+          frag.appendChild(document.createTextNode(seg.content))
+        } else {
+          try {
+            var rendered = window.katex.renderToString(seg.content, {
+              displayMode: seg.display,
+              throwOnError: false,
+              strict: 'ignore',
+              trust: false
+            })
+            var wrap = document.createElement('span')
+            wrap.innerHTML = rendered
+            while (wrap.firstChild) frag.appendChild(wrap.firstChild)
+          } catch (e) {
+            frag.appendChild(document.createTextNode(seg.display ? '$$' + seg.content + '$$' : '$' + seg.content + '$'))
+          }
+        }
+      }
+      tn.parentNode.replaceChild(frag, tn)
+    }
+  }
+
+  // ---------- Mermaid 图表 ----------
+
+  var MERMAID_RENDER_TIMEOUT_MS = 8000
+  var MERMAID_DIV_FORBID_SELECTOR = 'p,img,video,audio,table,ul,ol,h1,h2,h3,h4,h5,h6,a,blockquote,pre'
+
+  function isDarkTheme() {
+    if (document.documentElement.classList.contains('verso-print')) return false
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  }
+
+  function cssVar(name, fallback) {
+    try {
+      var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+      return v || fallback
+    } catch (e) {
+      return fallback
+    }
+  }
+
+  function ensureMermaid() {
+    if (window.mermaid && typeof window.mermaid.render === 'function') return Promise.resolve(window.mermaid)
+    if (mermaidLoader) return mermaidLoader
+    mermaidLoader = new Promise(function (resolve, reject) {
+      if (!document.head) {
+        reject(new Error('document.head unavailable'))
+        return
+      }
+      var s = document.createElement('script')
+      s.src = 'mermaid.min.js'
+      s.onload = function () {
+        if (window.mermaid && typeof window.mermaid.render === 'function') resolve(window.mermaid)
+        else reject(new Error('mermaid global missing'))
+      }
+      s.onerror = function () {
+        mermaidLoader = null
+        reject(new Error('failed to load mermaid.min.js'))
+      }
+      document.head.appendChild(s)
+    })
+    return mermaidLoader
+  }
+
+  function configureMermaid(mermaid) {
+    var dark = isDarkTheme()
+    var bg = cssVar('--color-bg', dark ? '#1a1a1c' : '#ffffff')
+    var surface = dark ? '#242429' : '#fafafa'
+    var tint = cssVar('--color-code', dark ? '#222226' : '#f4f4f5')
+    var border = dark ? '#45454d' : '#c8c8d0'
+    var line = dark ? '#7e7e8a' : '#8a8a96'
+    var ink = cssVar('--color-ink', dark ? '#eeeef0' : '#1a1a1a')
+    var muted = cssVar('--color-muted', dark ? '#b0b0b8' : '#525252')
+    var fontFamily = cssVar('--reader-font', "-apple-system, 'PingFang SC', system-ui, sans-serif")
+
+    var themeCSS = [
+      '.node rect, .node circle, .node ellipse { rx: 6px; ry: 6px; }',
+      '.edgePaths .path, .flowchart-link { stroke-width: 1.3px; stroke-linecap: round; }',
+      '.edgeLabel text { fill: ' + muted + '; }',
+      '.edgeLabel rect { opacity: 1; rx: 4px; ry: 4px; }',
+      '.marker path, .arrowheadPath { fill: ' + line + '; stroke: ' + line + '; }',
+      '.cluster rect { rx: 8px; ry: 8px; stroke: ' + border + '; }'
+    ].join('')
+
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      suppressErrorRendering: true,
+      theme: 'base',
+      look: 'classic',
+      fontFamily: fontFamily,
+      themeCSS: themeCSS,
+      themeVariables: {
+        darkMode: dark,
+        fontSize: '14px',
+        background: bg,
+        mainBkg: surface,
+        primaryColor: surface,
+        primaryTextColor: ink,
+        primaryBorderColor: border,
+        nodeBorder: border,
+        nodeTextColor: ink,
+        secondaryColor: tint,
+        tertiaryColor: bg,
+        lineColor: line,
+        defaultLinkColor: line,
+        textColor: ink,
+        titleColor: ink,
+        edgeLabelBackground: bg,
+        clusterBkg: 'transparent',
+        clusterBorder: border,
+        actorBkg: surface,
+        actorBorder: border,
+        actorTextColor: ink,
+        actorLineColor: line,
+        signalColor: line,
+        signalTextColor: muted,
+        labelBoxBkgColor: bg,
+        labelBoxBorderColor: border,
+        labelTextColor: ink,
+        loopTextColor: ink,
+        activationBkgColor: tint,
+        activationBorderColor: border,
+        noteBkgColor: tint,
+        noteBorderColor: border,
+        noteTextColor: ink,
+        pieTitleTextColor: ink,
+        pieLegendTextColor: ink,
+        pieSectionTextColor: dark ? '#111113' : '#1a1a1a',
+        pieStrokeColor: bg,
+        pieOuterStrokeColor: border
+      },
+      htmlLabels: false,
+      flowchart: {
+        htmlLabels: false,
+        useMaxWidth: true,
+        curve: 'basis',
+        nodeSpacing: 28,
+        rankSpacing: 36,
+        padding: 12,
+        wrappingWidth: 260
+      },
+      sequence: { useMaxWidth: true },
+      gantt: { useMaxWidth: true },
+      pie: { useMaxWidth: true }
+    })
+  }
+
+  function collectMermaidItems(container) {
+    var nodes = container.querySelectorAll('[data-verso-mermaid]')
+    var items = []
+    var seenSources = new Set()
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i]
+      if (n.tagName === 'DIV' && n.querySelector(MERMAID_DIV_FORBID_SELECTOR)) continue
+      var source = n.tagName === 'CODE' && n.parentElement && n.parentElement.tagName === 'PRE' ? n.parentElement : n
+      if (seenSources.has(source)) continue
+      seenSources.add(source)
+      var text = (n.textContent || '').trim()
+      if (!text) continue
+      source.classList.add('verso-mermaid-source')
+      var holder = document.createElement('div')
+      holder.className = 'verso-mermaid'
+      holder.setAttribute('data-verso-mermaid-holder', '1')
+      holder.hidden = true
+      if (source.parentNode) source.parentNode.insertBefore(holder, source)
+      items.push({ source: source, holder: holder, text: text })
+    }
+    return items
+  }
+
+  function renderMermaidItems(gen) {
+    if (!mermaidItems.length) return Promise.resolve()
+    var snapshot = mermaidItems.slice()
+    var run = mermaidRenderChain.then(function () {
+      if (gen !== articleGen) return
+      return ensureMermaid()
+        .then(function (mermaid) {
+          if (gen !== articleGen) return
+          configureMermaid(mermaid)
+          return snapshot.reduce(function (chain, item) {
+            return chain.then(function () {
+              if (gen !== articleGen || !item.holder.isConnected) return
+              var id = 'verso-mmd-' + gen + '-' + (++mermaidSeq)
+              var timer = 0
+              var timeout = new Promise(function (_, reject) {
+                timer = setTimeout(function () { reject(new Error('mermaid timeout')) }, MERMAID_RENDER_TIMEOUT_MS)
+              })
+              return Promise.race([Promise.resolve().then(function () { return mermaid.render(id, item.text) }), timeout])
+                .then(function (res) {
+                  clearTimeout(timer)
+                  if (gen !== articleGen || !item.holder.isConnected) return
+                  if (res && res.svg) {
+                    item.holder.innerHTML = res.svg
+                    item.holder.hidden = false
+                    item.source.hidden = true
+                  } else {
+                    item.holder.hidden = true
+                    item.source.hidden = false
+                  }
+                })
+                .catch(function () {
+                  clearTimeout(timer)
+                  var leftover = document.getElementById('d' + id) || document.getElementById(id)
+                  if (leftover && leftover.parentNode) leftover.parentNode.removeChild(leftover)
+                  if (item.holder.isConnected) item.holder.hidden = true
+                  if (item.source.isConnected) item.source.hidden = false
+                })
+            })
+          }, Promise.resolve())
+        })
+        .catch(function () {
+          snapshot.forEach(function (item) {
+            if (item.holder.isConnected) item.holder.hidden = true
+            if (item.source.isConnected) item.source.hidden = false
+          })
+        })
+        .then(function () {
+          if (gen === articleGen) updateScrollbar()
+        })
+    })
+    mermaidRenderChain = run.catch(function () {})
+    return run
+  }
 
   function post(msg) {
     try {
@@ -112,6 +507,7 @@
     node.removeAttribute('aria-label')
     if (b.status === 'done') {
       node.innerHTML = sanitizeTranslation(b.html || '')
+      renderMathInContainer(node)
     } else if (b.status === 'failed') {
       node.textContent = ''
       var msg = document.createElement('span')
@@ -483,19 +879,25 @@
 
   window.VersoReader = {
     loadArticle: function (a) {
+      articleGen++
+      var gen = articleGen
       articleId = a.articleId
       running = !!a.running
       blocks = a.blocks || {}
       inserted.clear()
+      mermaidItems = []
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
       setModeClass(a.mode || 'bilingual')
+      mermaidItems = collectMermaidItems(root)
+      renderMathInContainer(root)
       var ids = root.querySelectorAll('[data-block-id]')
       for (var i = 0; i < ids.length; i++) {
         var id = ids[i].getAttribute('data-block-id')
         apply(id, blocks[id])
       }
+      if (mermaidItems.length) renderMermaidItems(gen)
       window.scrollTo(0, 0)
       if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
         page.classList.remove('verso-page-enter')
@@ -572,6 +974,12 @@
 
     setPrintMode: function (on) {
       document.documentElement.classList.toggle('verso-print', !!on)
+      if (mermaidItems.length) return renderMermaidItems(articleGen)
+    },
+
+    /** 测试辅助：等待当前文章的 Mermaid 渲染完成 */
+    whenMermaidReady: function () {
+      return mermaidRenderChain
     },
 
     /** 调试 / 验收用：视口顶部第一个可见段落及其位置 */
@@ -589,6 +997,16 @@
     root = document.getElementById('verso-article')
     header = document.getElementById('verso-header')
     setupScrollbar()
+    if (window.matchMedia) {
+      var darkMq = window.matchMedia('(prefers-color-scheme: dark)')
+      var onThemeChange = function () {
+        if (mermaidItems.length && !document.documentElement.classList.contains('verso-print')) {
+          renderMermaidItems(articleGen)
+        }
+      }
+      if (darkMq.addEventListener) darkMq.addEventListener('change', onThemeChange)
+      else if (darkMq.addListener) darkMq.addListener(onThemeChange)
+    }
     document.addEventListener(
       'scroll',
       function (e) {

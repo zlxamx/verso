@@ -21,7 +21,7 @@ if [ "$CONFIG" = "debug" ] || [ -n "${VERSO_DEV_ID:-}" ]; then
   plutil -replace CFBundleName -string "Verso Dev" "$APP/Contents/Info.plist"
 fi
 cp Sources/VersoDOM/Resources/dom-worker.js "$APP/Contents/Resources/"
-cp Sources/VersoApp/Resources/reader/* "$APP/Contents/Resources/reader/"
+cp -R Sources/VersoApp/Resources/reader/* "$APP/Contents/Resources/reader/"
 cp Config/AppIcon.icns "$APP/Contents/Resources/"
 
 # 签名身份：VERSO_SIGN_IDENTITY 可覆盖；默认优先用钥匙串里的 Apple Development 证书（有 Team ID，

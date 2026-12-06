@@ -128,7 +128,7 @@ final class ReaderBridge: NSObject {
 
   func scrollPage(up: Bool) async { await call("VersoReader.scrollPage(d)", ["d": up ? "up" : "down"]) }
 
-  func setPrintMode(_ on: Bool) async { await call("VersoReader.setPrintMode(o)", ["o": on]) }
+  func setPrintMode(_ on: Bool) async { await call("return VersoReader.setPrintMode(o)", ["o": on]) }
 
   fileprivate func handle(_ body: Any) {
     guard let msg = body as? [String: Any], let type = msg["type"] as? String else { return }
