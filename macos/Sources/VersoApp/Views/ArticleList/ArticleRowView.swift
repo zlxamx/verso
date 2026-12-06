@@ -1,4 +1,4 @@
-// 文章列表行视图（路线 A）：Folo 视觉规范的常规列表行、速览行（星标按悬停/选中浮现）与速览表头。
+// 文章列表行视图（路线 A）：常规列表行、速览行（星标按悬停/选中浮现）与速览表头。
 
 import Foundation
 import NukeUI
@@ -222,7 +222,7 @@ struct SkimRowView: View, Equatable {
 
   private var titleColumn: some View {
     let displayTitle = row.untitled || row.originalTitle.isEmpty ? row.primaryTitle : row.originalTitle
-    let starHelpText = row.isStarred ? "取消星标（S）" : "添加星标（S）"
+    let starHelpText = (row.isStarred ? "取消星标" : "添加星标") + KeyboardShortcuts.hint(.toggleStar)
     let showStar = row.isStarred || hovered || selected
 
     return HStack(spacing: 6) {

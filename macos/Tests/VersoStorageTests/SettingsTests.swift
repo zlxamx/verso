@@ -205,4 +205,34 @@ struct KeyAndCursorTests {
       #expect(error.detail?.contains("no_such_table") == true)
     }
   }
+
+}
+
+extension SettingsTests {
+  @Test("自定义快捷键：只存改过的键，读回生效；改回默认后从 JSON 去掉")
+  func shortcutsRoundTrip() async throws {
+    let (db, s, _) = try make()
+    _ = try await s.update { $0.shortcuts[.refresh] = "u" }
+    let got = try await s.get().0
+    #expect(got.shortcutKey(.refresh) == "u" && got.shortcutKey(.next) == "j")
+    #expect(try rawApp(db)["shortcuts"] as? [String: String] == ["refresh": "u"])
+    _ = try await s.update { $0.shortcuts[.refresh] = nil }
+    #expect(try rawApp(db)["shortcuts"] as? [String: String] == [:])
+  }
+
+  @Test("快捷键解码：不认识的操作、不允许的键忽略；有重复键时整组回到默认")
+  func shortcutsDecode() {
+    let a = SettingsCodec.decode(["shortcuts": ["refresh": "u", "nope": "x", "next": "ab", "previous": " ", "toggleRead": 1]])
+    #expect(a.shortcuts == [.refresh: "u"])
+    let b = SettingsCodec.decode(["shortcuts": ["refresh": "j"]])
+    #expect(b.shortcuts.isEmpty)
+  }
+
+  @Test("快捷键校验：重复键、非法键拒绝保存")
+  func shortcutsValidation() async throws {
+    let (_, s, _) = try make()
+    await #expect(throws: VersoError(.validation, "快捷键「J」被多个操作使用。")) { try await s.update { $0.shortcuts[.refresh] = "j" } }
+    await #expect(throws: VersoError(.validation, "快捷键只能是字母、数字或符号单键。")) { try await s.update { $0.shortcuts[.refresh] = "R" } }
+    #expect(try await s.get().0.shortcuts.isEmpty)
+  }
 }

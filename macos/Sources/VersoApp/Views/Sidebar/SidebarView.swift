@@ -30,7 +30,7 @@ struct SidebarView: View {
         app.showAddFeed = true
       }
       TopBarSettingsButton()
-      VersoIconButton(systemImage: "sidebar.left", helpText: "收起侧栏（[）") {
+      VersoIconButton(systemImage: "sidebar.left", helpText: "收起侧栏" + app.settings.shortcutHint(.toggleSidebar)) {
         app.toggleSidebar()
       }
     }

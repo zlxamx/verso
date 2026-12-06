@@ -103,7 +103,7 @@ struct ReaderColumn: View {
       HStack(spacing: 2) {
         VersoIconButton(
           systemImage: a.item.isRead ? "circle" : "record.circle",
-          helpText: a.item.isRead ? "标为未读（M）" : "标为已读（M）",
+          helpText: a.item.isRead ? "标为未读" + app.settings.shortcutHint(.toggleRead) : "标为已读" + app.settings.shortcutHint(.toggleRead),
           active: !a.item.isRead
         ) {
           app.list.toggleRead(a.id)
@@ -111,7 +111,7 @@ struct ReaderColumn: View {
 
         VersoIconButton(
           systemImage: a.item.isStarred ? "star.fill" : "star",
-          helpText: a.item.isStarred ? "取消星标（S）" : "添加星标（S）",
+          helpText: a.item.isStarred ? "取消星标" + app.settings.shortcutHint(.toggleStar) : "添加星标" + app.settings.shortcutHint(.toggleStar),
           active: a.item.isStarred
         ) {
           app.list.toggleStar(a.id)
@@ -129,7 +129,7 @@ struct ReaderColumn: View {
 
         VersoIconButton(
           systemImage: "safari",
-          helpText: "在浏览器中打开（V）"
+          helpText: "在浏览器中打开" + app.settings.shortcutHint(.openInBrowser)
         ) {
           app.openExternal(a.url)
         }

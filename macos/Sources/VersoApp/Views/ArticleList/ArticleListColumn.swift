@@ -21,10 +21,11 @@ struct ArticleListColumn: View {
 
   private var refreshLabel: String {
     if let r = app.refreshing { return "正在刷新 \(r.done)/\(r.total)" }
+    let hint = app.settings.shortcutHint(.refresh)
     switch app.selection {
-    case .feed: return "刷新当前订阅（R）"
-    case .folder: return "刷新当前文件夹（R）"
-    default: return "刷新全部订阅（R）"
+    case .feed: return "刷新当前订阅" + hint
+    case .folder: return "刷新当前文件夹" + hint
+    default: return "刷新全部订阅" + hint
     }
   }
 
@@ -43,7 +44,7 @@ struct ArticleListColumn: View {
     HStack(spacing: 8) {
       HStack(spacing: 8) {
         if app.sidebarCollapsed {
-          VersoIconButton(systemImage: "sidebar.left", helpText: "展开侧栏（[）") {
+          VersoIconButton(systemImage: "sidebar.left", helpText: "展开侧栏" + app.settings.shortcutHint(.toggleSidebar)) {
             app.toggleSidebar()
           }
         }
@@ -70,7 +71,7 @@ struct ArticleListColumn: View {
 
         VersoIconButton(
           systemImage: "list.bullet.rectangle",
-          helpText: skim ? "退出速览（L）" : "速览模式（L）",
+          helpText: (skim ? "退出速览" : "速览模式") + app.settings.shortcutHint(.toggleSkim),
           active: skim
         ) {
           app.toggleSkim()

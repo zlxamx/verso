@@ -1,8 +1,10 @@
-// 单键快捷键（S2-14，与 Electron 版 App.tsx 的 useGlobalHotkeys 相同）：
-// J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览、空格/⇧空格 翻页、Esc 退出速览、Enter 速览里打开。
+// 单键快捷键（S2-14，默认与 Electron 版 App.tsx 的 useGlobalHotkeys 相同）：
+// J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览——这 9 个可在设置「快捷键」里改；
+// 空格/⇧空格 翻页、Esc 退出速览、Enter 速览里打开固定不变。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
 
 import AppKit
+import VersoModels
 
 @MainActor
 final class KeyboardShortcuts {
@@ -10,6 +12,11 @@ final class KeyboardShortcuts {
   weak var app: AppStore?
   weak var mainWindow: NSWindow?
   private var monitor: Any?
+
+  /// 提示文字里的快捷键，如「（M）」；给拿不到 AppStore 的行视图用（AppStore 可观察，改键后会刷新）
+  static func hint(_ action: ShortcutAction) -> String {
+    (shared.app?.settings ?? Settings()).shortcutHint(action)
+  }
 
   func install(_ app: AppStore) {
     self.app = app
@@ -58,17 +65,18 @@ final class KeyboardShortcuts {
       return true
     default: break
     }
-    switch e.charactersIgnoringModifiers?.lowercased() {
-    case "j": list.navigate(1)
-    case "k": list.navigate(-1)
-    case "m": if let id = current { list.toggleRead(id) } else { return false }
-    case "s": if let id = current { list.toggleStar(id) } else { return false }
-    case "v": if let id = current { app.openArticleExternal(id) } else { return false }
-    case "e": app.editCurrentFeed()
-    case "r": app.refresh()
-    case "[": app.toggleSidebar()
-    case "l": app.toggleSkim()
-    default: return false
+    let key = e.charactersIgnoringModifiers?.lowercased()
+    guard let action = ShortcutAction.allCases.first(where: { app.settings.shortcutKey($0) == key }) else { return false }
+    switch action {
+    case .next: list.navigate(1)
+    case .previous: list.navigate(-1)
+    case .toggleRead: if let id = current { list.toggleRead(id) } else { return false }
+    case .toggleStar: if let id = current { list.toggleStar(id) } else { return false }
+    case .openInBrowser: if let id = current { app.openArticleExternal(id) } else { return false }
+    case .editFeed: app.editCurrentFeed()
+    case .refresh: app.refresh()
+    case .toggleSidebar: app.toggleSidebar()
+    case .toggleSkim: app.toggleSkim()
     }
     return true
   }

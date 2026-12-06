@@ -277,7 +277,7 @@ struct ArticleTableView: NSViewRepresentable {
   }
 }
 
-/// 通栏选中态 + 鼠标悬停态 + 0.5pt 极淡底部分隔线（对齐 Folo / 原版 ArticleList.tsx）
+/// 通栏选中态 + 鼠标悬停态 + 0.5pt 极淡底部分隔线（对齐 Electron 版 ArticleList.tsx）
 final class ArticleRowBackground: NSTableRowView {
   var isHovered = false {
     didSet { if oldValue != isHovered { needsDisplay = true } }

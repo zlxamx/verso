@@ -1,4 +1,4 @@
-// 设置窗口（⌘,）：恢复 macOS 原生 TabView + 分组表单样式（通用、外观、翻译、用量、关于）。
+// 设置窗口（⌘,）：恢复 macOS 原生 TabView + 分组表单样式（通用、外观、翻译、用量、快捷键、关于）。
 
 import SwiftUI
 import VersoModels
@@ -20,6 +20,9 @@ struct SettingsView: View {
       }
       Tab("用量", systemImage: "chart.bar", value: "usage") {
         UsageSettingsView(app: app)
+      }
+      Tab("快捷键", systemImage: "keyboard", value: "shortcuts") {
+        ShortcutSettingsView(app: app)
       }
       Tab("关于", systemImage: "info.circle", value: "about") {
         AboutSettingsView(app: app)

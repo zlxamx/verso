@@ -1,4 +1,4 @@
-// 通用设置视图：原生 macOS 分组表单（启动项、Dock 角标、自动刷新间隔、侧栏偏好与 OPML 迁移）。
+// 通用设置视图：原生 macOS 分组表单（启动项、Dock 角标、自动刷新间隔、侧栏偏好、数据（OPML 导入导出、数据目录））。
 
 import SwiftUI
 import VersoModels
@@ -13,7 +13,7 @@ struct GeneralSettingsView: View {
       startupSection
       refreshSection
       sidebarSection
-      opmlSection
+      dataSection
     }
     .formStyle(.grouped)
     .scrollIndicators(.never)
@@ -85,8 +85,8 @@ struct GeneralSettingsView: View {
     }
   }
 
-  private var opmlSection: some View {
-    Section("OPML 迁移") {
+  private var dataSection: some View {
+    Section("数据") {
       LabeledContent {
         HStack(spacing: 8) {
           if app.importingOPML {
@@ -104,6 +104,20 @@ struct GeneralSettingsView: View {
           .disabled(app.tree.feeds.isEmpty)
       } label: {
         settingLabel("导出 OPML", description: "把全部订阅和文件夹导出成标准 OPML 文件，便于备份或迁移到其他阅读器。")
+      }
+
+      LabeledContent {
+        Button("打开数据目录", action: app.openDataDir)
+      } label: {
+        VStack(alignment: .leading, spacing: 2) {
+          settingLabel("数据目录", description: "订阅、文章和译文缓存都保存在数据目录的 rss.db 文件中，直接备份该文件即可。")
+          if let path = app.env.dataDir?.path {
+            Text(path)
+              .font(.caption.monospaced())
+              .foregroundStyle(.tertiary)
+              .textSelection(.enabled)
+          }
+        }
       }
     }
   }

@@ -1,4 +1,4 @@
-// Verso 统一设计系统（路线 A：对齐原版 Folo / HeroUI 极简现代风格）
+// Verso 统一设计系统（路线 A：延续 Electron 版 HeroUI 的极简现代风格）
 // 包含语义色板、五态胶囊按钮、顶栏图标按钮、沉浸式悬浮滚动条、窗口标题栏拖拽区与列宽分隔条。
 
 import AppKit

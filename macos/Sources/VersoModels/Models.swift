@@ -375,6 +375,45 @@ public enum AccentColor: String, Codable, Sendable, CaseIterable { case blue, or
 public enum ReaderFont: String, Codable, Sendable, CaseIterable { case sans, serif }
 public enum ReaderLineHeight: String, Codable, Sendable, CaseIterable { case compact, normal, relaxed }
 
+/// 可自定义的单键快捷键（主窗口、不在输入框时生效）。空格 / Esc / Enter 固定不可改。
+public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
+  case next, previous, toggleRead, toggleStar, openInBrowser, editFeed, refresh, toggleSidebar, toggleSkim
+
+  public var title: String {
+    switch self {
+    case .next: "下一篇"
+    case .previous: "上一篇"
+    case .toggleRead: "标为已读 / 未读"
+    case .toggleStar: "添加 / 取消星标"
+    case .openInBrowser: "在浏览器中打开"
+    case .editFeed: "编辑当前订阅"
+    case .refresh: "刷新"
+    case .toggleSidebar: "收起 / 展开侧栏"
+    case .toggleSkim: "速览模式"
+    }
+  }
+
+  public var defaultKey: String {
+    switch self {
+    case .next: "j"
+    case .previous: "k"
+    case .toggleRead: "m"
+    case .toggleStar: "s"
+    case .openInBrowser: "v"
+    case .editFeed: "e"
+    case .refresh: "r"
+    case .toggleSidebar: "["
+    case .toggleSkim: "l"
+    }
+  }
+
+  /// 允许绑定的键：小写字母、数字和主键盘区不带 ⇧ 的符号
+  public static func isAllowedKey(_ key: String) -> Bool {
+    guard key.count == 1, let c = key.unicodeScalars.first else { return false }
+    return ("a"..."z").contains(c) || ("0"..."9").contains(c) || "`-=[]\\;',./".unicodeScalars.contains(c)
+  }
+}
+
 /// 存在 settings 表 'app' 键，JSON 键名与 TS 版相同。编解码规则见 VersoStorage 的 SettingsCodec。
 public struct Settings: Equatable, Sendable {
   public var baseUrl = "https://api.deepseek.com"
@@ -398,7 +437,14 @@ public struct Settings: Equatable, Sendable {
   public var launchAtLogin = false
   public var reduceMotion = false
   public var price = Price.default
+  /// 只存改过的快捷键；没有的用 `ShortcutAction.defaultKey`
+  public var shortcuts: [ShortcutAction: String] = [:]
   public init() {}
+
+  public func shortcutKey(_ action: ShortcutAction) -> String { shortcuts[action] ?? action.defaultKey }
+
+  /// 提示文字里用的写法，如「（M）」
+  public func shortcutHint(_ action: ShortcutAction) -> String { "（\(shortcutKey(action).uppercased())）" }
 }
 
 /// "sk-••••••••8f2a"

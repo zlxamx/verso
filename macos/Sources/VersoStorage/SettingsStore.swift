@@ -36,6 +36,12 @@ public enum SettingsCodec {
     if let v = bool("showDockBadge") { s.showDockBadge = v }
     if let v = bool("launchAtLogin") { s.launchAtLogin = v }
     if let v = bool("reduceMotion") { s.reduceMotion = v }
+    // 快捷键：不认识的操作、不允许的键忽略；和默认相同的不存
+    for (k, v) in obj["shortcuts"] as? [String: Any] ?? [:] {
+      guard let a = ShortcutAction(rawValue: k), let key = v as? String, ShortcutAction.isAllowedKey(key), key != a.defaultKey else { continue }
+      s.shortcuts[a] = key
+    }
+    if !shortcutConflicts(s).isEmpty { s.shortcuts = [:] }
     let p = obj["price"] as? [String: Any] ?? [:]
     // 缺这个键 → 默认价；显式 null → 用户清空了，不填（S3-21 显示「—」）。
     // TS 版 settings.ts 用 `??` 把 null 也换回默认价，清空后永远显示不出「—」，这里不照搬。
@@ -73,6 +79,9 @@ public enum SettingsCodec {
     put("showDockBadge", old.showDockBadge, new.showDockBadge, new.showDockBadge)
     put("launchAtLogin", old.launchAtLogin, new.launchAtLogin, new.launchAtLogin)
     put("reduceMotion", old.reduceMotion, new.reduceMotion, new.reduceMotion)
+    if old.shortcuts != new.shortcuts {
+      o["shortcuts"] = Dictionary(uniqueKeysWithValues: new.shortcuts.map { ($0.key.rawValue, $0.value) })
+    }
     if old.price != new.price {
       var p = o["price"] as? [String: Any] ?? [:]
       func pp(_ k: String, _ a: Double?, _ b: Double?) { if a != b { p[k] = b.map { $0 as Any } ?? NSNull() } }
@@ -92,6 +101,14 @@ public enum SettingsCodec {
     }
     guard s.refreshIntervalMin >= 0 else { throw VersoError(.validation, "刷新间隔需要是不小于 0 的整数。") }
     guard (15...18).contains(s.readerFontSize) else { throw VersoError(.validation, "正文字号需要在 15 到 18 之间。") }
+    guard s.shortcuts.values.allSatisfy(ShortcutAction.isAllowedKey) else { throw VersoError(.validation, "快捷键只能是字母、数字或符号单键。") }
+    if let key = shortcutConflicts(s).first { throw VersoError(.validation, "快捷键「\(key.uppercased())」被多个操作使用。") }
+  }
+
+  /// 被多个操作共用的键
+  public static func shortcutConflicts(_ s: Settings) -> [String] {
+    let keys = ShortcutAction.allCases.map(s.shortcutKey)
+    return Dictionary(grouping: keys, by: { $0 }).filter { $0.value.count > 1 }.keys.sorted()
   }
 
   static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
