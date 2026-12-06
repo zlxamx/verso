@@ -36,6 +36,7 @@ grep -o '"msg":"启动：[^"]*' "$DIR/logs/verso.log" | tail -1 | cut -c8-80
 FAIL=0
 [ "$A" = "$B" ] && echo "✓ 覆盖安装后数据不变" || { echo "✗ 数据变了"; FAIL=1; }
 [ "$SUM" = "$(shasum "$BAK" | cut -d' ' -f1)" ] && echo "✓ 备份没被覆盖" || { echo "✗ 备份被覆盖"; FAIL=1; }
-grep -q "启动：版本 0.4.0（$NEXT）" "$DIR/logs/verso.log" && echo "✓ 新版本（Build $NEXT）启动并打开了同一个库" || { echo "✗ 新版本没启动"; FAIL=1; }
+SHORT_VER="$(plutil -extract CFBundleShortVersionString raw "$INST/Verso.app/Contents/Info.plist")"
+grep -q "启动：版本 ${SHORT_VER}（$NEXT）" "$DIR/logs/verso.log" && echo "✓ 新版本（Build $NEXT）启动并打开了同一个库" || { echo "✗ 新版本没启动"; FAIL=1; }
 rm -rf "$INST"
 exit $FAIL

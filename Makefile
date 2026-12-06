@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -66,7 +66,10 @@ reconcile:             ## S0-05：缓存对账（只读打开 .local/rss.db）
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh
 	swift run -q -c release verso-tool reconcile .local/rss.db
 
-dmg:                   ## S5-01：release 编译、正式 Bundle ID、签名，产出 dist/Verso-arm64.dmg（不安装、不启动）
+bump:                  ## 按 SemVer 升级版本号并让 Build 号 +1（用法：make bump V=0.5.0）
+	@Scripts/bump-version.sh "$(V)"
+
+dmg:                   ## S5-01：release 编译、正式 Bundle ID、签名，产出 dist/Verso-arm64.{dmg,zip} + SHA256SUMS.txt
 	@Scripts/package-dmg.sh
 
 clean:

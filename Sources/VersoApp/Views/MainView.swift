@@ -93,12 +93,14 @@ struct MainView: View {
   }
 }
 
-/// 添加订阅、编辑订阅面板
+/// 添加订阅、编辑订阅面板及打开设置窗口
 private struct FeedSheets: ViewModifier {
   @Bindable var app: AppStore
+  @Environment(\.openSettings) private var openSettings
 
   func body(content: Content) -> some View {
     content
+      .onChange(of: app.openSettingsSeq) { _, _ in openSettings() }
       .sheet(isPresented: $app.showAddFeed) {
         if let kit = app.env.kit {
           AddFeedSheet(

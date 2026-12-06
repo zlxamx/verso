@@ -39,7 +39,20 @@ struct VersoApp: App {
 struct AppCommands: Commands {
   let app: AppStore
 
+  private var checkUpdateTitle: String {
+    if let r = app.updater.state.release { return "有新版本（\(r.tagName)）…" }
+    return "检查更新…"
+  }
+
   var body: some Commands {
+    CommandGroup(after: .appInfo) {
+      Button(checkUpdateTitle) {
+        app.openSettingsWindow(tab: "about")
+        if !app.updater.state.hasUpdate {
+          app.updater.check(manual: true)
+        }
+      }
+    }
     CommandGroup(replacing: .newItem) {
       Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
       Divider()

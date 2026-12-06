@@ -22,6 +22,27 @@ extension AppStore {
       }
     }
     syncLoginItemFromSystem()
+    setupAutoUpdateCheck()
+  }
+
+  func openSettingsWindow(tab: String) {
+    settingsTab = tab
+    openSettingsSeq += 1
+  }
+
+  private func setupAutoUpdateCheck() {
+    updater.onSilentUpdateFound = { [weak self] release in
+      guard let self else { return }
+      self.show("发现新版本 \(release.tagName)", action: "查看更新") { [weak self] in
+        self?.openSettingsWindow(tab: "about")
+      }
+    }
+    guard env.smokePath == nil, updater.autoCheckOnLaunch else { return }
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(8))
+      guard let self, self.updater.autoCheckOnLaunch else { return }
+      self.updater.check(manual: false)
+    }
   }
 
   /// 设置推送过来时调用：间隔变了重新计时（第一次带 5 秒的启动刷新）

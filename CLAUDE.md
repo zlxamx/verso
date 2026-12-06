@@ -15,6 +15,8 @@
 | `make reconcile` | 真实库副本上的译文缓存对账 |
 | `make dom-worker` | 重新打包 `dom-worker.js`（需要 Node，改 `js/dom-worker/` 或升级 `linkedom` / `readability` 时用） |
 | `make copy-db` / `make work-db` | 只读备份真实库到 `.local/rss.db` / 生成灌到 2 万篇的工作库 `.local/work.db` |
+| `make bump V=0.5.0` | 按 SemVer 2.0 更新 `Config/Info.plist` 版本号，并让 Build 号单调 +1 |
+| `make dmg` | release 编译并打包 `dist/Verso-arm64.dmg`、`dist/Verso-arm64.zip`、`dist/SHA256SUMS.txt` |
 | `make setup-cert` | 生成并信任「Verso Local Dev」备用签名证书（只在没有 Apple Development 证书时用） |
 
 ## 项目规则
@@ -27,6 +29,7 @@
 - **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑 `js/dom-worker/` 打包出的 `dom-worker.js`。改 `js/dom-worker/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make test`。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
 - **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
+- **版本号规范（SemVer 2.0）**：`Config/Info.plist` 是唯一真源。`CFBundleShortVersionString` 遵循 `MAJOR.MINOR.PATCH`（与 Git tag `vX.Y.Z` 对应，修 Bug 升 PATCH，新功能升 MINOR，不兼容变更升 MAJOR），`CFBundleVersion` 只增不减（用 `make bump V=…` 更新）。发 GitHub Release 时一并上传 `dist/Verso-arm64.zip`、`dist/Verso-arm64.dmg` 和 `dist/SHA256SUMS.txt` 供应用内更新校验。
 - 每完成一条验收就提交，提交信息以条目编号开头（如 `S1-06: …`）。
 
 ## 踩过的坑（S0）

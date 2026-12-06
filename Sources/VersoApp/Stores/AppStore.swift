@@ -13,6 +13,7 @@ final class AppStore {
   let env: AppEnvironment
   let list: ArticleListStore
   let reader: ReaderStore
+  let updater = AppUpdater()
 
   // MARK: - 数据（只由观察流写入）
   private(set) var tree = FeedTree(folders: [], feeds: [])
@@ -33,6 +34,8 @@ final class AppStore {
   }
   /// 设置窗口当前页（横幅「去设置」直接打开「翻译」页）
   var settingsTab = "general"
+  /// 递增触发主窗口打开设置窗口
+  var openSettingsSeq = 0
   var showAddFeed = false
   var editingFeed: Feed?
   var renamingFolder: Int64?

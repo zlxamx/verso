@@ -8,6 +8,7 @@ struct AboutSettingsView: View {
   var body: some View {
     Form {
       appInfoSection
+      UpdateSettingsSection(updater: app.updater)
     }
     .formStyle(.grouped)
     .scrollIndicators(.never)

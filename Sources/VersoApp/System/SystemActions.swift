@@ -2,6 +2,7 @@
 
 import AppKit
 import ServiceManagement
+import VersoModels
 
 enum LoginItem {
   /// 系统设置里的登录项是否开着（以系统为准，S4-16）
@@ -20,11 +21,20 @@ enum LoginItem {
 }
 
 enum AppInfo {
+  static var shortVersion: String {
+    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+  }
+
+  static var buildNumber: String {
+    Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+  }
+
+  static var semVer: SemVer {
+    SemVer(shortVersion) ?? SemVer(major: 0, minor: 0, patch: 0)
+  }
+
   /// 「0.4.0（1）」
   static var version: String {
-    let info = Bundle.main.infoDictionary ?? [:]
-    let short = info["CFBundleShortVersionString"] as? String ?? "?"
-    let build = info["CFBundleVersion"] as? String ?? "?"
-    return "\(short)（\(build)）"
+    "\(shortVersion)（\(buildNumber)）"
   }
 }
