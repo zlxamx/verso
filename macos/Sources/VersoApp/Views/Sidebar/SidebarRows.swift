@@ -1,4 +1,4 @@
-// 侧栏的文件夹和订阅源行、就地重命名、确认对话框。
+// 侧栏的文件夹和订阅源行、就地重命名、确认对话框（路线 A：对齐 Folo 紧凑行高 26pt、去冗余文件夹图标、柔和错误图标）。
 
 import AppKit
 import SwiftUI
@@ -7,41 +7,95 @@ import VersoModels
 struct FolderSection: View {
   let app: AppStore
   let folder: FolderRowModel
+
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+  @Environment(\.versoReduceMotion) private var reduceMotion
+  @State private var hovered = false
+  @State private var chevronHovered = false
   @State private var targeted = false
 
-  private var expanded: Binding<Bool> {
-    Binding(
-      get: { !app.collapsedFolders.contains(folder.id) },
-      set: { open in
-        if open { app.collapsedFolders.remove(folder.id) } else { app.collapsedFolders.insert(folder.id) }
-      })
+  private var isDark: Bool { scheme == .dark }
+  private var expanded: Bool { !app.collapsedFolders.contains(folder.id) }
+  private var active: Bool { app.selection == .folder(folder.id) }
+
+  private func toggleExpanded() {
+    if expanded { app.collapsedFolders.insert(folder.id) } else { app.collapsedFolders.remove(folder.id) }
   }
 
   var body: some View {
-    DisclosureGroup(isExpanded: expanded) {
-      ForEach(folder.children) { FeedRow(app: app, feed: $0) }
-    } label: {
-      label
-        .tag(SidebarItem.folder(folder.id))
-        .background(targeted ? Color.accentColor.opacity(0.2) : .clear, in: .rect(cornerRadius: 5))
-        .dropDestination(for: String.self) { items, _ in
-          FeedDrag.ids(items).forEach { app.moveFeed($0, to: folder.id) }
-          return true
-        } isTargeted: { targeted = $0 }
-        .contextMenu { menu }
+    VStack(spacing: 1) {
+      headerRow
+      if expanded && !folder.children.isEmpty {
+        VStack(spacing: 1) {
+          ForEach(folder.children) { FeedRow(app: app, feed: $0, indented: true) }
+        }
+      }
     }
   }
 
-  @ViewBuilder private var label: some View {
-    if app.renamingFolder == folder.id {
-      RenameField(initial: folder.name) { app.renameFolder(folder.id, to: $0) }
-    } else {
-      HStack {
-        Label(folder.name, systemImage: "folder").fontWeight(.semibold)
-        Spacer()
-        if !expanded.wrappedValue { UnreadBadge(count: folder.unread, showNumber: app.settings.sidebarShowUnreadCount) }
+  private var headerRow: some View {
+    HStack(spacing: 2) {
+      Button {
+        toggleExpanded()
+      } label: {
+        Image(systemName: "chevron.right")
+          .font(.system(size: 10, weight: .semibold))
+          .foregroundStyle(VersoPalette.faint(isDark))
+          .rotationEffect(.degrees(expanded ? 90 : 0))
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: expanded)
+          .frame(width: 22, height: 22)
+          .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+              .fill(chevronHovered ? VersoPalette.sel(isDark).opacity(0.65) : .clear)
+          )
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .onHover { chevronHovered = $0 }
+      .accessibilityLabel("\(expanded ? "折叠" : "展开") \(folder.name)")
+
+      if app.renamingFolder == folder.id {
+        RenameField(initial: folder.name) { app.renameFolder(folder.id, to: $0) }
+      } else {
+        HStack(spacing: 4) {
+          Text(folder.name)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(VersoPalette.ink(isDark))
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Spacer(minLength: 4)
+          if !expanded {
+            UnreadBadge(count: folder.unread, showNumber: app.settings.sidebarShowUnreadCount)
+          }
+        }
+        .padding(.leading, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { toggleExpanded() }
+        .onTapGesture(count: 1) { app.select(.folder(folder.id)) }
       }
     }
+    .padding(.leading, 4)
+    .padding(.trailing, 10)
+    .frame(height: 26)
+    .background(
+      RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .fill(active ? VersoPalette.sel(isDark) : hovered ? VersoPalette.sel(isDark).opacity(0.5) : .clear)
+    )
+    .overlay {
+      if targeted {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .strokeBorder(accent.color(dark: isDark), lineWidth: 1.5)
+      }
+    }
+    .onHover { hovered = $0 }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+    .dropDestination(for: String.self) { items, _ in
+      FeedDrag.ids(items).forEach { app.moveFeed($0, to: folder.id) }
+      return true
+    } isTargeted: { targeted = $0 }
+    .contextMenu { menu }
   }
 
   @ViewBuilder private var menu: some View {
@@ -56,88 +110,50 @@ struct FolderSection: View {
 struct FeedRow: View {
   let app: AppStore
   let feed: FeedRowModel
+  var indented: Bool = false
+
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoReduceMotion) private var reduceMotion
+  @State private var hovered = false
+
+  private var isDark: Bool { scheme == .dark }
+  private var active: Bool { app.selection == .feed(feed.id) }
 
   var body: some View {
-    HStack(spacing: 8) {
-      FeedIcon(title: feed.title, iconURL: feed.iconURL, size: 16)
-      Text(feed.title).lineLimit(1).foregroundStyle(feed.errorMessage == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.red))
-      if feed.errorMessage != nil {
-        Image(systemName: "xmark.circle.fill").foregroundStyle(.red).imageScale(.small).accessibilityLabel("刷新失败")
+    Button {
+      app.select(.feed(feed.id))
+    } label: {
+      HStack(spacing: 8) {
+        FeedIcon(title: feed.title, iconURL: feed.iconURL, size: 16)
+        Text(feed.title)
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(VersoPalette.ink(isDark))
+          .lineLimit(1)
+          .truncationMode(.tail)
+        if feed.errorMessage != nil {
+          Image(systemName: "exclamationmark.circle.fill")
+            .font(.system(size: 12))
+            .foregroundStyle(VersoPalette.danger(isDark))
+            .accessibilityLabel("刷新失败")
+        }
+        Spacer(minLength: 4)
+        UnreadBadge(count: feed.unread, showNumber: app.settings.sidebarShowUnreadCount)
       }
-      Spacer(minLength: 4)
-      UnreadBadge(count: feed.unread, showNumber: app.settings.sidebarShowUnreadCount)
+      .padding(.leading, indented ? 28 : 10)
+      .padding(.trailing, 10)
+      .frame(height: 26)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(active ? VersoPalette.sel(isDark) : hovered ? VersoPalette.sel(isDark).opacity(0.5) : .clear)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
-    .contentShape(.rect)
-    // 直接把 toolTip 挂到所属 NSTableCellView：SwiftUI List + draggable 下 .help() 不触发
-    .background(RowToolTip(text: feed.errorMessage ?? feed.title))
-    .tag(SidebarItem.feed(feed.id))
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
+    .help(feed.errorMessage ?? feed.title)
     .draggable(FeedDrag.payload(feed.id))
     .contextMenu { FeedMenu(app: app, feed: feed) }
-  }
-}
-
-/// 把原生 toolTip 直接设在所属 NSTableCellView 上，绕开 SwiftUI List + draggable 吞掉 .help() 的问题。
-private struct RowToolTip: NSViewRepresentable {
-  let text: String?
-
-  func makeNSView(context: Context) -> ToolTipHostView {
-    let view = ToolTipHostView()
-    view.text = text
-    return view
-  }
-
-  func updateNSView(_ nsView: ToolTipHostView, context: Context) {
-    nsView.text = text
-    nsView.apply()
-  }
-
-  static func dismantleNSView(_ nsView: ToolTipHostView, coordinator: ()) {
-    nsView.clear()
-  }
-}
-
-private final class ToolTipHostView: NSView {
-  var text: String?
-  private weak var targetView: NSView?
-
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-  override func viewWillMove(toSuperview newSuperview: NSView?) {
-    if newSuperview == nil { clear() }
-    super.viewWillMove(toSuperview: newSuperview)
-  }
-
-  override func viewDidMoveToSuperview() {
-    super.viewDidMoveToSuperview()
-    apply()
-  }
-
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    apply()
-  }
-
-  func apply() {
-    let target = enclosingCellView()
-    if targetView !== target {
-      targetView?.toolTip = nil
-      targetView = target
-    }
-    if target?.toolTip != text { target?.toolTip = text }
-  }
-
-  func clear() {
-    targetView?.toolTip = nil
-    targetView = nil
-  }
-
-  private func enclosingCellView() -> NSView? {
-    var current = superview
-    while let view = current {
-      if view is NSTableCellView || view is NSTableRowView { return view }
-      current = view.superview
-    }
-    return nil
   }
 }
 
@@ -179,6 +195,7 @@ struct RenameField: View {
   var body: some View {
     TextField("文件夹名称", text: $text)
       .textFieldStyle(.roundedBorder)
+      .controlSize(.small)
       .focused($focused)
       .onAppear {
         text = initial

@@ -1,5 +1,5 @@
-// 阅读页的翻译界面（Reader.tsx 顶栏与横幅）：显示方式切换、状态与进度、翻译 / 继续 / 停止 / 重试失败段落、
-// NO_KEY / AUTH / BALANCE 横幅、超长文 / 重新翻译 / 清除译文的确认框。数据都来自 ReaderStore。
+// 阅读页的翻译界面（路线 A）：软强调色胶囊「翻译 / 继续翻译」、不可译文章自动隐藏、
+// 紧凑「对照 / 译文 / 原文」切换、2pt 极细贴边进度线、横幅与确认框。
 
 import SwiftUI
 import VersoModels
@@ -9,12 +9,21 @@ struct TranslationToolbarItems: View {
   let reader: ReaderStore
   let showTokenEstimate: Bool
 
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  private var isDark: Bool { scheme == .dark }
+
   var body: some View {
     if reader.article != nil {
       HStack(spacing: 6) {
         if reader.hasSome { modeButton }
         if reader.status == .doneWithFailures { failures }
-        if reader.status == .running { running } else if showStart { startButton }
+        if reader.status == .running {
+          running
+        } else if showStart && reader.translatable {
+          startButton
+        }
       }
       .fixedSize()
     }
@@ -26,34 +35,64 @@ struct TranslationToolbarItems: View {
 
   private var modeButton: some View {
     let m = reader.mode
-    return Button { reader.cycleMode() } label: { Label(m.label, systemImage: "character.book.closed").labelStyle(.titleAndIcon) }
-      .help("点按切换显示方式，下一个：\(m.next.label)")
-      .accessibilityLabel("显示方式：\(m.label)，点按切换")
+    return Button {
+      reader.cycleMode()
+    } label: {
+      HStack(spacing: 4) {
+        Image(systemName: "translate").font(.system(size: 12.5))
+        Text(m.label)
+      }
+    }
+    .buttonStyle(.verso(.secondary, size: .sm))
+    .help("点按切换显示方式，下一个：\(m.next.label)")
+    .accessibilityLabel("显示方式：\(m.label)，点按切换")
   }
 
   private var failures: some View {
     HStack(spacing: 6) {
-      Text("\(reader.counts.failed) 段翻译失败").font(.caption).foregroundStyle(.red)
-      Button("重试失败的段落") { reader.start(.retryFailed) }
+      Text("\(reader.counts.failed) 段翻译失败")
+        .font(.system(size: 12))
+        .foregroundStyle(VersoPalette.danger(isDark))
+      Button("重试失败段落") { reader.start(.retryFailed) }
+        .buttonStyle(.verso(.secondary, size: .sm))
     }
   }
 
   private var running: some View {
     HStack(spacing: 6) {
-      ProgressView().controlSize(.small)
-      Text("正在翻译 \(reader.counts.done)/\(reader.counts.total) 段").font(.callout).monospacedDigit()
-      Button("停止") { reader.stop() }.help("停止后，已翻好的段落会保留")
+      HStack(spacing: 6) {
+        ProgressView().controlSize(.small).scaleEffect(0.7)
+        Text("正在翻译 \(reader.counts.done)/\(reader.counts.total) 段")
+          .font(.system(size: 12, weight: .medium).monospacedDigit())
+          .foregroundStyle(accent.strongColor(dark: isDark))
+      }
+      .padding(.horizontal, 11)
+      .frame(height: 28)
+      .background(accent.softColor(dark: isDark), in: Capsule())
+
+      Button("停止") { reader.stop() }
+        .buttonStyle(.verso(.secondary, size: .sm))
+        .help("停止后，已翻好的段落会保留")
     }
     .accessibilityElement(children: .combine)
   }
 
   @ViewBuilder private var startButton: some View {
-    if let text = remainingText { Text(text).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-    Button { reader.translate() } label: {
-      Label(reader.hasSome ? "继续翻译" : "翻译", systemImage: "translate").labelStyle(.titleAndIcon)
+    if let text = remainingText {
+      Text(text)
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(VersoPalette.faint(isDark))
+        .padding(.trailing, 2)
     }
-    .disabled(!reader.translatable)
-    .help(reader.translatable ? "" : reader.sourceIsChinese ? "这篇文章是中文的，不需要翻译" : "这篇文章没有需要翻译的英文段落")
+    Button {
+      reader.translate()
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: "translate").font(.system(size: 13))
+        Text(reader.hasSome ? "继续翻译" : "翻译")
+      }
+    }
+    .buttonStyle(.verso(.soft, size: .sm))
   }
 
   /// 部分已译时总显示「剩 N 段」；预计 tokens 只在设置打开「显示预计 tokens」时显示
@@ -68,29 +107,33 @@ struct TranslationToolbarItems: View {
 /// 「更多操作」菜单里的翻译项
 struct TranslationMenuItems: View {
   let reader: ReaderStore
-  let showTokenEstimate: Bool
 
   var body: some View {
     let disabled = !reader.hasSome || reader.status == .running
-    Button(showTokenEstimate && reader.hasSome ? "重新翻译（约 \(TokenText.format(reader.retranslateTokens)) tokens）…" : "重新翻译…") {
-      reader.confirmRetranslate = true
-    }
-    .disabled(disabled)
+    Button("重新翻译…") { reader.confirmRetranslate = true }.disabled(disabled)
     Button("清除译文…") { reader.confirmClear = true }.disabled(disabled)
     Divider()
   }
 }
 
-/// 顶栏下方的细进度条
+/// 顶栏底部的 2pt 极细强调色进度线（对齐原版 h-0.5 bg-accent）
 struct TranslationProgressBar: View {
   let reader: ReaderStore
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+  @Environment(\.versoReduceMotion) private var reduceMotion
 
   var body: some View {
     if reader.status == .running, reader.counts.total > 0 {
-      ProgressView(value: Double(reader.counts.done), total: Double(reader.counts.total))
-        .progressViewStyle(.linear)
-        .controlSize(.mini)
-        .accessibilityHidden(true)
+      let ratio = min(1.0, max(0.0, Double(reader.counts.done) / Double(reader.counts.total)))
+      GeometryReader { geo in
+        Rectangle()
+          .fill(accent.color(dark: scheme == .dark))
+          .frame(width: geo.size.width * ratio, height: 2)
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: ratio)
+      }
+      .frame(height: 2)
+      .accessibilityHidden(true)
     }
   }
 }
@@ -100,6 +143,10 @@ struct TranslationBanner: View {
   let reader: ReaderStore
   let error: VersoError
   @Environment(\.openSettings) private var openSettings
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  private var isDark: Bool { scheme == .dark }
 
   private var info: (title: String, body: String, action: String, danger: Bool) {
     switch error.code {
@@ -111,19 +158,30 @@ struct TranslationBanner: View {
 
   var body: some View {
     let i = info
-    HStack(alignment: .top, spacing: 10) {
-      Image(systemName: "exclamationmark.circle").foregroundStyle(i.danger ? .red : Color.accentColor)
+    HStack(alignment: .center, spacing: 12) {
+      Image(systemName: "exclamationmark.circle")
+        .font(.system(size: 16))
+        .foregroundStyle(i.danger ? VersoPalette.danger(isDark) : accent.color(dark: isDark))
       VStack(alignment: .leading, spacing: 2) {
-        Text(i.title).font(.callout.weight(.semibold))
-        Text(i.body).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(i.title)
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(VersoPalette.ink(isDark))
+        Text(i.body)
+          .font(.system(size: 12.5))
+          .foregroundStyle(VersoPalette.muted(isDark))
+          .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 8)
       Button(i.action) { act() }
-      Button { reader.dismissBanner() } label: { Image(systemName: "xmark") }
-        .buttonStyle(.borderless).help("关闭提示").accessibilityLabel("关闭提示")
+        .buttonStyle(.verso(.secondary, size: .sm))
+      VersoIconButton(systemImage: "xmark", helpText: "关闭提示", size: 26, iconSize: 12) {
+        reader.dismissBanner()
+      }
     }
-    .padding(.horizontal, 16).padding(.vertical, 10)
-    .background((i.danger ? Color.red : Color.accentColor).opacity(0.10))
+    .padding(.leading, 22)
+    .padding(.trailing, 14)
+    .padding(.vertical, 11)
+    .background(i.danger ? VersoPalette.dangerSoft(isDark) : accent.softColor(dark: isDark))
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isStaticText)
   }

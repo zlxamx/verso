@@ -1,6 +1,5 @@
-// 文章列表的 NSTableView 封装（方案 §5.3 的回退方案，S0-07 实测 SwiftUI List 换 50 行要 93–135 ms）。
+// 文章列表的 NSTableView 封装（路线 A：强制 overlay 沉浸滚动条、通栏选中态、鼠标悬停高亮与 0.5pt 极淡分隔线）。
 // 只为可见行建视图（NSHostingView 承载 SwiftUI 行视图并复用）；行高自动。
-// 刷新后插入新文章时按「第一个可见行」做偏移补偿，选中和看到的内容不动。
 
 import AppKit
 import SwiftUI
@@ -17,11 +16,13 @@ struct ArticleTableView: NSViewRepresentable {
   var onRendered: (Int) -> Void = { _ in }
   /// 屏幕上的行（列表标题翻译用）
   var onVisible: ([Int64]) -> Void = { _ in }
+  /// 列表是否滚动离开顶部（用于显隐 52pt 顶栏底部分隔线）
+  var onScrolled: (Bool) -> Void = { _ in }
   let menu: (ArticleRowModel) -> [ContextMenuItem]
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
-  func makeNSView(context: Context) -> NSScrollView {
+  func makeNSView(context: Context) -> OverlayNSScrollView {
     let table = ArticleNSTableView()
     table.headerView = nil
     table.style = .plain
@@ -31,7 +32,7 @@ struct ArticleTableView: NSViewRepresentable {
     table.backgroundColor = .clear
     table.selectionHighlightStyle = .regular
     table.allowsEmptySelection = true
-    table.focusRingType = .default
+    table.focusRingType = .none
     table.setAccessibilityLabel("文章列表")
     let column = NSTableColumn(identifier: .init("row"))
     column.resizingMask = .autoresizingMask
@@ -42,16 +43,18 @@ struct ArticleTableView: NSViewRepresentable {
     table.delegate = c
     table.target = c
     table.doubleAction = #selector(Coordinator.doubleClicked)
+    table.onHoverRowChanged = { [weak c] oldRow, newRow in
+      c?.hoverChanged(from: oldRow, to: newRow)
+    }
     let menu = NSMenu()
     menu.delegate = c
     table.menu = menu
     c.table = table
 
-    let scroll = NSScrollView()
+    let scroll = OverlayNSScrollView()
     scroll.documentView = table
     scroll.hasVerticalScroller = true
-    scroll.autohidesScrollers = true
-    scroll.drawsBackground = false
+    scroll.hasHorizontalScroller = false
     scroll.contentView.postsBoundsChangedNotifications = true
     NotificationCenter.default.addObserver(c, selector: #selector(Coordinator.scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     c.parent = self
@@ -59,7 +62,7 @@ struct ArticleTableView: NSViewRepresentable {
     return scroll
   }
 
-  func updateNSView(_ nsView: NSScrollView, context: Context) {
+  func updateNSView(_ nsView: OverlayNSScrollView, context: Context) {
     context.coordinator.parent = self
     context.coordinator.apply(self, force: false)
   }
@@ -67,12 +70,14 @@ struct ArticleTableView: NSViewRepresentable {
   @MainActor
   final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     var parent: ArticleTableView!
-    weak var table: NSTableView?
+    weak var table: ArticleNSTableView?
     private var rows: [ArticleRowModel] = []
     private var generation = -1
     private var skim = false
     private var syncingSelection = false
     private var lastVisible: [Int64] = []
+    private var lastScrolled = false
+    private var hoveredRow = -1
 
     /// 正在执行 NSTableView 的委托回调时为 true：这期间不能改表格（AppKit 会报「reentrant operation」）
     private var inCallback = false
@@ -89,6 +94,7 @@ struct ArticleTableView: NSViewRepresentable {
         let modeChanged = p.skim != skim
         generation = p.generation
         skim = p.skim
+        hoveredRow = -1
         table.rowHeight = skim ? 36 : 96
         table.reloadData()
         if modeChanged { scrollToSelection(center: true) } else { table.scroll(.zero) }
@@ -105,6 +111,21 @@ struct ArticleTableView: NSViewRepresentable {
       }
       syncSelection(p.selectedId)
       DispatchQueue.main.async { [weak self] in self?.scrolled() }
+    }
+
+    func hoverChanged(from oldRow: Int, to newRow: Int) {
+      hoveredRow = newRow
+      guard let table else { return }
+      for idx in [oldRow, newRow] where idx >= 0 && idx < rows.count {
+        if let rv = table.rowView(atRow: idx, makeIfNecessary: false) as? ArticleRowBackground {
+          rv.isHovered = (idx == newRow)
+        }
+        if skim, let cell = table.view(atColumn: 0, row: idx, makeIfNecessary: false) as? HostingCell<SkimRowView> {
+          let r = rows[idx]
+          let id = r.id
+          cell.set(SkimRowView(row: r, selected: table.selectedRow == idx, hovered: idx == newRow, onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
+        }
+      }
     }
 
     /// 刷新合并：已有行顺序不变、只插入新行。记住第一个可见的旧行在视口里的位置，插入后恢复
@@ -133,8 +154,9 @@ struct ArticleTableView: NSViewRepresentable {
 
     private func syncSelection(_ id: Int64?) {
       guard let table else { return }
+      let prev = table.selectedRow
       let index = id.flatMap { id in rows.firstIndex { $0.id == id } }
-      guard table.selectedRow != (index ?? -1) else { return }
+      guard prev != (index ?? -1) else { return }
       syncingSelection = true
       if let index {
         table.selectRowIndexes([index], byExtendingSelection: false)
@@ -143,6 +165,22 @@ struct ArticleTableView: NSViewRepresentable {
         table.deselectAll(nil)
       }
       syncingSelection = false
+      refreshSelectionAdjacents(old: prev, new: index ?? -1)
+    }
+
+    private func refreshSelectionAdjacents(old: Int, new: Int) {
+      guard let table else { return }
+      let candidates = Set([old - 1, old, new - 1, new].filter { $0 >= 0 && $0 < rows.count })
+      for idx in candidates {
+        if let rv = table.rowView(atRow: idx, makeIfNecessary: false) as? ArticleRowBackground {
+          rv.needsDisplay = true
+        }
+        if skim, let cell = table.view(atColumn: 0, row: idx, makeIfNecessary: false) as? HostingCell<SkimRowView> {
+          let r = rows[idx]
+          let id = r.id
+          cell.set(SkimRowView(row: r, selected: table.selectedRow == idx, hovered: hoveredRow == idx, onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
+        }
+      }
     }
 
     private func scrollToSelection(center: Bool) {
@@ -158,27 +196,43 @@ struct ArticleTableView: NSViewRepresentable {
       inCallback = true
       defer { inCallback = false }
       let r = rows[row]
-      // 选中背景是浅灰（ArticleRowBackground），行内颜色不随选中变化
-      let selected = false
+      let selected = tableView.selectedRow == row
       if skim {
         let id = r.id
         let cell = HostingCell<SkimRowView>.make(in: tableView, id: "skim")
-        cell.set(SkimRowView(row: r, selected: selected, onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
+        cell.set(SkimRowView(row: r, selected: selected, hovered: hoveredRow == row, onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
         return cell
       }
       let cell = HostingCell<ArticleRowView>.make(in: tableView, id: "row")
-      cell.set(ArticleRowView(row: r, selected: selected))
+      cell.set(ArticleRowView(row: r))
       return cell
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-      tableView.makeView(withIdentifier: .init("rowView"), owner: nil) as? ArticleRowBackground
+      let rv = tableView.makeView(withIdentifier: .init("rowView"), owner: nil) as? ArticleRowBackground
         ?? { let v = ArticleRowBackground(); v.identifier = .init("rowView"); return v }()
+      rv.isHovered = (row == hoveredRow)
+      return rv
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
       guard !syncingSelection, let table else { return }
       let row = table.selectedRow
+      for idx in max(0, row - 2)..<min(rows.count, row + 2) {
+        if let rv = table.rowView(atRow: idx, makeIfNecessary: false) as? ArticleRowBackground {
+          rv.needsDisplay = true
+        }
+      }
+      if skim {
+        let visible = table.rows(in: table.visibleRect)
+        for idx in visible.location..<min(rows.count, visible.location + visible.length) {
+          if let cell = table.view(atColumn: 0, row: idx, makeIfNecessary: false) as? HostingCell<SkimRowView> {
+            let r = rows[idx]
+            let id = r.id
+            cell.set(SkimRowView(row: r, selected: idx == row, hovered: idx == hoveredRow, onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
+          }
+        }
+      }
       let id = row >= 0 && row < rows.count ? rows[row].id : nil
       let onSelect = parent.onSelect
       DispatchQueue.main.async { onSelect(id) }
@@ -192,7 +246,14 @@ struct ArticleTableView: NSViewRepresentable {
     }
 
     @objc func scrolled() {
-      guard let table, let scroll = table.enclosingScrollView, !rows.isEmpty else { return }
+      guard let table, let scroll = table.enclosingScrollView else { return }
+      let isScrolled = scroll.contentView.bounds.origin.y > 10
+      if isScrolled != lastScrolled {
+        lastScrolled = isScrolled
+        let onScrolled = parent.onScrolled
+        DispatchQueue.main.async { onScrolled(isScrolled) }
+      }
+      guard !rows.isEmpty else { return }
       let visible = table.rows(in: scroll.contentView.bounds)
       if visible.location + visible.length >= rows.count - 10 {
         let onLoadMore = parent.onLoadMore
@@ -216,15 +277,35 @@ struct ArticleTableView: NSViewRepresentable {
   }
 }
 
-/// 选中背景：用系统的「未强调」灰色（与 Electron 版的 bg-sel 接近），文字颜色不反白
+/// 通栏选中态 + 鼠标悬停态 + 0.5pt 极淡底部分隔线（对齐 Folo / 原版 ArticleList.tsx）
 final class ArticleRowBackground: NSTableRowView {
+  var isHovered = false {
+    didSet { if oldValue != isHovered { needsDisplay = true } }
+  }
+
   override var isEmphasized: Bool {
     get { false }
     set {}
   }
+
+  private var isDark: Bool {
+    effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+  }
+
   override func drawSelection(in dirtyRect: NSRect) {
-    NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+    VersoPalette.nsSel(isDark).setFill()
+    bounds.fill()
+  }
+
+  override func drawBackground(in dirtyRect: NSRect) {
+    if isHovered && !isSelected {
+      VersoPalette.nsHover(isDark).setFill()
+      bounds.fill()
+    }
+    if !isSelected && !isNextRowSelected {
+      VersoPalette.nsLine(isDark).setFill()
+      NSRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
+    }
   }
 }
 
@@ -256,8 +337,44 @@ final class HostingCell<Content: View & Equatable>: NSTableCellView {
   }
 }
 
-/// 列表里 J/K 之外的方向键、回车交给系统；空格交给全局快捷键（翻页）
+/// 支持鼠标悬停行追踪；空格交给全局快捷键（翻页）
 final class ArticleNSTableView: NSTableView {
+  var onHoverRowChanged: ((Int, Int) -> Void)?
+  private var trackedRow = -1
+  private var trackingArea: NSTrackingArea?
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let trackingArea { removeTrackingArea(trackingArea) }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    trackingArea = area
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    let point = convert(event.locationInWindow, from: nil)
+    let next = row(at: point)
+    updateHoveredRow(next)
+    super.mouseMoved(with: event)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    updateHoveredRow(-1)
+    super.mouseExited(with: event)
+  }
+
+  private func updateHoveredRow(_ next: Int) {
+    guard next != trackedRow else { return }
+    let old = trackedRow
+    trackedRow = next
+    onHoverRowChanged?(old, next)
+  }
+
   override func keyDown(with event: NSEvent) {
     if event.charactersIgnoringModifiers == " " { return nextResponder?.keyDown(with: event) ?? () }
     super.keyDown(with: event)

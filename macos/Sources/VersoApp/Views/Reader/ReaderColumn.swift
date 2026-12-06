@@ -1,5 +1,5 @@
-// 正文栏：单例 WKWebView（ReaderBridge 持有，视图重建不重新加载页面）+ 工具栏。
-// 没选文章时盖一层占位；换文章时旧文章留着直到新文章上屏，不白屏。翻译的横幅、按钮、进度条、确认框在 TranslationControls.swift。
+// 正文栏（路线 A）：52pt 无边框扁平顶栏（滚动吸顶标题 + 阅读进度百分比 + 软胶囊翻译入口 + 透明图标按钮 + 2pt 极细进度线）
+// + 单例 WKWebView（ReaderBridge 持有，视图重建不重新加载页面）。
 
 import SwiftUI
 import VersoModels
@@ -7,31 +7,146 @@ import WebKit
 
 struct ReaderColumn: View {
   let app: AppStore
+  @Environment(\.colorScheme) private var scheme
+
   private var reader: ReaderStore { app.reader }
+  private var isDark: Bool { scheme == .dark }
 
   var body: some View {
     VStack(spacing: 0) {
+      headerBar
       if let banner = reader.banner, reader.article != nil {
         TranslationBanner(reader: reader, error: banner)
-        Divider()
+        Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
       }
-      if let audio = reader.audioURL {
-        OpenAudioBar(url: audio)
-        Divider()
-      }
-      ZStack(alignment: .top) {
+      ZStack {
+        VersoPalette.bg(isDark)
         if reader.bridgeCreated {
           ReaderWebView(bridge: reader.bridge)
             .opacity(reader.article == nil ? 0 : 1)
             .accessibilityLabel("正文")
         }
         placeholder
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .background(VersoPalette.bg(isDark))
+    .modifier(TranslationDialogs(reader: reader))
+  }
+
+  private var displayTitle: String {
+    guard let a = reader.article else { return "" }
+    if ArticleListStore.isUntitled(a.item.title) {
+      let s = String(a.item.snippet.prefix(60))
+      return s.isEmpty ? (reader.feed?.title ?? "") : s
+    }
+    if reader.mode == .zh, let zh = reader.titleZh, !zh.isEmpty { return zh }
+    return a.item.title
+  }
+
+  private var headerBar: some View {
+    HStack(spacing: 12) {
+      stickyTitle
+      if let a = reader.article {
+        actionControls(for: a)
+      }
+    }
+    .padding(.leading, 22)
+    .padding(.trailing, 14)
+    .frame(height: 52)
+    .background(WindowDragArea())
+    .overlay(alignment: .bottom) {
+      ZStack(alignment: .bottom) {
+        Rectangle()
+          .fill(reader.article != nil && reader.headerSticky ? VersoPalette.line(isDark).opacity(0.75) : .clear)
+          .frame(height: 1)
         TranslationProgressBar(reader: reader)
       }
     }
-    // S5-06：正文栏工具栏（7 个按钮，建和排版要占第一帧上百毫秒）等列表上屏、WKWebView 建好后再放出
-    .toolbar { if reader.bridgeCreated { ReaderToolbar(app: app) } }
-    .modifier(TranslationDialogs(reader: reader))
+  }
+
+  private var stickyTitle: some View {
+    let show = reader.article != nil && reader.headerSticky && !displayTitle.isEmpty
+    return HStack(spacing: 8) {
+      if let feed = reader.feed {
+        FeedIcon(title: feed.title, iconURL: feed.iconUrl.flatMap(URL.init(string:)), size: 16)
+      }
+      Text(displayTitle)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(VersoPalette.ink(isDark))
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Text("\(reader.scrollPercent)%")
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(VersoPalette.faint(isDark))
+        .fixedSize()
+    }
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    .opacity(show ? 1 : 0)
+    .offset(y: show ? 0 : 4)
+    .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: show)
+    .allowsHitTesting(false)
+  }
+
+  @ViewBuilder
+  private func actionControls(for a: Article) -> some View {
+    HStack(spacing: 4) {
+      TranslationToolbarItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
+
+      if reader.hasSome || reader.translatable || reader.status == .running || reader.status == .doneWithFailures {
+        Rectangle()
+          .fill(VersoPalette.line(isDark))
+          .frame(width: 1, height: 16)
+          .padding(.horizontal, 4)
+      }
+
+      HStack(spacing: 2) {
+        VersoIconButton(
+          systemImage: a.item.isRead ? "circle" : "record.circle",
+          helpText: a.item.isRead ? "标为未读（M）" : "标为已读（M）",
+          active: !a.item.isRead
+        ) {
+          app.list.toggleRead(a.id)
+        }
+
+        VersoIconButton(
+          systemImage: a.item.isStarred ? "star.fill" : "star",
+          helpText: a.item.isStarred ? "取消星标（S）" : "添加星标（S）",
+          active: a.item.isStarred
+        ) {
+          app.list.toggleStar(a.id)
+        }
+
+        VersoIconButton(
+          systemImage: "doc.text",
+          helpText: a.isFullText ? "重新抓取全文" : "抓取全文",
+          active: a.isFullText,
+          loading: reader.fetchingFullText
+        ) {
+          reader.fetchFullText()
+        }
+        .disabled(a.url == nil || reader.fetchingFullText)
+
+        VersoIconButton(
+          systemImage: "safari",
+          helpText: "在浏览器中打开（V）"
+        ) {
+          app.openExternal(a.url)
+        }
+        .disabled(a.url == nil)
+
+        VersoIconButton(
+          systemImage: "link",
+          helpText: "复制链接"
+        ) {
+          app.copyArticleLink(a.id)
+        }
+        .disabled(a.url == nil)
+
+        ReaderMoreMenuButton(app: app, article: a)
+      }
+    }
+    .fixedSize()
   }
 
   @ViewBuilder private var placeholder: some View {
@@ -47,21 +162,45 @@ struct ReaderColumn: View {
   }
 }
 
-/// 带音频的文章：用系统默认播放器打开音频（播客播放推迟，用户决定 2026-12）
-private struct OpenAudioBar: View {
-  let url: URL
+private struct ReaderMoreMenuButton: View {
+  let app: AppStore
+  let article: Article
+
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovered = false
+
+  private var isDark: Bool { scheme == .dark }
+  private var reader: ReaderStore { app.reader }
 
   var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "waveform").foregroundStyle(.secondary).accessibilityHidden(true)
-      Text("这篇文章带有音频").foregroundStyle(.secondary)
-      Spacer()
-      Button("用默认播放器打开音频") { NSWorkspace.shared.open(url) }
-        .help(url.absoluteString)
+    Menu {
+      TranslationMenuItems(reader: reader)
+      if !ArticleListStore.isUntitled(article.item.title) {
+        Button("复制标题") { app.copy(article.item.title, done: "已复制标题") }
+      }
+      Button("导出为 PDF…") { app.exportPDF() }.disabled(app.exportingPDF)
+      if let feed = reader.feed {
+        Divider()
+        Button("查看「\(feed.title)」全部文章") { app.select(.feed(feed.id)) }
+        Button("编辑订阅…") { app.editingFeed = feed }
+      }
+    } label: {
+      Image(systemName: "ellipsis")
+        .font(.system(size: 15, weight: .regular))
+        .foregroundStyle(hovered ? VersoPalette.ink(isDark) : VersoPalette.muted(isDark))
+        .frame(width: 30, height: 30)
+        .background(
+          RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(hovered ? VersoPalette.sel(isDark).opacity(0.65) : .clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
-    .font(.callout)
-    .padding(.horizontal, 16)
-    .padding(.vertical, 8)
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .frame(width: 30, height: 30)
+    .onHover { hovered = $0 }
+    .help("更多操作")
+    .accessibilityLabel("更多操作")
   }
 }
 
@@ -70,65 +209,4 @@ struct ReaderWebView: NSViewRepresentable {
   let bridge: ReaderBridge
   func makeNSView(context: Context) -> WKWebView { bridge.webView }
   func updateNSView(_ nsView: WKWebView, context: Context) {}
-}
-
-private struct ReaderToolbar: ToolbarContent {
-  let app: AppStore
-  private var reader: ReaderStore { app.reader }
-
-  var body: some ToolbarContent {
-    // 没打开文章时也放出（禁用的）按钮，工具栏布局不跳动
-    ToolbarItem(placement: .primaryAction) {
-      TranslationToolbarItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
-    }
-    ToolbarItemGroup(placement: .primaryAction) {
-      let a = reader.article
-      Button { if let a { app.list.toggleRead(a.id) } } label: {
-        Label(a?.item.isRead == false ? "标为已读" : "标为未读", systemImage: a?.item.isRead == false ? "circle.inset.filled" : "circle")
-      }
-      .help(a?.item.isRead == false ? "标为已读（M）" : "标为未读（M）")
-      .disabled(a == nil)
-      Button { if let a { app.list.toggleStar(a.id) } } label: {
-        Label(a?.item.isStarred == true ? "取消星标" : "添加星标", systemImage: a?.item.isStarred == true ? "star.fill" : "star")
-      }
-      .help(a?.item.isStarred == true ? "取消星标（S）" : "添加星标（S）")
-      .disabled(a == nil)
-      fullTextButton(a)
-      Button { app.openExternal(a?.url) } label: { Label("在浏览器中打开", systemImage: "safari") }
-        .help("在浏览器中打开（V）").disabled(a?.url == nil)
-      Button { if let a { app.copyArticleLink(a.id) } } label: { Label("复制链接", systemImage: "link") }
-        .help("复制链接").disabled(a?.url == nil)
-      moreMenu(a)
-    }
-  }
-
-  @ViewBuilder private func fullTextButton(_ a: Article?) -> some View {
-    let label = a?.isFullText == true ? "重新抓取全文" : "抓取全文"
-    Button { reader.fetchFullText() } label: {
-      if reader.fetchingFullText { ProgressView().controlSize(.small) } else { Label(label, systemImage: "doc.text") }
-    }
-    .help(label).accessibilityLabel(label)
-    .disabled(a?.url == nil || reader.fetchingFullText)
-  }
-
-  private func moreMenu(_ a: Article?) -> some View {
-    Menu {
-      TranslationMenuItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
-      if let a, !ArticleListStore.isUntitled(a.item.title) {
-        Button("复制标题") { app.copy(a.item.title, done: "已复制标题") }
-      }
-      Button(reader.fetchingFullText ? "正在抓取全文…" : (a?.isFullText == true ? "重新抓取全文" : "抓取全文")) { reader.fetchFullText() }
-        .disabled(a?.url == nil || reader.fetchingFullText)
-      Button("导出 PDF…") { app.exportPDF() }.disabled(app.exportingPDF)
-      Divider()
-      if let feed = reader.feed {
-        Button("查看「\(feed.title)」全部文章") { app.select(.feed(feed.id)) }
-        Button("编辑订阅…") { app.editingFeed = feed }
-      }
-    } label: {
-      Label("更多操作", systemImage: "ellipsis.circle")
-    }
-    .help("更多操作")
-    .disabled(a == nil)
-  }
 }

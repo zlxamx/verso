@@ -1,5 +1,4 @@
-// 设置 →「翻译」页（对应 src/renderer/src/features/settings/SettingsDialog.tsx 的 Translation）。
-// 管理 API Key、接口地址、模型、连接测试、译文风格、引用样式、tokens 预估与列表标题设置。
+// 设置 →「翻译」页：原生 macOS 分组表单，保留 API Key 折叠态与保存后自动测连。
 
 import SwiftUI
 import VersoModels
@@ -8,6 +7,7 @@ struct TranslationSettingsView: View {
   let app: AppStore
 
   @State private var keyStatus = ApiKeyStatus(configured: false, masked: nil)
+  @State private var editingKey = false
   @State private var keyDraft = ""
   @State private var savingKey = false
   @State private var keyError: String?
@@ -16,7 +16,7 @@ struct TranslationSettingsView: View {
   @State private var modelDraft = ""
   @State private var models = ["deepseek-flash", "deepseek-v4-pro"]
   @State private var loadingModels = false
-  @State private var modelsError: String?
+  @State private var modelsMessage: (text: String, isError: Bool)?
   @State private var testState: ConnectionTestState = .idle
   @FocusState private var focusedField: TranslationField?
 
@@ -27,6 +27,7 @@ struct TranslationSettingsView: View {
       TranslationTitlesSection(settings: app.settings, update: app.updateSettings)
     }
     .formStyle(.grouped)
+    .scrollIndicators(.never)
     .task { await loadInitial() }
     .onChange(of: app.settings.baseUrl) { _, next in
       if focusedField != .baseUrl { baseUrlDraft = next }
@@ -43,11 +44,11 @@ struct TranslationSettingsView: View {
   private var connectionSection: some View {
     Section("服务连接") {
       TranslationApiKeyRow(
-        status: keyStatus, keyDraft: $keyDraft, saving: savingKey, errorText: keyError,
-        onSave: saveKey, onClear: clearKey)
+        status: keyStatus, editing: $editingKey, keyDraft: $keyDraft, saving: savingKey, errorText: keyError,
+        onSave: saveKey, onCancel: cancelKey, onClear: clearKey)
       baseUrlRow
       TranslationModelRow(
-        modelDraft: $modelDraft, models: models, loading: loadingModels, configured: keyStatus.configured, errorText: modelsError,
+        modelDraft: $modelDraft, models: models, loading: loadingModels, configured: keyStatus.configured, message: modelsMessage,
         isFocused: $focusedField, onCommit: commitModel, onRefresh: refreshModels, onSelect: selectModel)
       TranslationTestRow(state: testState, configured: keyStatus.configured, onTest: runTest)
     }
@@ -74,13 +75,18 @@ struct TranslationSettingsView: View {
     modelDraft = app.settings.model
     do throws(VersoError) {
       keyStatus = try await app.apiKeyStatus()
+      editingKey = !keyStatus.configured
     } catch {
       keyError = error.message
     }
   }
 
   private func saveKey() {
-    let raw = keyDraft
+    let raw = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !raw.isEmpty else {
+      keyError = "请粘贴 API Key。"
+      return
+    }
     savingKey = true
     keyError = nil
     Task {
@@ -88,10 +94,18 @@ struct TranslationSettingsView: View {
       do throws(VersoError) {
         keyStatus = try await app.setApiKey(raw)
         keyDraft = ""
+        editingKey = false
+        runTest()
       } catch {
         keyError = error.message
       }
     }
+  }
+
+  private func cancelKey() {
+    editingKey = false
+    keyDraft = ""
+    keyError = nil
   }
 
   private func clearKey() {
@@ -102,6 +116,7 @@ struct TranslationSettingsView: View {
       do throws(VersoError) {
         keyStatus = try await app.clearApiKey()
         keyDraft = ""
+        editingKey = true
         testState = .idle
       } catch {
         keyError = error.message
@@ -128,14 +143,15 @@ struct TranslationSettingsView: View {
 
   private func refreshModels() {
     loadingModels = true
-    modelsError = nil
+    modelsMessage = nil
     Task {
       defer { loadingModels = false }
       do throws(VersoError) {
         let fetched = try await app.listModels()
         if !fetched.isEmpty { models = fetched }
+        modelsMessage = ("已拉取 \(fetched.count) 个模型。", false)
       } catch {
-        modelsError = error.message
+        modelsMessage = (error.message, true)
       }
     }
   }
@@ -148,7 +164,6 @@ struct TranslationSettingsView: View {
         let seconds = String(format: "%.1f", Double(res.latencyMs) / 1000)
         testState = .ok("连接正常，模型可用（\(seconds) 秒）")
       } catch {
-        // 与 SettingsDialog.tsx 的 runTest 相同的文案
         switch error.code {
         case .noKey: testState = .fail("还没有设置 API Key。")
         case .auth: testState = .fail("连接失败：API Key 未通过验证（401）。请检查 Key 和接口地址。")

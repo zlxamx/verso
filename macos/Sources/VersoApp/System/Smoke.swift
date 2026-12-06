@@ -14,6 +14,7 @@ enum Smoke {
     let env = ProcessInfo.processInfo.environment
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
     await waitUntil { app.list.loadedOnce && app.treeLoaded }
+    if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
     // VERSO_SMOKE_IDLE=1（S5 迁移演练）：只等列表上屏就退出，不打开文章（打开会标已读，改变计数）
     if env["VERSO_SMOKE_IDLE"] != nil {
       Log.info(String(format: "smoke 内存：启动后空闲 %.1f MB", footprintMB()))
@@ -215,9 +216,12 @@ enum Smoke {
     // cacheDisplay 画不出 WKWebView 的内容，单独截一张再叠上去
     let web = app.reader.bridge.webView
     if web.window != nil, let snap = try? await web.takeSnapshot(configuration: nil) {
+      let webInWin = web.convert(web.bounds, to: nil)
+      let contentInWin = content.convert(content.bounds, to: nil)
+      let rect = webInWin.offsetBy(dx: -contentInWin.minX, dy: -contentInWin.minY)
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-      snap.draw(in: web.convert(web.bounds, to: content))
+      snap.draw(in: rect)
       NSGraphicsContext.restoreGraphicsState()
     }
     let url = URL(filePath: output)

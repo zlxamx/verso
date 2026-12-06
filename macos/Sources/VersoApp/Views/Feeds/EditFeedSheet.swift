@@ -9,10 +9,12 @@ struct EditFeedSheet: View {
   let feeds: any FeedService
   let folderService: any FolderService
   let folders: [Folder]
+  var onRefresh: (() -> Void)? = nil
   let onSaved: (Feed) -> Void
   let onRemoved: (Feed) -> Void
 
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var scheme
 
   @State private var title: String
   @State private var folderId: Int64?
@@ -28,6 +30,7 @@ struct EditFeedSheet: View {
     feeds: any FeedService,
     folderService: any FolderService,
     folders: [Folder],
+    onRefresh: (() -> Void)? = nil,
     onSaved: @escaping (Feed) -> Void,
     onRemoved: @escaping (Feed) -> Void
   ) {
@@ -35,6 +38,7 @@ struct EditFeedSheet: View {
     self.feeds = feeds
     self.folderService = folderService
     self.folders = folders
+    self.onRefresh = onRefresh
     self.onSaved = onSaved
     self.onRemoved = onRemoved
     self._title = State(initialValue: feed.title)
@@ -78,10 +82,10 @@ struct EditFeedSheet: View {
 
   private var contentArea: some View {
     VStack(alignment: .leading, spacing: 16) {
-      feedSummaryCard
       if let lastError = feed.lastError {
-        errorBanner(message: "上次刷新失败：\(lastError.message)")
+        lastErrorBanner(message: lastError.message)
       }
+      feedSummaryCard
       primaryFieldsRow
       feedURLSection
       fullTextCard
@@ -95,8 +99,40 @@ struct EditFeedSheet: View {
     .padding(20)
   }
 
+  private func lastErrorBanner(message: String) -> some View {
+    let isDark = scheme == .dark
+    return HStack(alignment: .center, spacing: 12) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("最近一次刷新失败")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(VersoPalette.ink(isDark))
+        Text(message)
+          .font(.system(size: 12))
+          .foregroundStyle(VersoPalette.danger(isDark))
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+
+      if let onRefresh {
+        Button {
+          onRefresh()
+          dismiss()
+        } label: {
+          HStack(spacing: 4) {
+            Image(systemName: "arrow.clockwise").font(.system(size: 11))
+            Text("立即刷新")
+          }
+        }
+        .buttonStyle(.verso(.secondary, size: .sm))
+        .disabled(isBusy)
+      }
+    }
+    .padding(12)
+    .background(VersoPalette.dangerSoft(isDark), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+  }
+
   private var feedSummaryCard: some View {
     let displayTitle = isTitleEmpty ? feed.title : trimmedTitle
+    let updatedText = feed.lastFetchedAt.map { "上次更新：\(TimeText.relative($0))" } ?? "尚未抓取"
     return HStack(spacing: 12) {
       FeedIcon(
         title: displayTitle,
@@ -110,11 +146,10 @@ struct EditFeedSheet: View {
           .foregroundStyle(.primary)
           .lineLimit(1)
 
-        Text(feed.feedUrl)
+        Text(updatedText)
           .font(.caption)
           .foregroundStyle(.secondary)
           .lineLimit(1)
-          .textSelection(.enabled)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -241,8 +276,7 @@ struct EditFeedSheet: View {
         Button("保留") {
           isConfirmingDelete = false
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.verso(.secondary, size: .sm))
         .disabled(isDeleting)
 
         Button {
@@ -252,13 +286,12 @@ struct EditFeedSheet: View {
             if isDeleting {
               ProgressView()
                 .controlSize(.small)
+                .scaleEffect(0.75)
             }
             Text(isDeleting ? "正在取消订阅…" : "取消订阅")
           }
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.red)
-        .controlSize(.small)
+        .buttonStyle(.verso(.danger, size: .sm))
         .disabled(isBusy)
       }
       .padding(.top, 4)
@@ -292,14 +325,11 @@ struct EditFeedSheet: View {
 
   private var footerBar: some View {
     HStack(spacing: 10) {
-      Button {
+      Button("取消订阅") {
         isConfirmingDelete = true
         actionError = nil
-      } label: {
-        Text("取消订阅…")
-          .foregroundStyle(Color.red)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.verso(.dangerSoft, size: .md))
       .disabled(isBusy || isConfirmingDelete)
 
       Spacer()
@@ -307,6 +337,7 @@ struct EditFeedSheet: View {
       Button("取消") {
         dismiss()
       }
+      .buttonStyle(.verso(.secondary, size: .md))
       .keyboardShortcut(.cancelAction)
       .disabled(isBusy)
 
@@ -317,11 +348,12 @@ struct EditFeedSheet: View {
           if isSaving {
             ProgressView()
               .controlSize(.small)
+              .scaleEffect(0.75)
           }
           Text(isSaving ? "保存中…" : "保存")
         }
       }
-      .buttonStyle(.borderedProminent)
+      .buttonStyle(.verso(.primary, size: .md))
       .keyboardShortcut(.defaultAction)
       .disabled(isBusy || isTitleEmpty)
     }

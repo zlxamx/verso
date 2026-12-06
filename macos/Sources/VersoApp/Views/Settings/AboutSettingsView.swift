@@ -1,4 +1,4 @@
-// 关于设置视图：应用信息与版本号、快捷键一览、本地数据目录（对应 src/renderer/src/features/settings/SettingsDialog.tsx 的 About）
+// 关于设置视图：原生 macOS 分组表单。
 
 import SwiftUI
 
@@ -12,7 +12,7 @@ struct AboutSettingsView: View {
     ("V", "在浏览器中打开"),
     ("R", "刷新当前范围"),
     ("L", "速览模式"),
-    ("Return", "速览模式中打开文章"),
+    ("↩", "速览模式中打开文章"),
     ("Esc", "退出速览模式 / 关闭图片"),
     ("E", "编辑当前订阅"),
     ("Space", "正文向下翻页（Shift 向上）"),
@@ -30,6 +30,7 @@ struct AboutSettingsView: View {
       storageSection
     }
     .formStyle(.grouped)
+    .scrollIndicators(.never)
   }
 
   private var appInfoSection: some View {

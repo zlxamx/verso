@@ -20,6 +20,7 @@ struct OPMLImportPanel: View {
       HStack {
         Spacer()
         Button("取消", role: .cancel, action: app.cancelOPMLImport)
+          .buttonStyle(.verso(.secondary, size: .sm))
           .keyboardShortcut(.cancelAction)
       }
     }

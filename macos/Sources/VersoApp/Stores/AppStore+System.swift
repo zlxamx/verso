@@ -79,7 +79,7 @@ extension AppStore {
         show("已导出 PDF", action: "在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
       } catch {
         Log.error("导出 PDF 失败：\(error)", "system")
-        show("导出 PDF 失败，请重试。")
+        show("导出 PDF 失败，请重试")
       }
     }
   }

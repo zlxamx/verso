@@ -1,4 +1,4 @@
-// 通用设置视图：启动项、Dock 角标、自动刷新间隔、侧栏偏好与 OPML 迁移（对应 src/renderer/src/features/settings/SettingsDialog.tsx）
+// 通用设置视图：原生 macOS 分组表单（启动项、Dock 角标、自动刷新间隔、侧栏偏好与 OPML 迁移）。
 
 import SwiftUI
 import VersoModels
@@ -16,6 +16,7 @@ struct GeneralSettingsView: View {
       opmlSection
     }
     .formStyle(.grouped)
+    .scrollIndicators(.never)
   }
 
   private var startupSection: some View {
@@ -79,7 +80,7 @@ struct GeneralSettingsView: View {
           set: { v in app.updateSettings { $0.hideReadFeeds = v } }
         )
       ) {
-        settingLabel("隐藏已读的订阅源", description: "只在「只看未读」打开时生效。")
+        settingLabel("隐藏已读订阅源", description: "开启「只看未读」时，在侧栏隐藏没有未读文章的订阅源和空文件夹。")
       }
     }
   }

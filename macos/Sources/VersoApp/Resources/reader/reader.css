@@ -31,6 +31,9 @@
   --reader-font: var(--font-sans);
   --reader-font-size: 16px;
   --reader-line-height: 1.75;
+
+  --scrollbar-thumb: rgb(28 25 23 / 0.22);
+  --scrollbar-thumb-active: rgb(28 25 23 / 0.38);
 }
 
 /* 强调色色盘（浅色） */
@@ -100,6 +103,8 @@
     --color-danger-soft: #3a1f1c;
     --color-ok: #6ee7a8;
     --color-backdrop: rgb(0 0 0 / 0.6);
+    --scrollbar-thumb: rgb(238 238 240 / 0.22);
+    --scrollbar-thumb-active: rgb(238 238 240 / 0.38);
   }
 
   /* 强调色色盘（深色） */
@@ -173,10 +178,96 @@ button {
   outline-offset: 2px;
 }
 
+/* ---------- 极简 4px 悬浮胶囊滚动条（与原生 SlimOverlayScroller 视觉完全一致） ---------- */
+html,
+body {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+}
+
+#verso-scrollbar {
+  position: fixed;
+  top: 4px;
+  right: 0;
+  bottom: 4px;
+  width: 14px;
+  z-index: 999;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+#verso-scrollbar.verso-sb-visible,
+#verso-scrollbar.verso-sb-dragging {
+  opacity: 1;
+}
+
+#verso-scrollbar-thumb {
+  position: absolute;
+  right: 3px;
+  width: 4px;
+  min-height: 24px;
+  border-radius: 9999px;
+  background: var(--scrollbar-thumb);
+  pointer-events: auto;
+  cursor: default;
+  transition: width 0.14s ease, background-color 0.14s ease;
+}
+
+#verso-scrollbar-thumb:hover,
+#verso-scrollbar.verso-sb-dragging #verso-scrollbar-thumb {
+  width: 5.5px;
+  background: var(--scrollbar-thumb-active);
+}
+
+.verso-article pre::-webkit-scrollbar,
+.verso-article table::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+  background: transparent;
+}
+
+.verso-article pre::-webkit-scrollbar-track,
+.verso-article table::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.verso-article pre::-webkit-scrollbar-thumb,
+.verso-article table::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background-color: transparent;
+  transition: background-color 0.2s;
+}
+
+.verso-article pre:hover::-webkit-scrollbar-thumb,
+.verso-article table:hover::-webkit-scrollbar-thumb,
+.verso-article .verso-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+@keyframes verso-article-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.verso-page-enter {
+  animation: verso-article-in 0.16s ease-out;
+}
+
 #verso-page {
   max-width: 680px;
   margin: 0 auto;
-  padding: 32px 40px 120px;
+  padding: 28px 40px 120px;
 }
 
 @media (max-width: 600px) {
@@ -282,6 +373,33 @@ button {
   display: none;
 }
 
+.verso-meta-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.verso-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.verso-meta-svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 .verso-meta-author {
   font-weight: 500;
   overflow-wrap: anywhere;
@@ -292,12 +410,77 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.verso-audio-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--color-accent-soft);
+}
+
+.verso-audio-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.verso-audio-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  flex-shrink: 0;
+}
+
+.verso-audio-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-ink);
+}
+
+.verso-audio-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.verso-audio-card button {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.verso-audio-card button:hover {
+  background: var(--color-accent-strong);
+}
+
+.verso-audio-card button:active {
+  transform: scale(0.97);
+}
+
 .verso-summary-only {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 24px;
+  margin-top: 22px;
   padding: 10px 14px;
   border-radius: 10px;
   background: var(--color-side);
@@ -308,19 +491,23 @@ button {
 
 .verso-summary-only button {
   flex-shrink: 0;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: var(--color-bg);
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-sel);
   color: var(--color-ink);
   font: 500 12px var(--font-sans);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
 .verso-summary-only button:hover {
-  background: var(--color-sel);
+  background: var(--color-line);
+}
+
+.verso-summary-only button:active {
+  transform: scale(0.97);
 }
 
 .verso-header + .verso-article {
@@ -596,18 +783,22 @@ button {
 
 .verso-article .verso-zh-failed button {
   height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: transparent;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--color-sel);
   color: var(--color-ink);
   font: 500 12px var(--font-sans);
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.1s ease;
 }
 
 .verso-article .verso-zh-failed button:hover {
-  background: var(--color-sel);
+  background: var(--color-line);
+}
+
+.verso-article .verso-zh-failed button:active {
+  transform: scale(0.97);
 }
 
 .verso-article span[data-verso-lead] + .verso-zh {
@@ -687,6 +878,8 @@ button {
 .verso-print .verso-zh-pending,
 .verso-print .verso-zh-failed,
 .verso-print .verso-summary-only,
+.verso-print .verso-audio-card,
+.verso-print #verso-scrollbar,
 .verso-print .verso-article iframe,
 .verso-print .verso-article video,
 .verso-print .verso-article audio {
@@ -743,9 +936,11 @@ button {
   }
 
   [data-print='hide'],
+  #verso-scrollbar,
   .verso-zh-pending,
   .verso-zh-failed,
   .verso-summary-only,
+  .verso-audio-card,
   .verso-article iframe,
   .verso-article video,
   .verso-article audio {

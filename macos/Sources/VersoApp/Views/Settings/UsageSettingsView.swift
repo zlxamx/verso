@@ -1,5 +1,4 @@
-// 设置 →「用量」页（对应 src/renderer/src/features/settings/SettingsDialog.tsx 的本月用量与单价部分）。
-// 展示本月翻译篇数、输入/输出 tokens 与估算费用，支持配置峰谷单价。
+// 设置 →「用量」页：原生 macOS 分组表单。
 
 import Foundation
 import SwiftUI
@@ -37,6 +36,7 @@ struct UsageSettingsView: View {
       priceSection
     }
     .formStyle(.grouped)
+    .scrollIndicators(.never)
     .task {
       syncDraft(from: app.settings.price)
       await loadUsage()
@@ -136,7 +136,7 @@ struct UsageSettingsView: View {
       let offIn = Self.parsePrice(offPeakIn),
       let offOut = Self.parsePrice(offPeakOut)
     else {
-      priceError = "请输入非负数字，留空表示不填。"
+      priceError = "请输入非负数字，留空表示使用默认单价。"
       return
     }
     priceError = nil
@@ -146,7 +146,6 @@ struct UsageSettingsView: View {
     }
   }
 
-  /// nil 表示输入非法；.some(nil) 表示留空
   private static func parsePrice(_ raw: String) -> Double?? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return .some(nil) }

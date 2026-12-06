@@ -1,4 +1,4 @@
-// 空状态与通用占位视图：提供无订阅引导页及列表和正文空白占位（初稿出自 Gemini）。
+// 空状态与通用占位视图（路线 A）：统一 VersoPalette 与胶囊按钮。
 
 import SwiftUI
 
@@ -6,30 +6,33 @@ struct NoFeedsView: View {
   let onAdd: () -> Void
   let onImportOPML: () -> Void
 
+  @Environment(\.colorScheme) private var scheme
+  private var isDark: Bool { scheme == .dark }
+
   var body: some View {
     VStack(spacing: 12) {
       Image(systemName: "dot.radiowaves.up.forward")
-        .font(.system(size: 36, weight: .light))
-        .foregroundStyle(.tertiary)
+        .font(.system(size: 34, weight: .light))
+        .foregroundStyle(VersoPalette.faint(isDark).opacity(0.7))
         .accessibilityHidden(true)
 
       Text("还没有订阅")
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(.primary)
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(VersoPalette.ink(isDark))
 
       Text("添加一个网站，或者导入其他阅读器的 OPML。")
         .font(.system(size: 13))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(VersoPalette.faint(isDark))
         .multilineTextAlignment(.center)
 
       HStack(spacing: 10) {
         Button(action: onAdd) {
           Label("添加订阅", systemImage: "plus")
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.verso(.primary))
 
         Button("导入 OPML…", action: onImportOPML)
-          .buttonStyle(.bordered)
+          .buttonStyle(.verso(.secondary))
       }
       .padding(.top, 4)
     }
@@ -43,6 +46,9 @@ struct PlaceholderView: View {
   let text: String
   var actionTitle: String? = nil
   var action: (() -> Void)? = nil
+
+  @Environment(\.colorScheme) private var scheme
+  private var isDark: Bool { scheme == .dark }
 
   init(
     systemImage: String,
@@ -59,19 +65,18 @@ struct PlaceholderView: View {
   var body: some View {
     VStack(spacing: 12) {
       Image(systemName: systemImage)
-        .font(.system(size: 28))
-        .foregroundStyle(.tertiary)
+        .font(.system(size: 28, weight: .light))
+        .foregroundStyle(VersoPalette.faint(isDark).opacity(0.7))
         .accessibilityHidden(true)
 
       Text(text)
         .font(.system(size: 13))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(VersoPalette.faint(isDark))
         .multilineTextAlignment(.center)
 
       if let actionTitle, !actionTitle.isEmpty, let action {
         Button(actionTitle, action: action)
-          .buttonStyle(.bordered)
-          .controlSize(.small)
+          .buttonStyle(.verso(.secondary, size: .sm))
       }
     }
     .padding(24)

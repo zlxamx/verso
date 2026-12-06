@@ -160,7 +160,7 @@ struct AddFeedSheet: View {
       } label: {
         label
       }
-      .buttonStyle(.bordered)
+      .buttonStyle(.verso(.secondary, size: .md))
       .disabled(disabled)
     } else {
       Button {
@@ -168,7 +168,7 @@ struct AddFeedSheet: View {
       } label: {
         label
       }
-      .buttonStyle(.borderedProminent)
+      .buttonStyle(.verso(.primary, size: .md))
       .disabled(disabled)
     }
   }
@@ -369,6 +369,7 @@ struct AddFeedSheet: View {
       Button("取消") {
         dismiss()
       }
+      .buttonStyle(.verso(.secondary, size: .md))
       .keyboardShortcut(.cancelAction)
       .disabled(adding)
 
@@ -376,7 +377,7 @@ struct AddFeedSheet: View {
         Button("查看") {
           onShowExisting(existingId)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.verso(.primary, size: .md))
         .keyboardShortcut(.defaultAction)
       } else {
         Button {
@@ -386,11 +387,12 @@ struct AddFeedSheet: View {
             if adding {
               ProgressView()
                 .controlSize(.small)
+                .scaleEffect(0.75)
             }
             Text(adding ? "正在添加…" : "添加订阅")
           }
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.verso(.primary, size: .md))
         .keyboardShortcut(.defaultAction)
         .disabled(!canAdd || adding)
       }
@@ -528,41 +530,9 @@ struct AddFeedSheet: View {
   private static func formatCandidateMeta(_ candidate: DiscoverCandidate) -> String {
     var parts = [candidate.feedUrl, "\(candidate.itemCount) 篇文章"]
     if let lastUpdatedAt = candidate.lastUpdatedAt {
-      parts.append("\(formatRelativeTime(lastUpdatedAt))更新")
+      parts.append("\(TimeText.relative(lastUpdatedAt))更新")
     }
     return parts.joined(separator: " · ")
-  }
-
-  private static func formatRelativeTime(_ epochMillis: EpochMillis) -> String {
-    let date = Date(timeIntervalSince1970: TimeInterval(epochMillis) / 1000.0)
-    let seconds = Date.now.timeIntervalSince(date)
-
-    if seconds < 60 {
-      return "刚刚"
-    }
-    let minutes = Int(seconds / 60)
-    if minutes < 60 {
-      return "\(minutes) 分钟前"
-    }
-    let hours = Int(seconds / 3600)
-    if hours < 24 {
-      return "\(hours) 小时前"
-    }
-    let days = seconds / 86400.0
-    let wholeDays = Int(days)
-    if wholeDays < 7 {
-      return "\(wholeDays) 天前"
-    }
-    if days < 28 {
-      let weeks = max(1, Int((days / 7.0).rounded()))
-      return "\(weeks) 周前"
-    }
-
-    let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
-    let year = components.year ?? 1970
-    let month = components.month ?? 1
-    let day = components.day ?? 1
-    return "\(year) 年 \(month) 月 \(day) 日"
   }
 }
 

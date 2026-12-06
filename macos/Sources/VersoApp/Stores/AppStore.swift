@@ -150,6 +150,10 @@ final class AppStore {
     }
   }
 
+  var sidebarCollapsed: Bool {
+    columnVisibility == .doubleColumn
+  }
+
   func toggleSidebar() {
     columnVisibility = columnVisibility == .doubleColumn ? .all : .doubleColumn
   }
@@ -157,7 +161,7 @@ final class AppStore {
   func toggleSkim() {
     if skimMode { list.select(nil) }
     skimMode.toggle()
-    list.requestTitles()
+    list.syncTitlesForSkim(skimMode)
   }
 
   // MARK: - 提示条
@@ -303,7 +307,7 @@ final class AppStore {
     Task {
       do throws(VersoError) {
         try await kit.feeds.remove(feed.id)
-        show("已取消订阅 \(feed.title)")
+        show("已取消订阅「\(feed.title)」")
       } catch {
         show(error.message)
       }
@@ -326,7 +330,7 @@ final class AppStore {
 
   func feedAdded(_ feed: Feed) {
     showAddFeed = false
-    show("已添加 \(feed.title)")
+    show("已添加「\(feed.title)」")
     select(.feed(feed.id))
   }
 

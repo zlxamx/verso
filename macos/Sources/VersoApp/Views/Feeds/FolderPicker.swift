@@ -141,15 +141,13 @@ struct FolderPicker: View {
         Button("创建") {
           Task { await submitCreate() }
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.small)
+        .buttonStyle(.verso(.primary, size: .sm))
         .disabled(disabled || isSubmitting)
 
         Button("取消") {
           cancelCreating()
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.verso(.secondary, size: .sm))
         .disabled(disabled || isSubmitting)
       }
 

@@ -68,6 +68,8 @@
   // ---------- 状态 ----------
 
   var INSIDE = { LI: 1, TD: 1, TH: 1, DT: 1, DD: 1 }
+  var FALLBACK_PALETTE = ['#5b3fd1', '#c2410c', '#0b57b8', '#b4232c', '#374151', '#a16207', '#0f766e', '#7c2d12', '#1f3a5f', '#9d174d']
+  var page = null
   var root = null
   var header = null
   var headerData = null
@@ -75,6 +77,16 @@
   var running = false
   var blocks = {}
   var inserted = new Map() // blockId -> { node, key }
+  var lastSticky = false
+  var lastPct = -1
+  var scrollRaf = 0
+  var scrollTimers = new WeakMap()
+  var sbTrack = null
+  var sbThumb = null
+  var sbHideTimer = 0
+  var sbDragging = false
+  var sbDragStartY = 0
+  var sbDragStartScroll = 0
 
   function post(msg) {
     try {
@@ -195,6 +207,133 @@
     return n
   }
 
+  function makeSvg(paths, cls) {
+    var ns = 'http://www.w3.org/2000/svg'
+    var svg = document.createElementNS(ns, 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('fill', 'none')
+    svg.setAttribute('stroke', 'currentColor')
+    svg.setAttribute('stroke-width', '2')
+    svg.setAttribute('stroke-linecap', 'round')
+    svg.setAttribute('stroke-linejoin', 'round')
+    svg.setAttribute('aria-hidden', 'true')
+    if (cls) svg.setAttribute('class', cls)
+    for (var i = 0; i < paths.length; i++) {
+      var p = document.createElementNS(ns, paths[i][0])
+      var attrs = paths[i][1]
+      for (var k in attrs) p.setAttribute(k, attrs[k])
+      svg.appendChild(p)
+    }
+    return svg
+  }
+
+  function feedFallbackColor(seed) {
+    var h = 0
+    for (var i = 0; i < seed.length; i++) h = ((h * 31) + seed.charCodeAt(i)) >>> 0
+    return FALLBACK_PALETTE[h % FALLBACK_PALETTE.length]
+  }
+
+  function makeFeedFallback(title) {
+    var trimmed = (title || '').trim()
+    var letter = trimmed ? Array.from(trimmed)[0].toUpperCase() : '?'
+    var badge = el('span', 'verso-meta-fallback', letter)
+    badge.style.backgroundColor = feedFallbackColor(title || '')
+    badge.setAttribute('aria-hidden', 'true')
+    return badge
+  }
+
+  function updateScrollbar() {
+    if (!sbTrack || !sbThumb) return
+    var vh = window.innerHeight || 0
+    var sh = document.documentElement.scrollHeight || 0
+    if (sh <= vh + 4 || vh <= 16) {
+      sbTrack.classList.remove('verso-sb-visible')
+      sbThumb.style.height = '0px'
+      return
+    }
+    var trackH = Math.max(24, vh - 8)
+    var thumbH = Math.max(24, Math.min(trackH, Math.round((vh / sh) * trackH)))
+    var maxScroll = sh - vh
+    var y = window.scrollY || document.documentElement.scrollTop || 0
+    var ratio = maxScroll > 0 ? Math.min(1, Math.max(0, y / maxScroll)) : 0
+    var top = Math.round(ratio * (trackH - thumbH))
+    sbThumb.style.height = thumbH + 'px'
+    sbThumb.style.transform = 'translateY(' + top + 'px)'
+  }
+
+  function flashScrollbar() {
+    if (!sbTrack) return
+    updateScrollbar()
+    var vh = window.innerHeight || 0
+    var sh = document.documentElement.scrollHeight || 0
+    if (sh <= vh + 4) return
+    sbTrack.classList.add('verso-sb-visible')
+    clearTimeout(sbHideTimer)
+    sbHideTimer = setTimeout(function () {
+      if (!sbDragging && sbTrack) sbTrack.classList.remove('verso-sb-visible')
+    }, 850)
+  }
+
+  function setupScrollbar() {
+    if (sbTrack || !document.body) return
+    sbTrack = el('div', null)
+    sbTrack.id = 'verso-scrollbar'
+    sbTrack.setAttribute('aria-hidden', 'true')
+    sbThumb = el('div', null)
+    sbThumb.id = 'verso-scrollbar-thumb'
+    sbTrack.appendChild(sbThumb)
+    document.body.appendChild(sbTrack)
+
+    sbThumb.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return
+      e.preventDefault()
+      sbDragging = true
+      sbDragStartY = e.clientY
+      sbDragStartScroll = window.scrollY || document.documentElement.scrollTop || 0
+      sbTrack.classList.add('verso-sb-dragging')
+      if (sbThumb.setPointerCapture) sbThumb.setPointerCapture(e.pointerId)
+    })
+    sbThumb.addEventListener('pointermove', function (e) {
+      if (!sbDragging) return
+      var vh = window.innerHeight || 0
+      var sh = document.documentElement.scrollHeight || 0
+      var trackH = Math.max(24, vh - 8)
+      var thumbH = Math.max(24, Math.min(trackH, Math.round((vh / sh) * trackH)))
+      var travel = Math.max(1, trackH - thumbH)
+      var maxScroll = Math.max(0, sh - vh)
+      var delta = e.clientY - sbDragStartY
+      window.scrollTo(0, Math.min(maxScroll, Math.max(0, sbDragStartScroll + (delta / travel) * maxScroll)))
+    })
+    function endDrag(e) {
+      if (!sbDragging) return
+      sbDragging = false
+      sbTrack.classList.remove('verso-sb-dragging')
+      if (sbThumb.releasePointerCapture) {
+        try { sbThumb.releasePointerCapture(e.pointerId) } catch (err) {}
+      }
+      flashScrollbar()
+    }
+    sbThumb.addEventListener('pointerup', endDrag)
+    sbThumb.addEventListener('pointercancel', endDrag)
+
+    document.addEventListener('mousemove', function (e) {
+      if (window.innerWidth - e.clientX <= 22) flashScrollbar()
+    })
+    window.addEventListener('resize', updateScrollbar)
+  }
+
+  function reportScrollProgress(force) {
+    var y = window.scrollY || document.documentElement.scrollTop || 0
+    var max = (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
+    var sticky = y > 88
+    var pct = max > 4 ? Math.min(100, Math.max(0, Math.round((y / max) * 100))) : 100
+    if (force || sticky !== lastSticky || pct !== lastPct) {
+      lastSticky = sticky
+      lastPct = pct
+      post({ type: 'scrollProgress', sticky: sticky, percent: pct })
+    }
+  }
+
   /** 标题、源、作者、时间：全部用 textContent，不拼 HTML */
   function renderHeader(h) {
     headerData = h || null
@@ -228,18 +367,63 @@
         icon.setAttribute('src', h.feedIcon)
         icon.setAttribute('alt', '')
         icon.setAttribute('referrerpolicy', 'no-referrer')
-        icon.onerror = function () { icon.remove() }
+        icon.onerror = function () { icon.replaceWith(makeFeedFallback(h.feedTitle)) }
         feed.appendChild(icon)
+      } else {
+        feed.appendChild(makeFeedFallback(h.feedTitle))
       }
-      feed.appendChild(el('span', null, h.feedTitle))
+      feed.appendChild(el('span', 'verso-meta-feed-name', h.feedTitle))
       meta.appendChild(feed)
     }
-    if (h.author) meta.appendChild(el('span', 'verso-meta-author', h.author))
-    var date = el('span', 'verso-meta-date', h.dateText)
+    if (h.author) {
+      var authorWrap = el('span', 'verso-meta-item verso-meta-author')
+      authorWrap.appendChild(makeSvg([
+        ['path', { d: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2' }],
+        ['circle', { cx: '12', cy: '7', r: '4' }]
+      ], 'verso-meta-svg'))
+      authorWrap.appendChild(el('span', null, h.author))
+      meta.appendChild(authorWrap)
+    }
+    var date = el('span', 'verso-meta-item verso-meta-date')
     if (h.dateTitle) date.title = h.dateTitle
+    date.appendChild(makeSvg([
+      ['rect', { x: '3', y: '4', width: '18', height: '18', rx: '2' }],
+      ['path', { d: 'M16 2v4M8 2v4M3 10h18' }]
+    ], 'verso-meta-svg'))
+    date.appendChild(el('span', null, h.dateText))
     meta.appendChild(date)
-    if (h.readingText) meta.appendChild(el('span', 'verso-meta-reading', h.readingText))
+    if (h.readingText) {
+      var reading = el('span', 'verso-meta-item verso-meta-reading')
+      reading.appendChild(makeSvg([
+        ['circle', { cx: '12', cy: '12', r: '10' }],
+        ['polyline', { points: '12 6 12 12 16 14' }]
+      ], 'verso-meta-svg'))
+      reading.appendChild(el('span', null, h.readingText))
+      meta.appendChild(reading)
+    }
     header.appendChild(meta)
+    if (h.audioUrl && /^https?:\/\//i.test(h.audioUrl)) {
+      var audioCard = el('div', 'verso-audio-card')
+      audioCard.setAttribute('data-print', 'hide')
+      var info = el('div', 'verso-audio-info')
+      var badge = el('span', 'verso-audio-icon')
+      badge.appendChild(makeSvg([
+        ['path', { d: 'M9 18V5l12-2v13' }],
+        ['circle', { cx: '6', cy: '18', r: '3' }],
+        ['circle', { cx: '18', cy: '16', r: '3' }]
+      ], 'verso-meta-svg'))
+      info.appendChild(badge)
+      var textCol = el('div', null)
+      textCol.appendChild(el('div', 'verso-audio-title', '播客音频'))
+      if (h.audioDuration) textCol.appendChild(el('div', 'verso-audio-sub', h.audioDuration))
+      info.appendChild(textCol)
+      audioCard.appendChild(info)
+      var openBtn = el('button', null, '打开音频')
+      openBtn.type = 'button'
+      openBtn.setAttribute('data-verso-action', 'audio')
+      audioCard.appendChild(openBtn)
+      header.appendChild(audioCard)
+    }
     if (h.summaryOnly) {
       var box = el('div', 'verso-summary-only')
       box.appendChild(el('span', null, '这篇只提供了摘要。'))
@@ -274,6 +458,7 @@
         var kind = action.getAttribute('data-verso-action')
         if (kind === 'feed') post({ type: 'openFeed', feedId: Number(action.getAttribute('data-feed-id')) })
         else if (kind === 'fulltext') post({ type: 'fetchFullText' })
+        else if (kind === 'audio') post({ type: 'openAudio' })
         return
       }
       var a = t.closest && t.closest('a[href]')
@@ -312,6 +497,13 @@
         apply(id, blocks[id])
       }
       window.scrollTo(0, 0)
+      if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
+        page.classList.remove('verso-page-enter')
+        void page.offsetWidth
+        page.classList.add('verso-page-enter')
+      }
+      reportScrollProgress(true)
+      updateScrollbar()
       return ids.length
     },
 
@@ -393,8 +585,30 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    page = document.getElementById('verso-page')
     root = document.getElementById('verso-article')
     header = document.getElementById('verso-header')
+    setupScrollbar()
+    document.addEventListener(
+      'scroll',
+      function (e) {
+        var target = e.target && e.target.classList ? e.target : document.documentElement
+        if (target && target.classList) {
+          target.classList.add('verso-scrolling')
+          clearTimeout(scrollTimers.get(target))
+          scrollTimers.set(target, setTimeout(function () { target.classList.remove('verso-scrolling') }, 800))
+        }
+        flashScrollbar()
+        if (!scrollRaf) {
+          var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16) }
+          scrollRaf = raf(function () {
+            scrollRaf = 0
+            reportScrollProgress(false)
+          })
+        }
+      },
+      true
+    )
     post({ type: 'ready' })
   })
 })()

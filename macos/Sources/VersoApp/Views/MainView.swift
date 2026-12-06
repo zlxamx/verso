@@ -1,6 +1,7 @@
-// 主窗口：NavigationSplitView 三栏（侧栏 256 / 列表 340 / 正文自适应），速览模式换成两栏（侧栏 + 宽列表）。
-// 提示条、图片查看层、添加 / 编辑订阅面板都挂在这里。
+// 主窗口（路线 A）：三栏独立 52pt 无边框扁平顶栏 + 1px 发丝拖拽分隔条（侧栏 256 / 列表 340 / 正文自适应），
+// 速览模式为侧栏 + 宽列表。提示条、图片查看层、添加 / 编辑订阅面板都挂在这里。
 
+import AppKit
 import SwiftUI
 import VersoModels
 
@@ -8,10 +9,36 @@ struct MainView: View {
   @Bindable var app: AppStore
   @Environment(\.colorScheme) private var scheme
 
+  @State private var sidebarWidth: CGFloat = Self.storedWidth("verso.sidebarWidth", fallback: 256, min: 190, max: 360)
+  @State private var listWidth: CGFloat = Self.storedWidth("verso.listWidth", fallback: 340, min: 280, max: 520)
+
+  private var isDark: Bool { scheme == .dark }
+
   var body: some View {
-    Group {
-      if app.skimMode { skimLayout } else { threeColumns }
+    HStack(spacing: 0) {
+      if !app.sidebarCollapsed {
+        SidebarView(app: app)
+          .frame(width: sidebarWidth)
+        ColumnResizer(
+          width: $sidebarWidth, minWidth: 190, maxWidth: 360, defaultWidth: 256, storageKey: "verso.sidebarWidth"
+        )
+      }
+
+      if app.skimMode {
+        ArticleListColumn(app: app, skim: true)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        ArticleListColumn(app: app, skim: false)
+          .frame(width: listWidth)
+        ColumnResizer(
+          width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
+        )
+        ReaderColumn(app: app)
+          .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+      }
     }
+    .ignoresSafeArea(.all, edges: .top)
+    .background(VersoPalette.bg(isDark))
     .frame(minWidth: 1000, minHeight: 600)
     .overlay(alignment: .bottom) { toast }
     .onChange(of: app.image) { _, item in
@@ -24,33 +51,22 @@ struct MainView: View {
     .overlay { if let e = app.env.startupError { StartupErrorView(text: e) } }
     .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: app.toast)
     .transaction { if app.settings.reduceMotion { $0.disablesAnimations = true } }
-    .tint(app.settings.accentColor.color(dark: scheme == .dark))
+    .tint(app.settings.accentColor.color(dark: isDark))
+    .environment(\.versoAccent, app.settings.accentColor)
+    .environment(\.versoReduceMotion, app.settings.reduceMotion)
     .modifier(FeedSheets(app: app))
     .sheet(isPresented: Binding(
       get: { app.opmlProgress != nil },
       set: { if !$0 { app.cancelOPMLImport() } }
     )) {
       OPMLImportPanel(app: app)
+        .environment(\.versoAccent, app.settings.accentColor)
+        .environment(\.versoReduceMotion, app.settings.reduceMotion)
     }
-    .background(WindowAccessor { KeyboardShortcuts.shared.mainWindow = $0 })
-  }
-
-  private var threeColumns: some View {
-    NavigationSplitView(columnVisibility: $app.columnVisibility) {
-      SidebarView(app: app).navigationSplitViewColumnWidth(min: 190, ideal: 256, max: 360)
-    } content: {
-      ArticleListColumn(app: app, skim: false).navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 520)
-    } detail: {
-      ReaderColumn(app: app).navigationSplitViewColumnWidth(min: 360, ideal: 680)
-    }
-  }
-
-  private var skimLayout: some View {
-    NavigationSplitView(columnVisibility: $app.columnVisibility) {
-      SidebarView(app: app).navigationSplitViewColumnWidth(min: 190, ideal: 256, max: 360)
-    } detail: {
-      ArticleListColumn(app: app, skim: true)
-    }
+    .background(WindowAccessor { window in
+      KeyboardShortcuts.shared.mainWindow = window
+      Self.configureWindow(window)
+    })
   }
 
   @ViewBuilder private var toast: some View {
@@ -59,6 +75,21 @@ struct MainView: View {
         .padding(.bottom, 20)
         .id(t.id)
     }
+  }
+
+  private static func storedWidth(_ key: String, fallback: CGFloat, min: CGFloat, max: CGFloat) -> CGFloat {
+    let raw = UserDefaults.standard.double(forKey: key)
+    guard raw >= Double(min), raw <= Double(max) else { return fallback }
+    return CGFloat(raw.rounded())
+  }
+
+  private static func configureWindow(_ window: NSWindow?) {
+    guard let window else { return }
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.styleMask.insert(.fullSizeContentView)
+    window.isMovableByWindowBackground = false
+    window.toolbar = nil
   }
 }
 
@@ -77,20 +108,25 @@ private struct FeedSheets: ViewModifier {
               app.showAddFeed = false
               app.select(.feed(id))
             })
+            .environment(\.versoAccent, app.settings.accentColor)
+            .environment(\.versoReduceMotion, app.settings.reduceMotion)
         }
       }
       .sheet(item: $app.editingFeed) { feed in
         if let kit = app.env.kit {
           EditFeedSheet(
             feed: feed, feeds: kit.feeds, folderService: kit.folders, folders: app.tree.folders,
+            onRefresh: { app.refresh(.feed(feed.id)) },
             onSaved: { f in
               app.editingFeed = nil
               app.show("已保存「\(f.title)」")
             },
             onRemoved: { f in
               app.editingFeed = nil
-              app.show("已取消订阅 \(f.title)")
+              app.show("已取消订阅「\(f.title)」")
             })
+            .environment(\.versoAccent, app.settings.accentColor)
+            .environment(\.versoReduceMotion, app.settings.reduceMotion)
         }
       }
   }
@@ -106,7 +142,7 @@ struct StartupErrorView: View {
   }
 }
 
-/// 拿到 SwiftUI 视图所在的 NSWindow（快捷键只在主窗口生效）
+/// 拿到 SwiftUI 视图所在的 NSWindow（快捷键和窗口外观配置用）
 struct WindowAccessor: NSViewRepresentable {
   let onWindow: (NSWindow?) -> Void
   func makeNSView(context: Context) -> NSView {
@@ -114,5 +150,7 @@ struct WindowAccessor: NSViewRepresentable {
     DispatchQueue.main.async { [weak v] in onWindow(v?.window) }
     return v
   }
-  func updateNSView(_ nsView: NSView, context: Context) {}
+  func updateNSView(_ nsView: NSView, context: Context) {
+    DispatchQueue.main.async { [weak nsView] in onWindow(nsView?.window) }
+  }
 }

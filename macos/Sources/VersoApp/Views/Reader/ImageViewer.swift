@@ -17,6 +17,7 @@ struct ImageViewerOverlay: View {
 
     @State private var loadState: LoadState = .loading
     @State private var isHoveringClose = false
+    @State private var retryCount = 0
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -29,7 +30,7 @@ struct ImageViewerOverlay: View {
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("图片预览")
-        .task(id: item) {
+        .task(id: "\(item.id.uuidString)-\(retryCount)") {
             await loadImage()
         }
     }
@@ -72,10 +73,16 @@ struct ImageViewerOverlay: View {
             Text("图片加载失败")
                 .font(.headline)
                 .foregroundStyle(.primary)
-            Button("在浏览器中打开") {
-                NSWorkspace.shared.open(item.src)
+            HStack(spacing: 10) {
+                Button("重试") {
+                    retryCount += 1
+                }
+                .buttonStyle(.verso(.secondary))
+                Button("在浏览器中打开") {
+                    NSWorkspace.shared.open(item.fallback ?? item.src)
+                }
+                .buttonStyle(.verso(.primary))
             }
-            .buttonStyle(.borderedProminent)
         }
         .padding(24)
     }
@@ -97,24 +104,49 @@ struct ImageViewerOverlay: View {
 
     private func loadImage() async {
         loadState = .loading
-        do {
-            let image = try await ImagePipeline.shared.image(for: item.src)
-            guard !Task.isCancelled else { return }
-            loadState = .loaded(image)
-        } catch {
-            guard !Task.isCancelled else { return }
-            if let fallback = item.fallback, fallback != item.src {
-                do {
-                    let fallbackImage = try await ImagePipeline.shared.image(for: fallback)
-                    guard !Task.isCancelled else { return }
-                    loadState = .loaded(fallbackImage)
-                    return
-                } catch {
-                    guard !Task.isCancelled else { return }
+        let fallback = (item.fallback != nil && item.fallback != item.src) ? item.fallback : nil
+
+        // 有回退图（正文里已经显示的那张）时并行拉取：回退图先到就立即上屏，原图随后无感升级，避免卡转圈
+        guard let fallback else {
+            if let img = await Self.fetchImage(item.src) {
+                guard !Task.isCancelled else { return }
+                loadState = .loaded(img)
+            } else if !Task.isCancelled {
+                loadState = .failed
+            }
+            return
+        }
+
+        let primaryURL = item.src
+        var shownPrimary = false
+        var shownAny = false
+
+        await withTaskGroup(of: (Bool, NSImage?).self) { group in
+            group.addTask { (true, await Self.fetchImage(primaryURL)) }
+            group.addTask { (false, await Self.fetchImage(fallback)) }
+            for await (isPrimary, image) in group {
+                guard !Task.isCancelled else { return }
+                guard let image else { continue }
+                if isPrimary {
+                    shownPrimary = true
+                    shownAny = true
+                    loadState = .loaded(image)
+                } else if !shownPrimary {
+                    shownAny = true
+                    loadState = .loaded(image)
                 }
             }
+        }
+        if !Task.isCancelled && !shownAny {
             loadState = .failed
         }
+    }
+
+    private static func fetchImage(_ url: URL) async -> NSImage? {
+        if url.scheme?.lowercased() == "data" {
+            return (try? Data(contentsOf: url)).flatMap(NSImage.init(data:))
+        }
+        return try? await ImagePipeline.shared.image(for: url)
     }
 }
 
@@ -223,7 +255,8 @@ final class ZoomableScrollView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.command) {
+        let shouldZoom = event.modifierFlags.contains(.command) || !canPan || !event.hasPreciseScrollingDeltas
+        if shouldZoom {
             let delta = event.scrollingDeltaY
             guard delta != 0 else { return }
             let sensitivity: CGFloat = event.hasPreciseScrollingDeltas ? 0.005 : 0.05

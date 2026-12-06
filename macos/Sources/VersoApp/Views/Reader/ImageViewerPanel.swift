@@ -21,7 +21,7 @@ final class ImageViewerPanel {
     p.onCancel = onClose
     let host = NSHostingView(rootView: ImageViewerOverlay(item: item, onClose: onClose))
     host.wantsLayer = true
-    host.layer?.cornerRadius = 16
+    host.layer?.cornerRadius = parent.styleMask.contains(.fullScreen) ? 0 : 12
     host.layer?.masksToBounds = true
     p.contentView = host
     parent.addChildWindow(p, ordered: .above)

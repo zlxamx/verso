@@ -57,6 +57,9 @@ final class ReaderStore {
   private(set) var loadingId: Int64?
   private(set) var error: String?
   private(set) var fetchingFullText = false
+  /// 滚动越过正文大标题时吸顶显示标题与阅读百分比
+  private(set) var headerSticky = false
+  private(set) var scrollPercent = 0
   /// 最近一次打开的耗时（S2-16 记录）
   private(set) var lastOpenMs: Double?
   private var openTask: Task<Void, Never>?
@@ -104,6 +107,8 @@ final class ReaderStore {
     openTask?.cancel()
     prefetchTask?.cancel()
     error = nil
+    headerSticky = false
+    scrollPercent = 0
     guard let id else {
       article = nil
       loadingId = nil
@@ -118,7 +123,7 @@ final class ReaderStore {
     guard let a = article, a.id != next, status == .running, let translation else { return }
     let done = counts.done
     Task { await translation.stop(a.id) }
-    app?.show("已停止翻译《\(BatchPlanner.jsSlice(a.item.title, 30))》，保留已译 \(done) 段")
+    app?.show("已停止翻译「\(BatchPlanner.jsSlice(a.item.title, 30))」，保留已译 \(done) 段")
   }
 
   private func load(_ id: Int64, markRead: Bool) async {
@@ -189,16 +194,25 @@ final class ReaderStore {
     let f = app?.feedsById[a.item.feedId]
     let untitled = ArticleListStore.isUntitled(a.item.title)
     let reading: String
+    let audioDuration: String?
     if let audio = a.item.audio {
-      reading = (audio.durationSec ?? 0) > 0 ? Self.humanDuration(audio.durationSec!) : ""
+      let dur = (audio.durationSec ?? 0) > 0 ? Self.humanDuration(audio.durationSec!) : ""
+      reading = dur
+      audioDuration = dur.isEmpty ? nil : dur
     } else {
       reading = "预计阅读 \(max(1, Int((Double(a.wordCount) / 230).rounded()))) 分钟"
+      audioDuration = nil
     }
+    let validAudioUrl: String? = {
+      guard let s = a.item.audio?.url, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+      return s
+    }()
     return ReaderBridge.Header(
       title: untitled ? "" : a.item.title, titleZh: untitled ? nil : titleZh, url: a.url,
       feedId: f?.id, feedTitle: f?.title, feedIcon: f?.iconUrl, author: a.author,
       dateText: TimeText.relative(a.item.publishedAt), dateTitle: TimeText.fullDate(a.item.publishedAt), readingText: reading,
-      summaryOnly: !a.isFullText && a.wordCount < 80 && a.url != nil)
+      summaryOnly: !a.isFullText && a.wordCount < 80 && a.url != nil,
+      audioUrl: validAudioUrl, audioDuration: audioDuration)
   }
 
   static func humanDuration(_ sec: Int) -> String {
@@ -377,6 +391,11 @@ final class ReaderStore {
       app?.select(.feed(id))
     case .fetchFullText:
       fetchFullText()
+    case .openAudio:
+      if let url = audioURL { NSWorkspace.shared.open(url) }
+    case .scrollProgress(let sticky, let percent):
+      if headerSticky != sticky { headerSticky = sticky }
+      if scrollPercent != percent { scrollPercent = percent }
     case .retryBlock(let id):
       retryBlock(id)
     }

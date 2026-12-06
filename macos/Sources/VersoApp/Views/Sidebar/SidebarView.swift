@@ -1,4 +1,4 @@
-// 侧栏：全部 / 未读 / 星标，文件夹树（可折叠、就地重命名、拖入拖出），出错的源标红，右键菜单。
+// 侧栏（路线 A）：52pt 无边框顶栏 + 全部/未读/星标 + 紧凑可折叠订阅树 + 底部常驻设置入口。
 // 数据来自 AppStore（observeTree + CountsService.observe），写操作后不手动刷新。
 
 import SwiftUI
@@ -6,45 +6,121 @@ import VersoModels
 
 struct SidebarView: View {
   @Bindable var app: AppStore
+  @Environment(\.colorScheme) private var scheme
 
-  private var selection: Binding<SidebarItem?> {
-    Binding(get: { app.selection }, set: { if let s = $0 { app.select(s) } })
-  }
+  private var isDark: Bool { scheme == .dark }
 
   var body: some View {
-    List(selection: selection) {
-      Section {
-        SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
-        SmartRow(app: app, item: .unread, title: "未读", icon: "circle.inset.filled", count: app.counts.unread)
-        SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
-      }
-      Section {
-        if app.creatingFolder { NewFolderField(app: app) }
-        if app.treeLoaded && app.tree.feeds.isEmpty && app.tree.folders.isEmpty {
-          Text("还没有订阅").font(.callout).foregroundStyle(.secondary)
-        }
-        ForEach(app.sidebarFolders) { FolderSection(app: app, folder: $0) }
-        ForEach(app.looseFeeds) { FeedRow(app: app, feed: $0) }
-      } header: {
-        SubscriptionsHeader(app: app)
-      }
+    VStack(spacing: 0) {
+      topBar
+      smartSection
+      subscriptionsTree
     }
-    .listStyle(.sidebar)
-    // S5-06：与列表栏、正文栏一样，等列表第一次上屏后再放出工具栏按钮
-    .toolbar {
-      if app.reader.bridgeCreated {
-        ToolbarItem {
-          Button { app.showAddFeed = true } label: { Label("添加订阅", systemImage: "plus") }
-            .help("添加订阅（⌘N）")
-        }
-        ToolbarItem {
-          SettingsLink { Label("设置", systemImage: "gearshape") }
-            .help("设置（⌘,）")
-        }
-      }
-    }
+    .frame(maxHeight: .infinity)
+    .background(VersoPalette.side(isDark))
     .modifier(SidebarDialogs(app: app))
     .accessibilityLabel("订阅")
+  }
+
+  /// 52pt 顶栏：左侧留给窗口交通灯，右侧放「添加订阅」「设置」「收起侧栏」
+  private var topBar: some View {
+    HStack(spacing: 2) {
+      Spacer()
+      VersoIconButton(systemImage: "plus", helpText: "添加订阅（⌘N）") {
+        app.showAddFeed = true
+      }
+      TopBarSettingsButton()
+      VersoIconButton(systemImage: "sidebar.left", helpText: "收起侧栏（[）") {
+        app.toggleSidebar()
+      }
+    }
+    .padding(.leading, 80)
+    .padding(.trailing, 10)
+    .frame(height: 52)
+    .background(WindowDragArea())
+  }
+
+  private var smartSection: some View {
+    VStack(spacing: 1) {
+      SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
+      SmartRow(app: app, item: .unread, title: "未读", icon: "record.circle", count: app.counts.unread)
+      SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
+    }
+    .padding(.horizontal, 8)
+    .padding(.bottom, 8)
+  }
+
+  private var subscriptionsTree: some View {
+    ScrollView(.vertical) {
+      LazyVStack(alignment: .leading, spacing: 2) {
+        SubscriptionsHeader(app: app)
+        if app.creatingFolder {
+          NewFolderField(app: app)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+        }
+        if app.treeLoaded && app.tree.feeds.isEmpty && app.tree.folders.isEmpty {
+          sidebarEmptyState
+        } else {
+          ForEach(app.sidebarFolders) { FolderSection(app: app, folder: $0) }
+          ForEach(app.looseFeeds) { FeedRow(app: app, feed: $0, indented: false) }
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.bottom, 12)
+      .background(OverlayScrollEnforcer())
+    }
+    .frame(maxHeight: .infinity)
+  }
+
+  private var sidebarEmptyState: some View {
+    VStack(spacing: 10) {
+      Text("还没有订阅。添加一个网站，或者导入其他阅读器的 OPML。")
+        .font(.system(size: 12.5))
+        .foregroundStyle(VersoPalette.faint(isDark))
+        .multilineTextAlignment(.center)
+      Button {
+        app.showAddFeed = true
+      } label: {
+        Label("添加订阅", systemImage: "plus")
+      }
+      .buttonStyle(.verso(.primary, size: .sm))
+      Button("导入 OPML") {
+        app.importOPML()
+      }
+      .buttonStyle(.verso(.secondary, size: .sm))
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.horizontal, 12)
+    .padding(.top, 24)
+  }
+}
+
+/// 顶栏「设置」图标按钮（复用与 VersoIconButton 一致的悬停质感）
+private struct TopBarSettingsButton: View {
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoReduceMotion) private var reduceMotion
+  @State private var hovered = false
+
+  private var isDark: Bool { scheme == .dark }
+
+  var body: some View {
+    SettingsLink {
+      Image(systemName: "gearshape")
+        .font(.system(size: 15, weight: .regular))
+        .foregroundStyle(hovered ? VersoPalette.ink(isDark) : VersoPalette.muted(isDark))
+        .frame(width: 30, height: 30)
+        .background(
+          RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(hovered ? VersoPalette.sel(isDark).opacity(0.65) : .clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: hovered)
+    .help("设置（⌘,）")
+    .accessibilityLabel("设置")
   }
 }
 
@@ -52,13 +128,22 @@ struct SidebarView: View {
 struct UnreadBadge: View {
   let count: Int
   let showNumber: Bool
+  @Environment(\.colorScheme) private var scheme
+
+  private var isDark: Bool { scheme == .dark }
+
   var body: some View {
     if count > 0 {
       if showNumber {
-        Text(String(count)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+        Text(String(count))
+          .font(.system(size: 10.5, weight: .regular).monospacedDigit())
+          .foregroundStyle(VersoPalette.faint(isDark))
           .accessibilityLabel("\(count) 篇未读")
       } else {
-        Circle().fill(.secondary.opacity(0.7)).frame(width: 6, height: 6).accessibilityLabel("\(count) 篇未读")
+        Circle()
+          .fill(VersoPalette.faint(isDark).opacity(0.7))
+          .frame(width: 6, height: 6)
+          .accessibilityLabel("\(count) 篇未读")
       }
     }
   }
@@ -71,17 +156,39 @@ private struct SmartRow: View {
   let icon: String
   let count: Int?
 
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoReduceMotion) private var reduceMotion
+  @State private var hovered = false
+
+  private var isDark: Bool { scheme == .dark }
+  private var active: Bool { app.selection == item }
+
   var body: some View {
-    HStack {
-      Label {
+    Button {
+      app.select(item)
+    } label: {
+      HStack(spacing: 9) {
+        Image(systemName: icon)
+          .font(.system(size: 14, weight: .regular))
+          .foregroundStyle(item == .starred ? VersoPalette.amberStar(isDark) : VersoPalette.muted(isDark))
+          .frame(width: 16)
         Text(title)
-      } icon: {
-        Image(systemName: icon).foregroundStyle(item == .starred ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.secondary))
+          .font(.system(size: 13, weight: .medium))
+          .foregroundStyle(VersoPalette.ink(isDark))
+        Spacer(minLength: 4)
+        if let count { UnreadBadge(count: count, showNumber: app.settings.sidebarShowUnreadCount) }
       }
-      Spacer()
-      if let count { UnreadBadge(count: count, showNumber: app.settings.sidebarShowUnreadCount) }
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(active ? VersoPalette.sel(isDark) : hovered ? VersoPalette.sel(isDark).opacity(0.5) : .clear)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
-    .tag(item)
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
     .contextMenu {
       if item != .starred {
         Button("全部标为已读") { app.markAllRead(item) }.disabled(app.counts.unread <= 0)
@@ -92,19 +199,31 @@ private struct SmartRow: View {
 
 private struct SubscriptionsHeader: View {
   let app: AppStore
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
   @State private var targeted = false
+
+  private var isDark: Bool { scheme == .dark }
 
   var body: some View {
     HStack {
       Text("订阅")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(VersoPalette.faint(isDark))
       Spacer()
-      Button { app.creatingFolder = true } label: { Image(systemName: "folder.badge.plus") }
-        .buttonStyle(.borderless)
-        .help("新建文件夹")
-        .accessibilityLabel("新建文件夹")
+      VersoIconButton(systemImage: "folder.badge.plus", helpText: "新建文件夹", size: 24, iconSize: 13) {
+        app.creatingFolder = true
+      }
     }
-    .padding(.vertical, 2)
-    .background(targeted ? Color.accentColor.opacity(0.2) : .clear, in: .rect(cornerRadius: 5))
+    .padding(.leading, 10)
+    .padding(.trailing, 4)
+    .frame(height: 28)
+    .overlay {
+      if targeted {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .strokeBorder(accent.color(dark: isDark), lineWidth: 1.5)
+      }
+    }
     .dropDestination(for: String.self) { items, _ in
       FeedDrag.ids(items).forEach { app.moveFeed($0, to: nil) }
       return true

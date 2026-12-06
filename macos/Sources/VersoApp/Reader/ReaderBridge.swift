@@ -19,6 +19,8 @@ final class ReaderBridge: NSObject {
     case retryBlock(String)
     case openFeed(Int64)
     case fetchFullText
+    case openAudio
+    case scrollProgress(sticky: Bool, percent: Int)
   }
 
   override init() {
@@ -62,7 +64,7 @@ final class ReaderBridge: NSObject {
     (try? String(decoding: JSONEncoder().encode(value), as: UTF8.self)) ?? "null"
   }
 
-  /// 文章头部（标题、源、作者、时间、阅读时长）：由 reader-bridge.js 用 textContent 生成，不经过 HTML 拼接
+  /// 文章头部（标题、源、作者、时间、阅读时长、音频卡片）：由 reader-bridge.js 用 textContent 生成，不经过 HTML 拼接
   struct Header: Encodable {
     var title: String
     var titleZh: String?
@@ -75,6 +77,8 @@ final class ReaderBridge: NSObject {
     var dateTitle: String
     var readingText: String
     var summaryOnly: Bool
+    var audioUrl: String?
+    var audioDuration: String?
   }
 
   struct LoadPayload: Encodable {
@@ -152,6 +156,12 @@ final class ReaderBridge: NSObject {
       if let id = (msg["feedId"] as? NSNumber)?.int64Value { onMessage?(.openFeed(id)) }
     case "fetchFullText":
       onMessage?(.fetchFullText)
+    case "openAudio":
+      onMessage?(.openAudio)
+    case "scrollProgress":
+      let sticky = (msg["sticky"] as? Bool) ?? false
+      let pct = (msg["percent"] as? NSNumber)?.intValue ?? 0
+      onMessage?(.scrollProgress(sticky: sticky, percent: pct))
     default: break
     }
   }

@@ -1,20 +1,29 @@
-// 文章列表行视图：提供常规列表行、速览列表行与速览表头（初稿出自 Gemini）。
+// 文章列表行视图（路线 A）：Folo 视觉规范的常规列表行、速览行（星标按悬停/选中浮现）与速览表头。
 
 import Foundation
 import NukeUI
 import SwiftUI
+import VersoModels
 
 private enum SkimLayout {
   static let columnSpacing: CGFloat = 16
-  static let leadingPadding: CGFloat = 22
-  static let trailingPadding: CGFloat = 16
+  static let leadingPadding: CGFloat = 26
+  static let trailingPadding: CGFloat = 20
   static let feedColumnWidth: CGFloat = 170
   static let dateColumnWidth: CGFloat = 112
 }
 
 struct ArticleRowView: View, Equatable {
   let row: ArticleRowModel
-  let selected: Bool
+
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  static func == (lhs: ArticleRowView, rhs: ArticleRowView) -> Bool {
+    lhs.row == rhs.row
+  }
+
+  private var isDark: Bool { scheme == .dark }
 
   var body: some View {
     HStack(alignment: .top, spacing: 0) {
@@ -28,7 +37,7 @@ struct ArticleRowView: View, Equatable {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.vertical, 12)
+    .padding(.vertical, 13)
     .padding(.leading, 20)
     .padding(.trailing, 14)
     .overlay(alignment: .topLeading) {
@@ -41,16 +50,11 @@ struct ArticleRowView: View, Equatable {
   @ViewBuilder
   private var unreadDot: some View {
     if !row.isRead {
-      Group {
-        if selected {
-          Circle().fill(.white)
-        } else {
-          Circle().fill(.tint)
-        }
-      }
-      .frame(width: 8, height: 8)
-      .offset(x: 6, y: 20)
-      .accessibilityHidden(true)
+      Circle()
+        .fill(accent.color(dark: isDark))
+        .frame(width: 7, height: 7)
+        .offset(x: 7, y: 21)
+        .accessibilityHidden(true)
     }
   }
 
@@ -62,14 +66,14 @@ struct ArticleRowView: View, Equatable {
       if let secondaryTitle = row.secondaryTitle, !secondaryTitle.isEmpty {
         Text(secondaryTitle)
           .font(.system(size: 13))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(VersoPalette.zh(isDark))
           .lineLimit(2)
       }
 
       if !row.snippet.isEmpty {
         Text(row.snippet)
           .font(.system(size: 13))
-          .foregroundStyle(row.isRead ? .tertiary : .secondary)
+          .foregroundStyle(row.isRead ? VersoPalette.faint(isDark).opacity(0.85) : VersoPalette.muted(isDark))
           .lineLimit(1)
       }
     }
@@ -92,7 +96,7 @@ struct ArticleRowView: View, Equatable {
 
       if let badge = row.badge {
         HStack(spacing: 3) {
-          Image(systemName: "character.book.closed")
+          Image(systemName: "translate")
             .font(.system(size: 10))
             .accessibilityHidden(true)
           Text(badge)
@@ -102,21 +106,21 @@ struct ArticleRowView: View, Equatable {
       }
     }
     .font(.system(size: 11, weight: .medium))
-    .foregroundStyle(row.isRead ? .tertiary : .secondary)
+    .foregroundStyle(row.isRead ? VersoPalette.faint(isDark).opacity(0.75) : VersoPalette.faint(isDark))
   }
 
   private var primaryTitleRow: some View {
     HStack(alignment: .top, spacing: 6) {
       Text(row.primaryTitle)
         .font(row.untitled ? .system(size: 13, weight: .regular) : .system(size: 14, weight: .medium))
-        .foregroundStyle(row.isRead ? .secondary : .primary)
-        .lineLimit(3)
+        .foregroundStyle(row.isRead ? VersoPalette.muted(isDark) : VersoPalette.ink(isDark))
+        .lineLimit(row.secondaryTitle == nil ? 3 : 2)
         .frame(maxWidth: .infinity, alignment: .leading)
 
       if row.isStarred {
         Image(systemName: "star.fill")
-          .font(.system(size: 12))
-          .foregroundStyle(.tint)
+          .font(.system(size: 11.5))
+          .foregroundStyle(accent.color(dark: isDark))
           .padding(.top, 2)
           .accessibilityLabel("已加星标")
       }
@@ -125,26 +129,19 @@ struct ArticleRowView: View, Equatable {
 
   private var accessibilitySummary: String {
     var parts: [String] = [row.isRead ? "已读" : "未读"]
-    if row.isStarred {
-      parts.append("已加星标")
-    }
+    if row.isStarred { parts.append("已加星标") }
     parts.append(row.primaryTitle)
-    if let secondaryTitle = row.secondaryTitle, !secondaryTitle.isEmpty {
-      parts.append(secondaryTitle)
-    }
-    if !row.feedTitle.isEmpty {
-      parts.append(row.feedTitle)
-    }
+    if let secondaryTitle = row.secondaryTitle, !secondaryTitle.isEmpty { parts.append(secondaryTitle) }
+    if !row.feedTitle.isEmpty { parts.append(row.feedTitle) }
     parts.append(row.timeText)
-    if let badge = row.badge {
-      parts.append(badge)
-    }
+    if let badge = row.badge { parts.append(badge) }
     return parts.joined(separator: "，")
   }
 }
 
-private struct ArticleThumbnailView: View, Equatable {
+private struct ArticleThumbnailView: View {
   let url: URL
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     LazyImage(url: url) { state in
@@ -158,8 +155,8 @@ private struct ArticleThumbnailView: View, Equatable {
           .clipShape(.rect(cornerRadius: 6))
           .padding(.leading, 10)
       } else {
-        RoundedRectangle(cornerRadius: 6)
-          .fill(.quaternary)
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+          .fill(VersoPalette.skel(scheme == .dark))
           .frame(width: 56, height: 56)
           .padding(.leading, 10)
       }
@@ -171,10 +168,17 @@ private struct ArticleThumbnailView: View, Equatable {
 struct SkimRowView: View, Equatable {
   let row: ArticleRowModel
   let selected: Bool
+  let hovered: Bool
   let onToggleStar: () -> Void
 
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+  @State private var starHovered = false
+
+  private var isDark: Bool { scheme == .dark }
+
   static func == (lhs: SkimRowView, rhs: SkimRowView) -> Bool {
-    lhs.row == rhs.row && lhs.selected == rhs.selected
+    lhs.row == rhs.row && lhs.selected == rhs.selected && lhs.hovered == rhs.hovered
   }
 
   var body: some View {
@@ -196,16 +200,11 @@ struct SkimRowView: View, Equatable {
   @ViewBuilder
   private var unreadDot: some View {
     if !row.isRead {
-      Group {
-        if selected {
-          Circle().fill(.white)
-        } else {
-          Circle().fill(.tint)
-        }
-      }
-      .frame(width: 6, height: 6)
-      .padding(.leading, 8)
-      .accessibilityHidden(true)
+      Circle()
+        .fill(accent.color(dark: isDark))
+        .frame(width: 6, height: 6)
+        .padding(.leading, 11)
+        .accessibilityHidden(true)
     }
   }
 
@@ -214,7 +213,7 @@ struct SkimRowView: View, Equatable {
       FeedIcon(title: row.feedTitle, iconURL: row.feedIconURL, size: 16)
       Text(row.feedTitle)
         .font(.system(size: 12))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(VersoPalette.faint(isDark))
         .lineLimit(1)
         .truncationMode(.tail)
     }
@@ -224,29 +223,34 @@ struct SkimRowView: View, Equatable {
   private var titleColumn: some View {
     let displayTitle = row.untitled || row.originalTitle.isEmpty ? row.primaryTitle : row.originalTitle
     let starHelpText = row.isStarred ? "取消星标（S）" : "添加星标（S）"
+    let showStar = row.isStarred || hovered || selected
 
     return HStack(spacing: 6) {
       Button(action: onToggleStar) {
-        Group {
-          if row.isStarred {
-            Image(systemName: "star.fill")
-              .foregroundStyle(.tint)
-          } else {
-            Image(systemName: "star")
-              .foregroundStyle(.tertiary)
-          }
-        }
-        .font(.system(size: 12))
-        .frame(width: 20, height: 20)
-        .contentShape(Rectangle())
+        Image(systemName: row.isStarred ? "star.fill" : "star")
+          .font(.system(size: 12))
+          .foregroundStyle(
+            row.isStarred
+              ? accent.color(dark: isDark)
+              : starHovered ? VersoPalette.ink(isDark) : VersoPalette.faint(isDark)
+          )
+          .frame(width: 22, height: 22)
+          .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+              .fill(starHovered ? VersoPalette.sel(isDark) : .clear)
+          )
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .opacity(showStar ? 1 : 0)
+      .allowsHitTesting(showStar)
+      .onHover { starHovered = $0 }
       .help(starHelpText)
       .accessibilityLabel(starHelpText)
 
       Text(displayTitle)
         .font(.system(size: 13, weight: row.isRead ? .regular : .medium))
-        .foregroundStyle(row.isRead ? .secondary : .primary)
+        .foregroundStyle(row.isRead ? VersoPalette.muted(isDark) : VersoPalette.ink(isDark))
         .lineLimit(1)
         .truncationMode(.tail)
         .help(displayTitle)
@@ -259,7 +263,7 @@ struct SkimRowView: View, Equatable {
       if let titleZh = row.titleZh, !titleZh.isEmpty {
         Text(titleZh)
           .font(.system(size: 13))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(VersoPalette.zh(isDark))
           .lineLimit(1)
           .truncationMode(.tail)
           .help(titleZh)
@@ -272,7 +276,7 @@ struct SkimRowView: View, Equatable {
     Text(row.timeText)
       .font(.system(size: 12))
       .monospacedDigit()
-      .foregroundStyle(.secondary)
+      .foregroundStyle(VersoPalette.faint(isDark))
       .lineLimit(1)
       .help(row.fullDateText)
       .frame(width: SkimLayout.dateColumnWidth, alignment: .trailing)
@@ -280,25 +284,35 @@ struct SkimRowView: View, Equatable {
 }
 
 struct SkimHeaderView: View {
+  var translating: Bool = false
+  @Environment(\.colorScheme) private var scheme
+
+  private var isDark: Bool { scheme == .dark }
+
   var body: some View {
     HStack(spacing: SkimLayout.columnSpacing) {
       Text("订阅")
         .frame(width: SkimLayout.feedColumnWidth, alignment: .leading)
       Text("标题")
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-      Text("译文")
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: 6) {
+        Text("译文")
+        if translating {
+          ProgressView().controlSize(.mini).scaleEffect(0.75)
+        }
+      }
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       Text("日期")
         .frame(width: SkimLayout.dateColumnWidth, alignment: .trailing)
     }
     .font(.system(size: 11, weight: .semibold))
-    .foregroundStyle(.secondary)
+    .foregroundStyle(VersoPalette.faint(isDark))
     .padding(.leading, SkimLayout.leadingPadding)
     .padding(.trailing, SkimLayout.trailingPadding)
     .padding(.vertical, 6)
-    .background(.bar)
+    .background(VersoPalette.list(isDark))
     .overlay(alignment: .bottom) {
-      Divider()
+      Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isHeader)

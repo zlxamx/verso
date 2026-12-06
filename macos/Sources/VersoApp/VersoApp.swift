@@ -14,6 +14,10 @@ struct VersoApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @State private var app = AppStore(env: AppEnvironment())
 
+  init() {
+    VersoImagePipeline.configure()
+  }
+
   var body: some Scene {
     Window("Verso", id: "main") {
       MainView(app: app)
@@ -22,6 +26,7 @@ struct VersoApp: App {
           if let path = app.env.smokePath { Task { await Smoke.run(app: app, output: path) } }
         }
     }
+    .windowStyle(.hiddenTitleBar)
     .defaultSize(width: 1280, height: 820)
     .commands { AppCommands(app: app) }
 
@@ -35,7 +40,6 @@ struct AppCommands: Commands {
   let app: AppStore
 
   var body: some Commands {
-    SidebarCommands()
     CommandGroup(replacing: .newItem) {
       Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
       Divider()
@@ -45,6 +49,10 @@ struct AppCommands: Commands {
       Button("导出 PDF…") { app.exportPDF() }
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .disabled(app.reader.article == nil || app.exportingPDF)
+    }
+    CommandGroup(after: .toolbar) {
+      Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
+        .keyboardShortcut("s", modifiers: [.control, .command])
     }
     CommandGroup(after: .help) {
       Button("生成诊断快照") { app.writeDiagnosticSnapshot() }.keyboardShortcut("d", modifiers: [.command, .shift])

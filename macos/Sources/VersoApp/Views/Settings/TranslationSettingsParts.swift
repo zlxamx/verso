@@ -1,5 +1,4 @@
-// 设置 →「翻译」「用量」两页拆出的子视图，保持每个 View 的 body 不超过 50 行。
-// 对应 TS 版 src/renderer/src/features/settings/SettingsDialog.tsx 的 Translation 函数。
+// 设置 →「翻译」「用量」两页的原生分组表单子视图。
 
 import Foundation
 import SwiftUI
@@ -12,12 +11,19 @@ enum ConnectionTestState: Equatable {
   case fail(String)
 }
 
+enum TranslationField: Hashable {
+  case baseUrl
+  case model
+}
+
 struct TranslationApiKeyRow: View {
   let status: ApiKeyStatus
+  @Binding var editing: Bool
   @Binding var keyDraft: String
   let saving: Bool
   let errorText: String?
   let onSave: () -> Void
+  let onCancel: () -> Void
   let onClear: () -> Void
   @Environment(\.openURL) private var openURL
 
@@ -25,27 +31,34 @@ struct TranslationApiKeyRow: View {
     VStack(alignment: .leading, spacing: 8) {
       LabeledContent("API Key") {
         HStack(spacing: 8) {
-          if status.configured, let masked = status.masked {
+          if status.configured, let masked = status.masked, !editing {
             Text(masked)
               .font(.system(.caption, design: .monospaced))
               .foregroundStyle(.secondary)
+            Button("更换") { editing = true }
             Button("清除", role: .destructive, action: onClear)
               .disabled(saving)
-          } else {
+          } else if !status.configured {
             Text("未设置")
               .font(.subheadline)
               .foregroundStyle(.secondary)
           }
         }
       }
-      HStack(spacing: 8) {
-        SecureField("API Key", text: $keyDraft, prompt: Text("sk-…"))
-          .labelsHidden()
-          .textFieldStyle(.roundedBorder)
-          .font(.system(.body, design: .monospaced))
-          .onSubmit(onSave)
-        Button("保存", action: onSave)
-          .disabled(saving)
+      if editing || !status.configured {
+        HStack(spacing: 8) {
+          SecureField("API Key", text: $keyDraft, prompt: Text("sk-…"))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .font(.system(.body, design: .monospaced))
+            .onSubmit(onSave)
+          Button("保存", action: onSave)
+            .disabled(saving)
+          if status.configured {
+            Button("取消", action: onCancel)
+              .disabled(saving)
+          }
+        }
       }
       if let errorText {
         Text(errorText)
@@ -71,9 +84,8 @@ struct TranslationModelRow: View {
   @Binding var modelDraft: String
   let models: [String]
   let loading: Bool
-  /// 没有 Key 时不能刷新模型列表（与 TS 版相同）
   let configured: Bool
-  let errorText: String?
+  let message: (text: String, isError: Bool)?
   let isFocused: FocusState<TranslationField?>.Binding
   let onCommit: () -> Void
   let onRefresh: () -> Void
@@ -86,7 +98,7 @@ struct TranslationModelRow: View {
           TextField("模型", text: $modelDraft, prompt: Text("deepseek-flash"))
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
-            .frame(width: 170)
+            .frame(width: 190)
             .focused(isFocused, equals: .model)
             .onSubmit(onCommit)
           if !models.isEmpty {
@@ -107,17 +119,18 @@ struct TranslationModelRow: View {
             if loading {
               ProgressView().controlSize(.small)
             } else {
-              Text("刷新模型列表")
+              Image(systemName: "arrow.clockwise")
             }
           }
           .disabled(loading || !configured)
           .help("从接口刷新模型列表")
+          .accessibilityLabel("从接口刷新模型列表")
         }
       }
-      if let errorText {
-        Text(errorText)
+      if let message {
+        Text(message.text)
           .font(.subheadline)
-          .foregroundStyle(.red)
+          .foregroundStyle(message.isError ? .red : .green)
       } else {
         Text("建议用对话模型；推理模型更慢、更贵，翻译通常用不上。")
           .font(.subheadline)
@@ -137,7 +150,7 @@ struct TranslationTestRow: View {
       Button(action: onTest) {
         HStack(spacing: 6) {
           if state == .testing { ProgressView().controlSize(.small) }
-          Text("测试连接")
+          Text("测试")
         }
       }
       .disabled(state == .testing || !configured)
@@ -170,11 +183,6 @@ struct TranslationTestRow: View {
         .foregroundStyle(.red)
     }
   }
-}
-
-enum TranslationField: Hashable {
-  case baseUrl
-  case model
 }
 
 struct TranslationBodySection: View {
@@ -279,7 +287,7 @@ struct TranslationTitlesSection: View {
   }
 }
 
-struct UsageMetricCell: View, Equatable {
+struct UsageMetricCell: View {
   let title: String
   let value: String
 
@@ -291,6 +299,8 @@ struct UsageMetricCell: View, Equatable {
       Text(value)
         .font(.title3.weight(.semibold))
         .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -329,7 +339,7 @@ struct UsagePriceGrid: View {
   }
 
   private func priceInput(_ binding: Binding<String>, field: PriceField, label: String) -> some View {
-    TextField("单价", text: binding, prompt: Text("不填"))
+    TextField("单价", text: binding, prompt: Text("留空"))
       .labelsHidden()
       .textFieldStyle(.roundedBorder)
       .monospacedDigit()
