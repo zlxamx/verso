@@ -19,7 +19,7 @@
 
 ## 项目规则
 
-- **依赖方向**：`VersoApp → Feeds/Translation/Player/DOM → Storage → Models`。只有 `VersoApp` 能 `import SwiftUI / AppKit / WebKit`。
+- **依赖方向**：`VersoApp → Feeds/Translation/DOM → Storage → Models`。只有 `VersoApp` 能 `import SwiftUI / AppKit / WebKit`。
 - **单个 View 的 `body` 不超过 50 行**，复杂分支拆子视图；数据映射在 Store 里预先算好（行视图只接收值类型、实现 `Equatable`），避免「编译器无法在合理时间内检查类型」。
 - **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。

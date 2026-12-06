@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 // Verso 原生版。纯 SwiftPM，不建 .xcodeproj；界面用 `make dev` 组装成 .app 启动，不要 `swift run`。
-// 依赖方向（契约 §0.1）：VersoApp → Feeds/Translation/Player/DOM → Storage → Models
+// 依赖方向（契约 §0.1）：VersoApp → Feeds/Translation/DOM → Storage → Models
 import PackageDescription
 
 let strict: [SwiftSetting] = [
@@ -30,11 +30,10 @@ let package = Package(
     .target(name: "VersoDOM", dependencies: ["VersoModels"], exclude: ["Resources"], swiftSettings: strict),
     .target(name: "VersoFeeds", dependencies: ["VersoModels", "VersoStorage", "VersoDOM"], swiftSettings: strict),
     .target(name: "VersoTranslation", dependencies: ["VersoModels", "VersoStorage", "VersoDOM"], swiftSettings: strict),
-    .target(name: "VersoPlayer", dependencies: ["VersoModels"], swiftSettings: strict),
     .executableTarget(
       name: "VersoApp",
       dependencies: [
-        "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation", "VersoPlayer",
+        "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation",
         .product(name: "Nuke", package: "Nuke"), .product(name: "NukeUI", package: "Nuke")
       ],
       exclude: ["Resources"],

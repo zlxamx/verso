@@ -598,7 +598,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 ### 未解决 / 留给后续阶段
 
 - S4-04：付费墙页面能抽出预览时不算失败，与 Electron 版相同；2026-12-06 用户确认保留这条规则。
-- 播客播放推迟；`settings` 表的 `playerState` / `playerPositions` 暂不使用。
+- 播客播放已正式舍弃（2026-12-06 用户决定）：已移除 `VersoPlayer` 空壳并更新方案与契约；保留阅读页外链打开音频及 S1 音频解析 / 50 集截断，`settings` 表不再使用 `playerState` / `playerPositions`。
 - 定时刷新的提示：非手动刷新只在有源失败时弹提示条；一个源长期失败时每 30 分钟弹一次，可能嫌吵。
 
 ## S5 · 迁移与切换（副本上能安全完成的部分）

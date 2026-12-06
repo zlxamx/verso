@@ -11,11 +11,11 @@
 ### 0.1 分层与依赖方向
 
 ```
-VersoApp ──> VersoFeeds / VersoTranslation / VersoPlayer / VersoDOM ──> VersoStorage ──> VersoModels
+VersoApp ──> VersoFeeds / VersoTranslation / VersoDOM ──> VersoStorage ──> VersoModels
 ```
 
 - 只能向右依赖，不能反过来，也不能同层互相引用（`VersoFeeds` 和 `VersoTranslation` 都可以用 `VersoDOM`）。
-- 只有 `VersoApp` 可以 `import SwiftUI / AppKit / WebKit`。`VersoPlayer` 可以用 `AVFoundation / MediaPlayer`；`VersoDOM` 可以用 `JavaScriptCore`。
+- 只有 `VersoApp` 可以 `import SwiftUI / AppKit / WebKit`。`VersoDOM` 可以用 `JavaScriptCore`。
 - 系统对话框（打开/保存面板）、外链、Dock、登录启动、PDF 都在 `VersoApp` 里做，核心模块只接收 `URL` 或数据。
 - **API Key 明文**只出现在 `KeychainSecretStore` 和 `DeepSeekClient` 的请求头里。`Settings` 模型里只有掩码；界面、数据库、日志、诊断快照都拿不到明文。
 
@@ -259,34 +259,11 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 | `importFile(_ url: URL) → OPMLImportResult` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
 | `exportFile(to url: URL) → Void` | 标准 OPML 2.0；只导出有订阅源的文件夹 |
 
-### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）——**推迟（用户决定，2026-12）**
+### 2.8 播放器（已舍弃，用户决定，2026-12-06）
 
-> 播客播放推迟实现，`VersoPlayer` 保持空壳。S4 的替代：带音频的文章在阅读页顶部显示「用默认播放器打开音频」（`NSWorkspace` 打开音频地址，只放行 http/https）；列表里播客条目照常显示封面和标题，没有播放键和进度条。下面的接口保留作以后实现的参考。
-
-```swift
-public struct Episode: Codable, Equatable, Sendable {
-  var articleId: Int64; var audioUrl: String; var title: String
-  var feedTitle: String; var coverUrl: String?; var durationSec: Int?
-}
-public enum PlaybackPhase: Equatable, Sendable { case idle, loading, playing, paused, failed(String) }
-
-// 只读状态
-var episode: Episode? { get }; var phase: PlaybackPhase { get }
-var currentTime: Double { get }; var duration: Double? { get }
-var rate: Float { get }; var volume: Float { get }; var isMuted: Bool { get }
-func savedPosition(for articleId: Int64) -> Double?      // 列表里的进度条
-
-// 操作
-func play(_ episode: Episode)        // 同一集 = 继续；别的集 = 保存当前进度后切换，从该集上次进度开始
-func togglePlayPause(); func seek(to seconds: Double); func skip(by seconds: Double)   // ±10
-func setRate(_ rate: Float)          // 0.75 / 1 / 1.25 / 1.5 / 1.75 / 2，变速不变调
-func setVolume(_ v: Float); func setMuted(_ m: Bool)
-func close()                         // 停止、收起卡片，记住进度
-```
-
-- 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。格式与解析规则见 `PlayerCodec`（S4；宽松解析同 `storage.ts`）：`playerState` = `{"episode": {articleId, audioUrl, title, feedTitle, coverUrl, durationSec} | null, "currentTime", "duration", "rate", "volume", "muted"}`；`playerPositions` = `{"<articleId>": {"time": 秒, "updatedAt": 毫秒}}`（也接受旧的 `{"<articleId>": 秒}`），超过 200 条按 `updatedAt` 淘汰最旧的；播完（距结尾 1.5 秒内）记为 0。
-- 启动时恢复为 `paused`，**不发音频请求**，点播放时才加载并跳到上次位置。
-- 接入 `MPNowPlayingInfoCenter`（标题、播客名、封面、进度）和 `MPRemoteCommandCenter`（播放、暂停、切换、±10 秒、拖动进度）。
+> 产品明确不做播客播放功能，`VersoPlayer` 模块已移除。
+> - **保留**：S1 数据层对 `audio_url / audio_duration` 的解析与播客源 50 集截断（保持 `rss.db` 与 Electron 版双向兼容，避免误订阅播客源时入库膨胀）；带音频的文章在阅读页头部显示外链卡片，点击由 `NSWorkspace` 交给系统默认播放器打开（只放行 http/https）；列表照常显示封面与标题；节目简介支持双语翻译（S4-12）。
+> - **不做**：内置播放器、播放进度持久化、系统媒体中心与媒体键控制。
 
 ### 2.9 事件 `EventBus`
 
@@ -317,7 +294,7 @@ public protocol EventBus: Sendable {
 | `settings.update(patch)` | `SettingsService.update { $0... }` | 用闭包修改，类型安全 |
 | `opml.import / cancel / export` | `OPMLService.importFile(url) / 取消 Task / exportFile(to:)` | 面板移到界面层 |
 | `app.openExternal / openDataDir / version / exportPdf` | `VersoApp` 里的 `SystemActions` | 不属于核心服务 |
-| 无 | `importLegacyApiKey`、`PlayerController` | 新增 |
+| 无 | `importLegacyApiKey` | 新增 |
 | 其余方法 | 同名 | 不变 |
 
 ---
@@ -435,8 +412,6 @@ public actor DOMWorker {
 |---|---|---|
 | `app` | `Settings` 的 JSON | 两个版本都写（原生版保留不认识的键） |
 | `apiKeyEncrypted` | Electron safeStorage 密文 | 只有 Electron 版写；原生版只读（导入旧 Key 时），**不删除** |
-| `playerState` | 当前集、进度、倍速、音量、静音 | 原生版（**暂不使用**：播客推迟） |
-| `playerPositions` | `{articleId: 秒}`，最多 200 条 | 原生版（**暂不使用**：播客推迟） |
 
 ### 6.3 其他文件
 
@@ -568,7 +543,7 @@ public actor DOMWorker {
 | S3-23 | 原 `tests/translation/*` 的每个用例都有对应的 Swift 测试 | 自动 |
 | S3-24 | 日志、诊断快照里 `grep sk-` 为空 | 手动 |
 
-### S4 · 全文、播客、系统集成
+### S4 · 全文与系统集成（播客播放已舍弃）
 
 | 编号 | 验收内容 | 方式 |
 |---|---|---|
@@ -577,14 +552,14 @@ public actor DOMWorker {
 | S4-03 | 添加 selfh.st 时默认勾选「总是抓取全文」；添加后文章是完整正文，并且能翻译 | 手动 |
 | S4-04 | 抓全文失败（抽出的纯文本不比原内容长）：保留原内容，提示原因和「在浏览器中打开」。付费墙页面能抽出比原内容长的预览时不算失败，正文换成预览，与 Electron 版相同（2026-12-06 用户决定） | 手动 |
 | S4-05 | 「更多 → 抓取全文」对单篇生效，抓取中有加载状态 | 手动 |
-| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 推迟（用户决定，2026-12） |
-| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 推迟（用户决定，2026-12） |
-| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 推迟（用户决定，2026-12） |
-| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 推迟（用户决定，2026-12） |
-| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 推迟（用户决定，2026-12） |
-| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 推迟（用户决定，2026-12） |
+| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 已舍弃（用户决定，2026-12-06） |
+| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 已舍弃（用户决定，2026-12-06） |
+| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 已舍弃（用户决定，2026-12-06） |
+| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 已舍弃（用户决定，2026-12-06） |
+| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 已舍弃（用户决定，2026-12-06） |
+| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 已舍弃（用户决定，2026-12-06） |
 | S4-12 | 节目简介能和文章一样双语翻译 | 手动 |
-| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 推迟（用户决定，2026-12） |
+| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 已舍弃（用户决定，2026-12-06） |
 | S4-14 | 深色模式下「导出 PDF」：弹保存框，生成浅色双语 PDF；取消保存不报错 | 手动 |
 | S4-15 | Dock 角标等于未读数，任何已读变化后自动更新；关掉「显示 Dock 角标」后消失 | 手动 |
 | S4-16 | 「登录时启动」开关与系统设置的登录项一致 | 手动 |

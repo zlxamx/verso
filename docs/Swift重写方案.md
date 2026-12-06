@@ -5,7 +5,7 @@
 
 ## 1. 结论、目标、非目标
 
-**结论**：值得做，前提是守住一条边界——**正文用系统 WKWebView 显示**。RSS 正文是任意 HTML（表格、figure、横向滚动代码块、srcset），SwiftUI 没有可用的 HTML 排版能力；NetNewsWire、Reeder、Mail 都是「原生外壳 + WebView 正文」。除正文外，窗口、侧栏、列表、设置、播放器、数据库、网络全部原生。
+**结论**：值得做，前提是守住一条边界——**正文用系统 WKWebView 显示**。RSS 正文是任意 HTML（表格、figure、横向滚动代码块、srcset），SwiftUI 没有可用的 HTML 排版能力；NetNewsWire、Reeder、Mail 都是「原生外壳 + WebView 正文」。除正文外，窗口、侧栏、列表、设置、数据库、网络全部原生。
 
 **目标**
 1. 安装包 < 20MB，常驻内存约 100MB 量级，冷启动 < 0.5s。
@@ -14,7 +14,7 @@
 4. **双向可回退**：不改现有表的列名和类型，新版用一周后仍可打开 Electron 版读写同一个库。
 5. 全程命令行：编译、测试、运行、截图自检、打包签名都是一条终端命令，不需要打开 Xcode。
 
-**非目标**：iOS/iPad、同步、App Store、沙盒、全文搜索、AI 摘要；重写期间不加新功能；不一比一复刻 HeroUI 界面，按 macOS 原生习惯 + 现有八条交互原则重做。
+**非目标**：iOS/iPad、同步、App Store、沙盒、全文搜索、AI 摘要、播客播放（2026-12-06 决定舍弃，带音频文章仅保留用系统默认播放器打开的外链入口）；重写期间不加新功能；不一比一复刻 HeroUI 界面，按 macOS 原生习惯 + 现有八条交互原则重做。
 
 ## 2. 技术选型
 
@@ -33,7 +33,7 @@
 | 正文显示 | **WKWebView（`NSViewRepresentable`），单例复用**，本地 `reader-shell.html` + DOMPurify | 成熟 API：消息通道、导航拦截、`pdf()` 导出、Safari 检查器 | SwiftUI 原生 `WebView`（macOS 26 新 API，能力够了再换） |
 | 列表缩略图 | **Nuke + NukeUI** | 磁盘缓存、后台缩小到 80pt、可去掉 Referer；`AsyncImage` 无缓存、快速滚动会错位 | — |
 | 密钥 | Keychain（`Security.framework`，约 60 行封装） | 库和日志里不出现 Key | — |
-| 播放器 | AVPlayer（`.timeDomain` 变速不变调）+ `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter` | 原生接管媒体键、AirPods、控制中心 | — |
+| 播放器 | **已舍弃**（2026-12-06 决定不做播客播放） | 带音频的文章仅在阅读页保留外链卡片，由 `NSWorkspace` 交给系统默认播放器打开 | — |
 | 测试 | Swift Testing；直接读仓库现有 `tests/fixtures/` | 现有 112 个用例逐条改写 | — |
 | 日志 | `os.Logger` + 脱敏 JSONL 文件日志 | AI 直接读日志文件定位问题，替代 DevTools | — |
 
@@ -45,7 +45,6 @@
 VersoApp（可执行，SwiftUI 界面 + 系统集成）
    ├── VersoFeeds        HTTP、解析、发现、站点图标、全文、OPML、刷新调度
    ├── VersoTranslation  DeepSeek SSE 客户端、增量扫描器、提示词、计价、翻译调度
-   ├── VersoPlayer       AVPlayer、媒体中心、进度持久化
    ├── VersoDOM          JSContext 封装（dom-worker.js：切段、还原、Readability）
    └── VersoStorage      GRDB、迁移、各 Repository、Keychain、设置
           └── VersoModels  纯值类型模型 + VersoError（沿用现有 15 个错误码）
@@ -62,11 +61,11 @@ macos/                         与现有 Electron 代码同仓库，切换完成
 ├─ Config/                     Info.plist（Bundle ID 沿用 local.verso.reader）、entitlements（无沙盒）、AppIcon
 ├─ Scripts/                    setup-cert.sh、dev-run.sh、build-dom-worker.mjs、package-dmg.sh
 ├─ Sources/
-│  ├─ VersoModels/  VersoStorage/  VersoDOM/  VersoFeeds/  VersoTranslation/  VersoPlayer/
+│  ├─ VersoModels/  VersoStorage/  VersoDOM/  VersoFeeds/  VersoTranslation/
 │  └─ VersoApp/
 │     ├─ VersoApp.swift  AppEnvironment.swift（依赖装配、定时刷新）
 │     ├─ Stores/        SidebarStore、ArticleListStore、ReaderStore、SettingsStore（@Observable）
-│     ├─ Views/         MainSplitView、Sidebar/、ArticleList/、Reader/、Player/、Settings/、Feeds/
+│     ├─ Views/         MainSplitView、Sidebar/、ArticleList/、Reader/、Settings/、Feeds/
 │     ├─ Resources/reader/  reader-shell.html、reader.css、purify.min.js、reader-bridge.js
 │     └─ System/        Dock 角标、登录启动、外链、日志、诊断快照
 └─ Tests/                      VersoFeedsTests、VersoTranslationTests、VersoStorageTests、VersoDOMTests
@@ -76,7 +75,7 @@ macos/                         与现有 Electron 代码同仓库，切换完成
 
 ### 3.3 并发与数据流
 
-- **主线程**：所有 Store、WKWebView、AVPlayer。
+- **主线程**：所有 Store、WKWebView。
 - **actor**：`RefreshCoordinator`（全局 16 并发、每域名 2 并发、失败 1 秒后重试一次）、`TranslationCoordinator`（同一时间只翻一篇，3 批并发）、`DOMWorker`（串行复用一个 JSContext，JSContext 不能并发重入）。
 - **数据库**：`DatabasePool` 多读一写；后台刷新写库不阻塞翻页和打开文章。
 - **取消**：`Task.cancel()` 替代 `AbortController`，已完成的段落在回调时已落库。
@@ -103,7 +102,7 @@ macos/                         与现有 Electron 代码同仓库，切换完成
 | `translation/translator.ts` | `TranslationCoordinator` | 中高 | 3 篇切段缓存、视口优先、首批最多 3 段、3 批并发、每批 ≤2000 字符 / 8 段、缺 id 补发一次、429/5xx 退避 2s→5s、401/402 整篇停、标题每次 30 条 |
 | `translation/prompt.ts`、`pricing.ts` | 同名 | 低 | 提示词逐字照搬（保住 DeepSeek 前缀缓存）；北京时间峰谷计价 |
 | `main/index.ts` | `System/*` | 低 | PDF 导出、登录启动、Dock 角标、打开外链/数据目录、定时刷新 |
-| `renderer/*` | `Views/*` + `VersoPlayer` | 高 | 工作量最大的一块：悬停浮出控制栏、焦点环、Esc 分级退出等细节要逐个打磨 |
+| `renderer/*` | `Views/*` | 高 | 工作量最大的一块：悬停浮出控制栏、焦点环、Esc 分级退出等细节要逐个打磨 |
 
 ## 5. 难点解法
 
@@ -140,7 +139,7 @@ Swift 用 URLSession 抓网页（走系统代理、统一超时）→ `DOMWorker
 | `rss.db` | 不开沙盒，同一路径直接打开。首次启动前用 SQLite 在线备份生成 `backups/rss.db.pre-swift.bak`（会合并 WAL）。`user_version = 0` 时跑 v1、v2；`= 2` 时直接接管。**只允许新增表或列，不改现有列**，保证 Electron 版还能打开（它看到更高的 `user_version` 会跳过迁移） |
 | 设置 | 读 `settings` 表 `'app'` 键，原样生效；启动时按 `launchAtLogin`、`showDockBadge` 同步系统状态 |
 | API Key | 默认：新版用自己的 Keychain 条目，首次启动提示「重新粘贴一次 API Key」；旧 `apiKeyEncrypted` 行保留不删，留给回退用。可选：设置页「从旧版导入」按钮，读钥匙串里的 `Verso Safe Storage`（系统会弹一次授权），按 Chromium 的规则解密（PBKDF2-SHA1、盐 `saltysalt`、1003 轮、AES-128-CBC、`v10` 前缀） |
-| 播放状态 | 旧的在 Chromium localStorage（LevelDB），不迁移。新版存到 `settings` 表的 `playerState`、`playerPositions` 两个键（播放中每 3 秒防抖写一次，暂停/退出立即写），不改表结构 |
+| 播放状态 | 不迁移、不使用（2026-12-06 决定不做播客播放） |
 | 开发期 | 一律用库的副本；两个 App 不同时开同一个库 |
 
 ## 7. AI 编程工作流
@@ -178,7 +177,7 @@ Swift 用 URLSession 抓网页（走系统代理、统一超时）→ `DOMWorker
 | M1 数据与抓取 | `VersoModels`、`VersoStorage`、`VersoFeeds`、`VersoDOM` | 原 feeds、settings、srcset 测试全部改写通过；同一批真实订阅刷新后与 Electron 版文章数一致、连刷两次无重复 |
 | M2 三栏阅读 | 三栏布局、侧栏与文件夹、文章列表、阅读页（不含翻译）、添加/编辑订阅、全部已读撤销、深浅色 | `接口与验收.md` 的 AC-M0-05、AC-M1-07 至 AC-M1-15 |
 | M3 翻译 | `VersoTranslation`、顶栏翻译状态、错误横幅、超长文确认、标题翻译、设置页翻译与用量 | AC-M2-01 至 AC-M2-20；原翻译测试全部改写通过；数据库和日志里搜不到 `sk-` |
-| M4 全文、播客、系统集成 | 全文抓取 UI、播放器三处入口与媒体键、OPML、定时刷新、PDF、登录启动、Dock 角标 | AC-M3-01 至 AC-M3-14 |
+| M4 全文与系统集成 | 全文抓取 UI、OPML、定时刷新、PDF、登录启动、Dock 角标（播客播放已舍弃，带音频文章仅保留外链打开与简介翻译） | AC-M3-01 至 AC-M3-14（不含播放器） |
 | M5 切换 | 悬停提示与焦点环补齐、真实库迁移演练、打包、与 Electron 版并行用一周 | AC-M4-01 至 AC-M4-05；dmg < 20MB；冷启动 < 0.5s；一周无回退后，Electron 版改名为 `Verso-Electron.app` 保留一段时间，再从仓库删除 |
 
 ## 9. 风险与回退
