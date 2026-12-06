@@ -1,4 +1,4 @@
-// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：macos/js/dom-worker/{segmenter,html,srcset}.ts + linkedom + @mozilla/readability
+// 由 Scripts/build-dom-worker.mjs 生成，不要手改。源码：js/dom-worker/{segmenter,html,srcset}.ts + linkedom + @mozilla/readability
 if (typeof globalThis.atob !== 'function') {
   globalThis.atob = function (input) {
     var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

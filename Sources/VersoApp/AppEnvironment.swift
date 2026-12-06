@@ -124,7 +124,7 @@ struct DataLocation {
       return DataLocation(dbPath: path, backupFirst: true)
     }
     guard isRelease else {
-      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 macos/.local/ 里的库副本）。")
+      problems.append("没有设置 VERSO_DB。请用 make dev 启动（会指向 .local/ 里的库副本）。")
       return nil
     }
     try? FileManager.default.createDirectory(at: realDir, withIntermediateDirectories: true)

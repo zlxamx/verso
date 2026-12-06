@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.webp" alt="Verso" width="100%">
+  <img src="Config/banner.webp" alt="Verso" width="100%">
 </p>
 
 <h1 align="center">Verso</h1>
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/icon.png" alt="Verso 图标" width="96">
+  <img src="Config/icon.png" alt="Verso 图标" width="96">
 </p>
 
 ## 特点
@@ -31,11 +31,11 @@
 
 ```bash
 git clone https://github.com/zlxamx/verso.git
-cd verso/macos
+cd verso
 make dmg
 ```
 
-构建完成后，`macos/dist/` 下会生成 `Verso-arm64.dmg`，打开后把 Verso 拖进「应用程序」即可。
+构建完成后，`dist/` 下会生成 `Verso-arm64.dmg`，打开后把 Verso 拖进「应用程序」即可。
 
 安装包没有经过 Apple 公证，第一次打开时 macOS 可能会提示「无法验证开发者」。双击打开一次、被拦下后到「系统设置 → 隐私与安全性」底部点「仍要打开」，或者在终端执行：
 
@@ -47,10 +47,9 @@ xattr -dr com.apple.quarantine /Applications/Verso.app
 
 ## 开发
 
-原生版源码位于 `macos/` 目录，使用纯 SwiftPM + Makefile，无需打开 Xcode：
+使用纯 SwiftPM + Makefile，无需打开 Xcode：
 
 ```bash
-cd macos
 make build     # 编译检查
 make test      # 运行 Swift 测试
 make app       # 组装并签名开发版 Verso.app
@@ -60,9 +59,7 @@ make dmg       # 打包正式 dmg
 
 > 界面请通过 `.app` 包启动（`make app` / `make dev`），不要直接 `swift run`。如需避免开发期重编后钥匙串反复弹窗，可先运行一次 `make setup-cert`。
 
-技术栈：Swift 6、SwiftUI + AppKit（`NSTableView` 列表、`WKWebView` 正文）、GRDB.swift（SQLite WAL）、Nuke、JavaScriptCore（复用 `linkedom` + `@mozilla/readability` + 切段脚本）、DOMPurify、Swift Testing。
-
-架构方案和接口验收见 [`docs/Swift重写方案.md`](docs/Swift重写方案.md) 与 [`docs/Swift接口与验收.md`](docs/Swift接口与验收.md)。`dom-worker.js` 的切段与全文提取源码位于 [`macos/js/dom-worker/`](macos/js/dom-worker/)。
+技术栈：Swift 6、SwiftUI + AppKit（`NSTableView` 列表、`WKWebView` 正文）、GRDB.swift（SQLite WAL）、Nuke、JavaScriptCore（复用 `linkedom` + `@mozilla/readability` + 切段脚本）、DOMPurify、Swift Testing。`dom-worker.js` 的切段与全文提取源码位于 [`js/dom-worker/`](js/dom-worker/)。
 
 ## 许可证
 

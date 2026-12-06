@@ -1,4 +1,4 @@
-// S4 的副本库验证（只允许 macos/.local/ 下的副本，真实联网）：
+// S4 的副本库验证（只允许 .local/ 下的副本，真实联网）：
 //   s4-fulltext <副本>  —— S4-03：发现 selfh.st 时 summaryOnly = true（默认勾「总是抓取全文」），添加后新文章是全文；
 //                         S4-04：Nature 付费文章抓全文 → FULLTEXT_FAILED（文案含「在浏览器中打开」）；
 //                         抓全文后已翻译文章降为 partial（S3 的建议）

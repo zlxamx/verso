@@ -1,4 +1,4 @@
-// S1 的副本库验证（只允许 macos/.local/ 下的副本）：
+// S1 的副本库验证（只允许 .local/ 下的副本）：
 //   open-db  —— S1-02：原生版打开 v2 老库并读写一次（之后由 Scripts/electron-open-check.mjs 用 Electron 版的代码再打开读写）
 //   refresh  —— S1-07：用原生版在副本上刷新全部订阅，统计新增文章里与旧文章重复的数量（同一源里网址相同，或标题 + 发布时间相同）
 import Foundation
@@ -10,7 +10,7 @@ import VersoStorage
 
 enum S1Checks {
   static func requireCopy(_ path: String) {
-    guard path.contains("/.local/") || path.hasPrefix(".local/") else { fail("只允许 macos/.local/ 下的副本：\(path)") }
+    guard path.contains("/.local/") || path.hasPrefix(".local/") else { fail("只允许 .local/ 下的副本：\(path)") }
   }
 
   static func openDB(_ path: String) async throws {

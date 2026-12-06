@@ -1,4 +1,4 @@
-// 用 esbuild 把 linkedom + @mozilla/readability + macos/js/dom-worker/ 打包成 JavaScriptCore 能跑的 dom-worker.js。
+// 用 esbuild 把 linkedom + @mozilla/readability + js/dom-worker/ 打包成 JavaScriptCore 能跑的 dom-worker.js。
 // 运行：make dom-worker（需要 Node；产物提交进仓库，平时不用跑）。
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
@@ -63,7 +63,7 @@ const result = await build({
   metafile: true,
   banner: {
     js: [
-      '// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：macos/js/dom-worker/{segmenter,html,srcset}.ts + linkedom + @mozilla/readability',
+      '// 由 Scripts/build-dom-worker.mjs 生成，不要手改。源码：js/dom-worker/{segmenter,html,srcset}.ts + linkedom + @mozilla/readability',
       // JavaScriptCore 没有 atob；entities 库初始化时要用它解码实体表。纯计算，不引入任何外部能力。
       ATOB_POLYFILL,
       URL_SHIM

@@ -127,7 +127,7 @@ enum FeedsFixtures {
     .deletingLastPathComponent()
   static let golden = macos.appending(path: "Tests/Golden")
 
-  /// macos/Tests/Fixtures/feeds 下的样本
+  /// Tests/Fixtures/feeds 下的样本
   static func read(_ name: String) -> String {
     let url = macos.appending(path: "Tests/Fixtures/feeds").appending(path: name)
     if let s = try? String(contentsOf: url, encoding: .utf8) { return s }

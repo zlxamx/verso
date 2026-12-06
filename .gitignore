@@ -1,6 +1,11 @@
+.build/
+build/
+dist/
+.local/
+.swiftpm/
+*.xcodeproj
 node_modules/
 out/
-dist/
 *.db
 *.db-*
 *.sqlite*
@@ -8,3 +13,4 @@ dist/
 .DS_Store
 *.log
 .worktrees/
+docs/

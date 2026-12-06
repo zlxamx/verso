@@ -1,6 +1,6 @@
-# macos/ — Verso 原生版（Swift + SwiftUI）
+# Verso 原生版（Swift + SwiftUI）
 
-先读 `../docs/Swift重写方案.md`（为什么）和 `../docs/Swift接口与验收.md`（契约 + 验收条目）。每个阶段的结果追加到 `PROGRESS.md`。
+参考本地 `docs/Swift重写方案.md`（为什么）和 `docs/Swift接口与验收.md`（契约 + 验收条目）。每个阶段的结果追加到 `PROGRESS.md`。
 
 ## 命令
 
@@ -54,7 +54,7 @@
 18. **Node 直接跑 `src/` 下的 TS**：`opml.ts`、`articles.ts` 用了构造函数参数属性，Node 自带的类型擦除不支持；`make-golden*.mjs` 先 `await import('./ts-hooks.mjs')`（esbuild 去类型 + `@shared` 别名 + 补 `.ts` 扩展名），再动态 import `src/` 模块。
 19. **async 测试里直接 `db.writer.read { }` 会选中 GRDB 的异步重载**，要写 `try await`；`#expect(try …)` 放在 GRDB 闭包里会报「errors thrown from here are not handled」，先取值再断言。
 20. **订阅源 XML 不能直接交给 XMLParser**：TS 版的 sax 认 HTML 命名实体、不规范化 `\r`，`XMLObjectTree.prepare` 做了对应的输入处理；body 先按 UTF-8 解码成字符串，再把 XML 声明里的 encoding 改成 UTF-8（与 `Response.text()` 一致）。
-21. **`macos/node_modules` 不在仓库里**：新工作树里 `make dom-worker` / `make golden` 前先 `npm ci`（或从别的工作树拷贝 `macos/node_modules`）。
+21. **`node_modules` 不在仓库里**：新工作树里 `make dom-worker` / `make test-js` 前先 `npm ci`（或从别的工作树拷贝 `node_modules`）。
 
 ## 踩过的坑（S2）
 
@@ -64,7 +64,7 @@
 25. **`Settings` 重名**：SwiftUI 有 `Settings` 场景，App 里用模型要写 `VersoModels.Settings`。
 26. **`make smoke` 的截图**：`cacheDisplay` 画不出 SwiftUI 的列表文字和材质背景，截图里侧栏发黑、列表只有图标是正常的；要看真实界面，用 computer-use 的窗口截图。
 27. **Vitest 不能用 linkedom**：DOMPurify 在 linkedom 下 `isSupported` 为假，`sanitize` 原样返回输入（测试会假通过）。用 jsdom。净化会去掉 `id` 属性，测试里别按 id 找元素。
-28. **`macos/package.json` 的 esbuild 固定 0.25.12**（`dom-worker.js` 打包用，换版本可能改变输出）；vitest 5 要求 esbuild ≥ 0.27，所以用 vitest 3。
+28. **`package.json` 的 esbuild 固定 0.25.12**（`dom-worker.js` 打包用，换版本可能改变输出）；vitest 5 要求 esbuild ≥ 0.27，所以用 vitest 3。
 29. **`do { } catch` 在 `Task {}` 里**：闭包推断成 `throws(any Error)`，`catch` 里拿不到 `error.message`，要写 `do throws(VersoError) { … }`。
 
 ## 踩过的坑（S3）

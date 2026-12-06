@@ -5,7 +5,7 @@ import VersoStorage
 /// S0-07：把库副本里的文章复制、打散发布时间，灌到目标篇数。只能用在副本上。
 enum Fill {
   static func run(dbPath: String, target: Int) throws {
-    guard dbPath.contains("/.local/") || dbPath.hasPrefix(".local/") else { fail("只允许灌 macos/.local/ 下的副本") }
+    guard dbPath.contains("/.local/") || dbPath.hasPrefix(".local/") else { fail("只允许灌 .local/ 下的副本") }
     let db = try LibraryDatabase.open(path: dbPath)
     try db.writer.write { db in
       let current = try Int.fetchOne(db, sql: "SELECT count(*) FROM articles") ?? 0
