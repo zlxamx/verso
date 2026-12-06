@@ -8,15 +8,15 @@ import VersoModels
 // MARK: - 语义色板（与 src/renderer/src/index.css 及 reader.css 严格一致）
 
 enum VersoPalette {
-  static func bg(_ dark: Bool) -> Color { Color(hex: dark ? 0x1A1A1C : 0xFFFFFF) }
+  static func bg(_ dark: Bool) -> Color { Color(hex: dark ? 0x18181B : 0xFBFBFA) }
   static func side(_ dark: Bool) -> Color { Color(hex: dark ? 0x131315 : 0xF4F4F5) }
   static func list(_ dark: Bool) -> Color { Color(hex: dark ? 0x161618 : 0xFAFAFA) }
   static func field(_ dark: Bool) -> Color { Color(hex: dark ? 0x131315 : 0xFFFFFF) }
-  static func line(_ dark: Bool) -> Color { Color(hex: dark ? 0x2C2C30 : 0xE4E4E7) }
+  static func line(_ dark: Bool) -> Color { Color(hex: dark ? 0x2B2B32 : 0xE6E6E2) }
   static func ink(_ dark: Bool) -> Color { Color(hex: dark ? 0xEEEEF0 : 0x1A1A1A) }
-  static func muted(_ dark: Bool) -> Color { Color(hex: dark ? 0xB0B0B8 : 0x525252) }
-  static func faint(_ dark: Bool) -> Color { Color(hex: dark ? 0x94949C : 0x737373) }
-  static func zh(_ dark: Bool) -> Color { Color(hex: dark ? 0xC4C4CC : 0x404040) }
+  static func muted(_ dark: Bool) -> Color { Color(hex: dark ? 0xA4A4B2 : 0x5E5E68) }
+  static func faint(_ dark: Bool) -> Color { Color(hex: dark ? 0x82828E : 0x7C7C86) }
+  static func zh(_ dark: Bool) -> Color { Color(hex: dark ? 0x9E9EAC : 0x52525B) }
   static func sel(_ dark: Bool) -> Color { Color(hex: dark ? 0x2A2A2F : 0xE4E4E7) }
   static func skel(_ dark: Bool) -> Color { Color(hex: dark ? 0x2A2A2E : 0xECECEE) }
   static func danger(_ dark: Bool) -> Color { Color(hex: dark ? 0xFF8A7A : 0xB42318) }

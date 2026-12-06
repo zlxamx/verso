@@ -164,8 +164,8 @@ private struct ReaderTypographyPreview: View {
   private var lineHeightMultiplier: CGFloat {
     switch lineHeight {
     case .compact: 1.62
-    case .normal: 1.75
-    case .relaxed: 1.9
+    case .normal: 1.72
+    case .relaxed: 1.88
     }
   }
 

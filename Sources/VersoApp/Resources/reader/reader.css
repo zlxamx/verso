@@ -3,34 +3,40 @@
 :root {
   color-scheme: light dark;
 
-  --color-bg: #ffffff;
+  --color-bg: #fbfbfa;
   --color-side: #f4f4f5;
   --color-list: #fafafa;
   --color-field: #ffffff;
-  --color-line: #e4e4e7;
-  --color-ink: #1a1a1a;
-  --color-muted: #525252;
-  --color-faint: #737373;
-  --color-zh: #404040;
+  --color-surface: #f3f3f0;
+  --color-line: #e6e6e2;
+  --color-line-strong: #d0d0ca;
+  --color-heading: #121215;
+  --color-ink: #2c2c31;
+  --color-muted: #5e5e68;
+  --color-faint: #7c7c86;
+  --color-zh: #52525b;
   --color-accent: #3150c9;
   --color-accent-strong: #2a44ad;
   --color-accent-soft: #eceffb;
   --color-on-accent: #ffffff;
   --color-sel: #e4e4e7;
   --color-skel: #ececee;
-  --color-code: #f4f4f5;
+  --color-code: #f3f3f0;
   --color-danger: #b42318;
   --color-danger-soft: #fdecea;
   --color-ok: #15803d;
   --color-backdrop: rgb(0 0 0 / 0.4);
+  --color-img-border: rgb(0 0 0 / 0.06);
 
   --font-sans: -apple-system, 'PingFang SC', system-ui, sans-serif;
-  --font-serif: 'Iowan Old Style', 'New York', Georgia, 'Songti SC', serif;
+  --font-serif: ui-serif, 'Charter', 'Iowan Old Style', Georgia, 'Songti SC', serif;
+  --font-display: ui-serif, 'Charter', 'Iowan Old Style', Georgia, 'Songti SC', serif;
+  --font-zh-em: 'Kaiti SC', 'STKaiti', 'Songti SC', 'STSong', serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, monospace;
 
   --reader-font: var(--font-sans);
   --reader-font-size: 16px;
-  --reader-line-height: 1.75;
+  --reader-line-height: 1.72;
 
   --scrollbar-thumb: rgb(28 25 23 / 0.22);
   --scrollbar-thumb-active: rgb(28 25 23 / 0.38);
@@ -83,26 +89,30 @@
 /* 深色模式：跟随系统/WKWebView 外观，导出 PDF（.verso-print）时排除 */
 @media (prefers-color-scheme: dark) {
   :root:not(.verso-print) {
-    --color-bg: #1a1a1c;
+    --color-bg: #18181b;
     --color-side: #131315;
     --color-list: #161618;
     --color-field: #131315;
-    --color-line: #2c2c30;
-    --color-ink: #eeeef0;
-    --color-muted: #b0b0b8;
-    --color-faint: #94949c;
-    --color-zh: #c4c4cc;
+    --color-surface: #212126;
+    --color-line: #2b2b32;
+    --color-line-strong: #42424d;
+    --color-heading: #f4f4f6;
+    --color-ink: #d4d4dc;
+    --color-muted: #a4a4b2;
+    --color-faint: #82828e;
+    --color-zh: #9e9eac;
     --color-accent: #8fa3ff;
     --color-accent-strong: #b4c1ff;
     --color-accent-soft: #262c4d;
     --color-on-accent: #0f1222;
     --color-sel: #2a2a2f;
     --color-skel: #2a2a2e;
-    --color-code: #222226;
+    --color-code: #212126;
     --color-danger: #ff8a7a;
     --color-danger-soft: #3a1f1c;
     --color-ok: #6ee7a8;
     --color-backdrop: rgb(0 0 0 / 0.6);
+    --color-img-border: rgb(255 255 255 / 0.08);
     --scrollbar-thumb: rgb(238 238 240 / 0.22);
     --scrollbar-thumb-active: rgb(238 238 240 / 0.38);
   }
@@ -264,10 +274,137 @@ body::-webkit-scrollbar {
   animation: verso-article-in 0.16s ease-out;
 }
 
+/* ---------- 右侧极简目录刻度（2 个及以上 h1-h3 时显示，悬停展开跳转） ---------- */
+#verso-toc {
+  position: fixed;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  z-index: 900;
+}
+
+#verso-toc[hidden] {
+  display: none !important;
+}
+
+#verso-toc-minimap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 6px;
+  cursor: pointer;
+}
+
+.verso-toc-tick {
+  height: 2px;
+  border-radius: 9999px;
+  background: var(--color-line-strong);
+  opacity: 0.78;
+  transition: width 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.verso-toc-tick.l1,
+.verso-toc-tick.l2 {
+  width: 16px;
+}
+
+.verso-toc-tick.l3 {
+  width: 10px;
+}
+
+.verso-toc-tick.active {
+  background: var(--color-accent);
+  opacity: 1;
+}
+
+.verso-toc-tick.l1.active,
+.verso-toc-tick.l2.active {
+  width: 20px;
+}
+
+.verso-toc-tick.l3.active {
+  width: 14px;
+}
+
+#verso-toc-popover {
+  position: fixed;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%) translateX(6px);
+  width: 232px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-bg) 96%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 910;
+  font-family: var(--font-sans);
+}
+
+#verso-toc:hover #verso-toc-popover,
+#verso-toc:focus-within #verso-toc-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.verso-toc-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-faint);
+  padding: 0 8px 6px;
+  letter-spacing: 0.04em;
+}
+
+.verso-toc-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font: 400 12px/1.4 var(--font-sans);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.verso-toc-item.l3 {
+  padding-left: 18px;
+  font-size: 11.5px;
+  color: var(--color-faint);
+}
+
+.verso-toc-item:hover {
+  background: var(--color-surface);
+  color: var(--color-heading);
+}
+
+.verso-toc-item.active {
+  color: var(--color-accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--color-accent-soft) 72%, transparent);
+}
+
+@media (max-width: 780px) {
+  #verso-toc {
+    display: none;
+  }
+}
+
 #verso-page {
-  max-width: 680px;
+  max-width: 660px;
   margin: 0 auto;
-  padding: 28px 40px 120px;
+  padding: 32px 44px 128px;
 }
 
 @media (max-width: 600px) {
@@ -278,18 +415,31 @@ body::-webkit-scrollbar {
 }
 
 /* ---------- 文章头部 ---------- */
+.verso-header {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.verso-header:empty {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .verso-header > :first-child {
   margin-top: 0;
 }
 
 .verso-title {
   margin: 0;
-  font-family: var(--reader-font, var(--font-sans));
-  font-size: 27px;
+  font-family: var(--font-display);
+  font-size: 28px;
   font-weight: 700;
-  line-height: normal;
-  color: var(--color-ink);
+  line-height: 1.28;
+  letter-spacing: -0.02em;
+  color: var(--color-heading);
   overflow-wrap: anywhere;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
 }
 
 .verso-title a {
@@ -304,11 +454,11 @@ body::-webkit-scrollbar {
 }
 
 .verso-title-zh {
-  margin-top: 8px;
+  margin-top: 10px;
   font-family: 'PingFang SC', var(--font-sans);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 500;
-  line-height: 30px;
+  line-height: 1.45;
   color: var(--color-zh);
   overflow-wrap: anywhere;
 }
@@ -324,10 +474,12 @@ body::-webkit-scrollbar {
 
 .verso-header.verso-only-zh .verso-title-zh {
   margin-top: 0;
-  font-size: 27px;
+  font-family: var(--font-display);
+  font-size: 28px;
   font-weight: 700;
-  line-height: normal;
-  color: var(--color-ink);
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--color-heading);
 }
 
 .verso-meta {
@@ -514,13 +666,15 @@ body::-webkit-scrollbar {
   margin-top: 28px;
 }
 
-/* ---------- 正文排版（默认无衬线 16px / 1.75，译文 15px / 1.7 左侧细线区分） ---------- */
+/* ---------- 正文排版（默认编辑部混排：衬线标题 + 无衬线正文 16px / 1.72，四级墨色阶梯） ---------- */
 .verso-article {
   font-family: var(--reader-font, var(--font-sans));
   font-size: var(--reader-font-size, 16px);
-  line-height: var(--reader-line-height, 1.75);
+  line-height: var(--reader-line-height, 1.72);
   color: var(--color-ink);
   overflow-wrap: anywhere;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
 }
 
 .verso-serif .verso-article,
@@ -536,7 +690,25 @@ body::-webkit-scrollbar {
 .verso-article p + p,
 .verso-article p + *,
 .verso-article * + p {
-  margin-top: 18px;
+  margin-top: 1.45em;
+}
+
+.verso-article strong,
+.verso-article b {
+  color: var(--color-heading);
+  font-weight: 600;
+}
+
+/* 中文斜体去伪斜：保持清晰正立的宋体/楷体区分，告别汉字歪斜发虚 */
+.verso-article .verso-zh em,
+.verso-article .verso-zh i,
+.verso-article [lang^='zh'] em,
+.verso-article [lang^='zh'] i,
+.verso-article[lang^='zh'] em,
+.verso-article[lang^='zh'] i {
+  font-style: normal;
+  font-family: var(--font-zh-em);
+  color: var(--color-muted);
 }
 
 .verso-article h1,
@@ -545,27 +717,60 @@ body::-webkit-scrollbar {
 .verso-article h4,
 .verso-article h5,
 .verso-article h6 {
+  color: var(--color-heading);
   font-weight: 600;
-  line-height: 1.35;
-  margin: 28px 0 10px;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+  margin: 2.15em 0 0.65em;
+}
+
+.verso-article h1,
+.verso-article h2,
+.verso-article h3 {
+  font-family: var(--font-display);
 }
 
 .verso-article h1 {
-  font-size: 26px;
+  font-size: 1.55em;
+  font-weight: 700;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--color-line);
 }
 
 .verso-article h2 {
-  font-size: 22px;
+  font-size: 1.32em;
+  font-weight: 700;
+  padding-bottom: 0.32em;
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* 双语模式下：h1/h2 后紧跟译文标题时，把分节线移到译文标题下方 */
+.verso-article:not(.verso-hide-zh) :is(h1, h2):has(+ .verso-zh-heading) {
+  padding-bottom: 0;
+  border-bottom: 0;
+  margin-bottom: 0;
 }
 
 .verso-article h3 {
-  font-size: 19px;
+  font-size: 1.14em;
+  font-weight: 650;
+  margin-top: 1.85em;
 }
 
-.verso-article h4,
+.verso-article h4 {
+  font-size: 1.02em;
+  font-weight: 600;
+  margin-top: 1.55em;
+}
+
+/* h5/h6 用次级灰度与稍小字号，与正文里的加粗句子区分开 */
 .verso-article h5,
 .verso-article h6 {
-  font-size: 1em;
+  font-size: 0.92em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--color-muted);
+  margin-top: 1.4em;
 }
 
 .verso-article > :first-child {
@@ -600,6 +805,7 @@ body::-webkit-scrollbar {
 
 .verso-article img {
   cursor: zoom-in;
+  box-shadow: 0 0 0 1px var(--color-img-border);
 }
 
 .verso-article a img {
@@ -641,35 +847,51 @@ body::-webkit-scrollbar {
 }
 
 .verso-article blockquote {
-  margin: 20px 0;
-  padding: 2px 0 2px 18px;
-  border-left: 3px solid var(--color-line);
+  margin: 1.65em 0;
+  padding: 14px 18px;
+  border-left: 3px solid var(--color-line-strong);
+  border-radius: 0 8px 8px 0;
+  background: var(--color-surface);
   color: var(--color-muted);
+}
+
+.verso-article blockquote > :first-child {
+  margin-top: 0;
+}
+
+.verso-article blockquote > :last-child {
+  margin-bottom: 0;
 }
 
 .verso-article ul,
 .verso-article ol {
-  padding-left: 1.4em;
-  margin: 16px 0;
+  padding-left: 1.45em;
+  margin: 1.25em 0;
 }
 
 .verso-article li + li {
-  margin-top: 6px;
+  margin-top: 0.45em;
+}
+
+.verso-article li::marker {
+  color: var(--color-faint);
 }
 
 .verso-article code {
   font-family: var(--font-mono);
   font-size: 0.85em;
-  background: var(--color-code);
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
   border-radius: 4px;
-  padding: 1px 4px;
+  padding: 1px 5px;
 }
 
 .verso-article pre {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 21px;
-  background: var(--color-code);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
   padding: 14px 16px;
   overflow-x: auto;
@@ -679,6 +901,7 @@ body::-webkit-scrollbar {
 
 .verso-article pre code {
   background: none;
+  border: 0;
   padding: 0;
   font-size: inherit;
 }
@@ -687,23 +910,30 @@ body::-webkit-scrollbar {
   border-collapse: collapse;
   display: block;
   overflow-x: auto;
-  font-size: 15px;
+  font-size: 0.92em;
+  margin: 1.6em 0;
 }
 
 .verso-article td,
 .verso-article th {
   border: 1px solid var(--color-line);
-  padding: 6px 10px;
+  padding: 8px 12px;
 }
 
 .verso-article th {
   text-align: left;
+  background: var(--color-surface);
+  color: var(--color-heading);
+  font-weight: 600;
 }
 
 .verso-article hr {
   border: 0;
-  border-top: 1px solid var(--color-line);
-  margin: 28px 0;
+  width: 64px;
+  height: 2px;
+  border-radius: 9999px;
+  background: var(--color-line-strong);
+  margin: 2.4em auto;
 }
 
 /* ---------- 数学公式（KaTeX）与 Mermaid 图表 ---------- */
@@ -771,13 +1001,24 @@ body::-webkit-scrollbar {
 .verso-article .verso-zh {
   display: block;
   margin-top: 8px;
-  padding-left: 12px;
-  border-left: 2px solid var(--color-line);
+  padding: 2px 0 2px 13px;
+  border-left: 2px solid var(--color-line-strong);
   font-family: 'PingFang SC', var(--font-sans);
-  font-size: 15px;
-  line-height: 1.7;
+  font-size: 0.94em;
+  line-height: var(--reader-line-height, 1.72);
+  letter-spacing: 0.012em;
   font-weight: 400;
   color: var(--color-zh);
+}
+
+.verso-article > .verso-zh + *,
+.verso-article div > .verso-zh + * {
+  margin-top: 1.75em;
+}
+
+.verso-article .verso-zh strong,
+.verso-article .verso-zh b {
+  color: var(--color-ink);
 }
 
 .verso-article .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
@@ -785,10 +1026,39 @@ body::-webkit-scrollbar {
 }
 
 .verso-article .verso-zh-heading {
-  font-size: 17px;
-  font-weight: 500;
-  margin-top: -4px;
-  margin-bottom: 10px;
+  border-left: 0;
+  padding-left: 0;
+  font-size: 1.02em;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: 0;
+  margin-top: 4px;
+  margin-bottom: 0.85em;
+  color: var(--color-zh);
+}
+
+.verso-article h1 + .verso-zh-heading {
+  font-size: 1.26em;
+  padding-bottom: 0.42em;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.verso-article h2 + .verso-zh-heading {
+  font-size: 1.12em;
+  padding-bottom: 0.38em;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.verso-article h3 + .verso-zh-heading {
+  font-size: 1.02em;
+}
+
+.verso-article :is(h4, h5, h6) + .verso-zh-heading {
+  font-size: 0.94em;
+}
+
+.verso-article :is(h5, h6) + .verso-zh-heading {
+  color: var(--color-faint);
 }
 
 .verso-article .verso-zh-pending {
@@ -871,13 +1141,19 @@ body::-webkit-scrollbar {
 }
 
 .verso-only-zh .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
-  margin: 0 0 1em;
-  padding-left: 0;
+  margin: 0 0 1.45em;
+  padding: 0;
   border-left: 0;
   font-family: var(--reader-font, var(--font-sans));
   font-size: var(--reader-font-size, 16px);
-  line-height: var(--reader-line-height, 1.75);
+  line-height: var(--reader-line-height, 1.72);
+  letter-spacing: 0.012em;
   color: var(--color-ink);
+}
+
+.verso-only-zh .verso-zh strong,
+.verso-only-zh .verso-zh b {
+  color: var(--color-heading);
 }
 
 .verso-only-zh :is(li, td, th, dt, dd) > .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
@@ -885,9 +1161,47 @@ body::-webkit-scrollbar {
 }
 
 .verso-only-zh .verso-zh.verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  margin: 1.4em 0 0.6em;
-  font-size: 1.35em;
+  color: var(--color-heading);
+  margin: 2.15em 0 0.65em;
+  font-size: 1.14em;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+}
+
+.verso-only-zh :is(h1, h2, h3) + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-family: var(--font-display);
+}
+
+.verso-only-zh h1 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-size: 1.55em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.verso-only-zh h2 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-size: 1.32em;
+  padding-bottom: 0.32em;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.verso-only-zh h3 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-size: 1.14em;
+  font-weight: 650;
+  margin-top: 1.85em;
+}
+
+.verso-only-zh h4 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-size: 1.02em;
   font-weight: 600;
+  margin-top: 1.55em;
+}
+
+.verso-only-zh :is(h5, h6) + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin-top: 1.4em;
 }
 
 /* ---------- 减弱动画开关与系统级无障碍支持 ---------- */
@@ -922,6 +1236,7 @@ body::-webkit-scrollbar {
 .verso-print .verso-summary-only,
 .verso-print .verso-audio-card,
 .verso-print #verso-scrollbar,
+.verso-print #verso-toc,
 .verso-print .verso-article iframe,
 .verso-print .verso-article video,
 .verso-print .verso-article audio {
@@ -961,15 +1276,19 @@ body::-webkit-scrollbar {
     --color-side: #f4f4f5;
     --color-list: #fafafa;
     --color-field: #ffffff;
+    --color-surface: #f4f4f5;
     --color-line: #e4e4e7;
-    --color-ink: #1a1a1a;
+    --color-line-strong: #d0d0ca;
+    --color-heading: #121215;
+    --color-ink: #2c2c31;
     --color-muted: #525252;
     --color-faint: #737373;
-    --color-zh: #404040;
+    --color-zh: #52525b;
     --color-sel: #e4e4e7;
     --color-skel: #ececee;
     --color-code: #f4f4f5;
     --color-danger: #b42318;
+    --color-img-border: rgb(0 0 0 / 0.08);
   }
 
   html,
@@ -981,6 +1300,7 @@ body::-webkit-scrollbar {
 
   [data-print='hide'],
   #verso-scrollbar,
+  #verso-toc,
   .verso-zh-pending,
   .verso-zh-failed,
   .verso-summary-only,

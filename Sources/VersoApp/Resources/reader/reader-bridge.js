@@ -99,6 +99,12 @@
   var sbDragging = false
   var sbDragStartY = 0
   var sbDragStartScroll = 0
+  var currentMode = 'bilingual'
+  var tocWrap = null
+  var tocMinimap = null
+  var tocPopover = null
+  var tocItems = []
+  var tocActiveIdx = -1
   var articleGen = 0
   var mermaidSeq = 0
   var mermaidItems = []
@@ -576,11 +582,92 @@
   }
 
   function setModeClass(mode) {
+    currentMode = mode || 'bilingual'
     // 头部也跟着切：只看原文时不显示标题译文，只看译文时标题换成译文
     ;[root, header].forEach(function (n) {
-      n.classList.toggle('verso-hide-zh', mode === 'original')
-      n.classList.toggle('verso-only-zh', mode === 'zh')
+      n.classList.toggle('verso-hide-zh', currentMode === 'original')
+      n.classList.toggle('verso-only-zh', currentMode === 'zh')
     })
+  }
+
+  // ---------- 右侧极简目录刻度（TOC Minimap） ----------
+
+  function setupToc() {
+    if (tocWrap || !document.body) return
+    tocWrap = el('div', null)
+    tocWrap.id = 'verso-toc'
+    tocWrap.hidden = true
+    tocWrap.setAttribute('data-print', 'hide')
+    tocMinimap = el('div', null)
+    tocMinimap.id = 'verso-toc-minimap'
+    tocMinimap.setAttribute('aria-label', '文章大纲')
+    tocPopover = el('nav', null)
+    tocPopover.id = 'verso-toc-popover'
+    tocPopover.setAttribute('aria-label', '目录跳转')
+    tocWrap.appendChild(tocMinimap)
+    tocWrap.appendChild(tocPopover)
+    document.body.appendChild(tocWrap)
+  }
+
+  function updateTocActive(force) {
+    if (!tocWrap || tocWrap.hidden || !tocItems.length) return
+    var active = 0
+    for (var i = 0; i < tocItems.length; i++) {
+      var target = tocItems[i].el
+      if (target && target.getBoundingClientRect().top <= 108) active = i
+    }
+    if (!force && active === tocActiveIdx) return
+    tocActiveIdx = active
+    var ticks = tocMinimap.children
+    for (var j = 0; j < ticks.length; j++) {
+      ticks[j].classList.toggle('active', j === active)
+    }
+    var btns = tocPopover.querySelectorAll('.verso-toc-item')
+    for (var k = 0; k < btns.length; k++) {
+      btns[k].classList.toggle('active', k === active)
+    }
+  }
+
+  function buildToc() {
+    if (!tocWrap || !root) return
+    tocItems = []
+    tocActiveIdx = -1
+    tocMinimap.textContent = ''
+    tocPopover.textContent = ''
+    var nodes = root.querySelectorAll('h1, h2, h3')
+    for (var i = 0; i < nodes.length; i++) {
+      var h = nodes[i]
+      var next = h.nextElementSibling
+      var zhHeading =
+        next &&
+        next.classList &&
+        next.classList.contains('verso-zh-heading') &&
+        !next.classList.contains('verso-zh-pending') &&
+        !next.classList.contains('verso-zh-failed')
+          ? next
+          : null
+      var useZh = currentMode === 'zh' && !!zhHeading
+      var target = useZh ? zhHeading : h
+      var text = (target.textContent || '').replace(/\s+/g, ' ').trim()
+      if (!text) continue
+      var level = h.tagName === 'H1' ? 'l1' : h.tagName === 'H2' ? 'l2' : 'l3'
+      tocItems.push({ el: target, text: text, level: level })
+    }
+    if (tocItems.length < 2) {
+      tocWrap.hidden = true
+      return
+    }
+    tocWrap.hidden = false
+    tocPopover.appendChild(el('div', 'verso-toc-title', '目录大纲'))
+    for (var j = 0; j < tocItems.length; j++) {
+      var item = tocItems[j]
+      tocMinimap.appendChild(el('div', 'verso-toc-tick ' + item.level))
+      var btn = el('button', 'verso-toc-item ' + item.level, item.text)
+      btn.type = 'button'
+      btn.setAttribute('data-verso-toc-idx', String(j))
+      tocPopover.appendChild(btn)
+    }
+    updateTocActive(true)
   }
 
   // ---------- 文章头部 ----------
@@ -837,6 +924,18 @@
     'click',
     function (e) {
       var t = e.target
+      var tocBtn = t.closest && t.closest('[data-verso-toc-idx]')
+      if (tocBtn) {
+        e.preventDefault()
+        var idx = Number(tocBtn.getAttribute('data-verso-toc-idx'))
+        var item = tocItems[idx]
+        if (item && item.el) {
+          var y = item.el.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 24
+          var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+          window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
+        }
+        return
+      }
       var retry = t.closest && t.closest('[data-verso-retry]')
       if (retry) {
         e.preventDefault()
@@ -897,6 +996,7 @@
         var id = ids[i].getAttribute('data-block-id')
         apply(id, blocks[id])
       }
+      buildToc()
       if (mermaidItems.length) renderMermaidItems(gen)
       window.scrollTo(0, 0)
       if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
@@ -906,6 +1006,7 @@
       }
       reportScrollProgress(true)
       updateScrollbar()
+      updateTocActive(true)
       return ids.length
     },
 
@@ -913,6 +1014,8 @@
       running = !!isRunning
       blocks[id] = block
       apply(id, block)
+      var targetEl = blockEl(id)
+      if (targetEl && /^H[1-3]$/.test(targetEl.tagName)) buildToc()
     },
 
     /** 开始翻译时给所有待翻段落显示骨架，停止时清掉 */
@@ -935,10 +1038,12 @@
     setMode: function (mode) {
       var anchor = topAnchor()
       setModeClass(mode)
+      buildToc()
       if (anchor) {
         var rep = representative(anchor.id)
         if (rep) window.scrollBy(0, rep.getBoundingClientRect().top - anchor.top)
       }
+      updateTocActive(true)
       return anchor ? anchor.id : null
     },
 
@@ -946,7 +1051,7 @@
       var s = document.documentElement.style
       if (a.font) s.setProperty('--reader-font', a.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)')
       if (a.fontSize) s.setProperty('--reader-font-size', a.fontSize + 'px')
-      if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.75', relaxed: '1.9' }[a.lineHeight] || '1.75')
+      if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.72', relaxed: '1.88' }[a.lineHeight] || '1.72')
       if (a.accent) document.documentElement.setAttribute('data-accent', a.accent)
       document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
       document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
@@ -997,6 +1102,7 @@
     root = document.getElementById('verso-article')
     header = document.getElementById('verso-header')
     setupScrollbar()
+    setupToc()
     if (window.matchMedia) {
       var darkMq = window.matchMedia('(prefers-color-scheme: dark)')
       var onThemeChange = function () {
@@ -1022,6 +1128,7 @@
           scrollRaf = raf(function () {
             scrollRaf = 0
             reportScrollProgress(false)
+            updateTocActive(false)
           })
         }
       },

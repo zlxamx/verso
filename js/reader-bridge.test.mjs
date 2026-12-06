@@ -449,4 +449,38 @@ describe('reader-bridge.js', () => {
     expect(article(ctx).querySelector('svg')).toBeNull()
     expect(article(ctx).textContent).toBe('Second article')
   })
+
+  it('右侧目录刻度：不足 2 个 h1–h3 标题时隐藏，2 个及以上时生成刻度与跳转按钮，并随译文模式同步', () => {
+    const ctx = setup()
+    const scrolled = []
+    ctx.window.scrollTo = (arg) => scrolled.push(arg)
+    const toc = ctx.document.getElementById('verso-toc')
+    expect(toc).not.toBeNull()
+
+    // 只有 1 个小标题 → 隐藏
+    load(ctx, '<h2 data-block-id="b0">Only One</h2><p data-block-id="b1">text</p>')
+    expect(toc.hidden).toBe(true)
+
+    // 2 个及以上 h1–h3 → 显示，忽略 h4
+    load(ctx, '<h2 data-block-id="b0">First Section</h2><h3 data-block-id="b1">Sub Topic</h3><h4>Ignored</h4><h2 data-block-id="b2">Second Section</h2>')
+    expect(toc.hidden).toBe(false)
+    expect(toc.querySelectorAll('.verso-toc-tick').length).toBe(3)
+    const items = [...toc.querySelectorAll('.verso-toc-item')]
+    expect(items.map((el) => el.textContent)).toEqual(['First Section', 'Sub Topic', 'Second Section'])
+    expect(items[1].classList.contains('l3')).toBe(true)
+
+    // 切到只看译文并到达标题译文 → 目录文案跟着切中文
+    ctx.reader.setMode('zh')
+    ctx.reader.applyBlock('b0', { status: 'done', html: '第一节' }, false)
+    ctx.reader.applyBlock('b2', { status: 'done', html: '第二节' }, false)
+    const zhItems = [...toc.querySelectorAll('.verso-toc-item')]
+    expect(zhItems.map((el) => el.textContent)).toEqual(['第一节', 'Sub Topic', '第二节'])
+
+    // 点击目录项触发滚动且不误发 openLink
+    scrolled.length = 0
+    ctx.posted.length = 0
+    click(ctx, zhItems[2])
+    expect(scrolled.length).toBe(1)
+    expect(ctx.posted.filter((m) => m.type === 'openLink')).toEqual([])
+  })
 })
