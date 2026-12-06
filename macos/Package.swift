@@ -10,7 +10,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Verso",
-  platforms: [.macOS("26.0")],
+  platforms: [.macOS(.v14)],
   products: [
     .executable(name: "VersoApp", targets: ["VersoApp"]),
     .executable(name: "verso-tool", targets: ["VersoTool"])

@@ -96,7 +96,7 @@ struct ArticleRowView: View, Equatable {
 
       if let badge = row.badge {
         HStack(spacing: 3) {
-          Image(systemName: "translate")
+          Image(systemName: VersoSymbols.translate)
             .font(.system(size: 10))
             .accessibilityHidden(true)
           Text(badge)

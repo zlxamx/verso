@@ -20,7 +20,7 @@
 
 | 项 | 选型 | 理由 | 备选 / 回退 |
 |---|---|---|---|
-| 最低系统 | **macOS 26**，仅 arm64 | 自用，本机 macOS 27；能用最新 List 性能、`@Observable`、`SMAppService` | macOS 15 |
+| 最低系统 | **macOS 14**，仅 arm64（2026-12-06 从 26 下调） | `@Observable` 需要 14；新于 14 的 API 和 SF Symbols 用 `#available` 回退（`Task.immediate`、设置页 `Tab`、`translate` / `photo.badge.exclamationmark` 图标） | macOS 26 |
 | 语言模式 | Swift 6；**App 目标开「默认主线程隔离」**，逻辑模块用严格并发检查 | 逻辑层的数据竞争在编译期暴露；界面层不被 Sendable 报错淹没（Gemini 担心的 AI 卡壳问题由此解决） | 卡得厉害的模块单独降到 Swift 5 模式 |
 | 工程 | **纯 SwiftPM（`Package.swift`）+ `Makefile` + 打包脚本**，不建 `.xcodeproj` | 加文件不用改工程文件；`swift build/test` 纯文本输出，AI 闭环最快 | Xcode 工程（文件夹同步分组）+ `xcodebuild`。M0 若遇到资源包或签名问题就切过去 |
 | 签名 | 一次性生成本地自签名证书「Verso Local Dev」，每次构建都用它签 | 身份固定，钥匙串不会每次重编都弹授权框；不需要开发者账号 | ad-hoc 签名（会反复弹框） |
@@ -228,7 +228,7 @@ Swift 用 URLSession 抓网页（走系统代理、统一超时）→ `DOMWorker
 | `restoreTranslation` | 移到 Swift | 留在 JS | **Gemini** | 和切段同一个文件，零移植成本 |
 | 工程组织 | Xcode 工程（文件夹同步）+ 本地包 | 纯 SwiftPM + Makefile | **Gemini**，Claude 方案作回退 | 完全没有工程文件，对 AI 最友好；风险（资源包、签名）放进 SP-01 验证 |
 | 签名 | ad-hoc | 自签名证书 | **Gemini** | ad-hoc 每次重编身份都变，钥匙串会反复弹框 |
-| 最低系统 | macOS 26 | macOS 14 | **Claude** | 只给自己用，本机 macOS 27，没有理由放弃新 API |
+| 最低系统 | macOS 26 | macOS 14 | **用户（2026-12-06 改为 14）** | 起初只给自己用定为 26；后来要给 macOS 14/15 的机器用，下调到 14 |
 | 正文控件 | SwiftUI 原生 `WebView` | `NSViewRepresentable` 包 WKWebView | **Gemini** | API 成熟，消息通道、PDF、检查器都有现成做法 |
 | 语言模式 | Swift 6 严格 | Swift 5.10 模式 | **折中** | Swift 6 + App 目标默认主线程隔离，兼顾安全和不卡壳 |
 | RSS 解析 | 自己写 | FeedKit | **Claude** | 兜底 guid 依赖原始日期字符串（rss-parser 的 `isoDate`），FeedKit 拿不到 |

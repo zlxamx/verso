@@ -63,28 +63,34 @@ final class ArticleListStore {
     let t0 = ContinuousClock.now
     reloadStartedAt = t0
     loading = true
-    // immediate：在当前调用里就发出查询，不等 SwiftUI 先把侧栏、标题这一轮更新画完
-    Task.immediate {
-      do throws(VersoError) {
-        let page = try await articles.list(q)
-        let queryMs = millis(since: t0)
-        guard seq == requestSeq else { return }
-        items = page.items
-        nextCursor = page.nextCursor
-        error = nil
-        generation += 1
-        rebuildRows()
-        if titlesActive { startTitleQueue() }
-        Log.info(String(format: "列表「%@」：%d 篇，查询 %.1f ms，映射 %.1f ms", app?.title(for: app?.selection ?? .all) ?? "", items.count, queryMs, millis(since: t0) - queryMs))
-      } catch {
-        guard seq == requestSeq else { return }
-        self.error = error.message
-        items = []
-        rows = []
-      }
-      loading = false
-      loadedOnce = true
+    // immediate（macOS 26+）：在当前调用里就发出查询，不等 SwiftUI 先把侧栏、标题这一轮更新画完
+    if #available(macOS 26, *) {
+      Task.immediate { await self.runReload(articles: articles, query: q, seq: seq, startedAt: t0) }
+    } else {
+      Task { await self.runReload(articles: articles, query: q, seq: seq, startedAt: t0) }
     }
+  }
+
+  private func runReload(articles: any ArticleService, query q: ListQuery, seq: Int, startedAt t0: ContinuousClock.Instant) async {
+    do throws(VersoError) {
+      let page = try await articles.list(q)
+      let queryMs = millis(since: t0)
+      guard seq == requestSeq else { return }
+      items = page.items
+      nextCursor = page.nextCursor
+      error = nil
+      generation += 1
+      rebuildRows()
+      if titlesActive { startTitleQueue() }
+      Log.info(String(format: "列表「%@」：%d 篇，查询 %.1f ms，映射 %.1f ms", app?.title(for: app?.selection ?? .all) ?? "", items.count, queryMs, millis(since: t0) - queryMs))
+    } catch {
+      guard seq == requestSeq else { return }
+      self.error = error.message
+      items = []
+      rows = []
+    }
+    loading = false
+    loadedOnce = true
   }
 
   func loadMore() {

@@ -109,6 +109,20 @@ extension NSColor {
   }
 }
 
+// MARK: - SF Symbols 版本兼容（macOS 14.0+）
+
+enum VersoSymbols {
+  /// `"translate"` 是 SF Symbols 5.3（macOS 14.4+）新增；macOS 14.0–14.3 回退为 `"globe"`
+  static var translate: String {
+    if #available(macOS 14.4, *) { "translate" } else { "globe" }
+  }
+
+  /// `"photo.badge.exclamationmark"` 是 SF Symbols 6（macOS 15.0+）新增；macOS 14 回退为 `"exclamationmark.triangle"`
+  static var brokenImage: String {
+    if #available(macOS 15, *) { "photo.badge.exclamationmark" } else { "exclamationmark.triangle" }
+  }
+}
+
 // MARK: - 环境值（将当前强调色与减弱动画传给全应用按钮组件）
 
 private struct VersoAccentKey: EnvironmentKey {

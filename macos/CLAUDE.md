@@ -89,3 +89,6 @@
 ## 踩过的坑（S5 正式切换）
 
 42. **Electron 版正常退出后，真实库没有 -wal / -shm**：首次启动的备份原来用只读连接做在线备份，打不开（SQLite error 14，同坑 34），于是按设计拒绝打开库。现在没有 -wal 时直接复制主文件；有 -wal 时仍用在线备份。S5 的演练副本恰好带着 -shm，所以没暴露。
+43. **SwiftPM 把二进制里的 SDK 版本写成和最低系统版本相同**（`vtool -show-build` 显示 `minos 14.0 / sdk 14.0`）。新系统按 SDK 版本决定兼容行为，sdk 14 的 App 在 macOS 26+ 上会按旧 SDK 模式运行（例如不用新外观）。`assemble-app.sh` 用 `vtool -set-build-version` 把 sdk 改回 `xcrun --show-sdk-version`，minos 取自 `Info.plist` 的 `LSMinimumSystemVersion`。改最低系统时 `Package.swift` 和 `Info.plist` 两处要一起改。
+44. **最低系统是 macOS 14**：编译器只检查 API 可用性，**不检查 SF Symbol 名字和阅读页的 CSS/JS**。新加图标时用 `/System/Library/CoreServices/CoreGlyphs.bundle/Contents/Resources/name_availability.plist` 查它从哪个系统开始有；阅读页要能在 Safari 17 的 WebKit 上跑（`scrollbar-width` 这类要留 `::-webkit-scrollbar` 回退）。
+

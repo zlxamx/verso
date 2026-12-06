@@ -66,7 +66,7 @@ struct ImageViewerOverlay: View {
 
     private var failedView: some View {
         VStack(spacing: 12) {
-            Image(systemName: "photo.badge.exclamationmark")
+            Image(systemName: VersoSymbols.brokenImage)
                 .font(.system(size: 32))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)

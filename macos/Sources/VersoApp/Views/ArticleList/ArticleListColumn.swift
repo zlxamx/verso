@@ -79,7 +79,7 @@ struct ArticleListColumn: View {
 
         if !app.settings.autoTranslateTitles || skim {
           VersoIconButton(
-            systemImage: "translate",
+            systemImage: VersoSymbols.translate,
             helpText: list.titlesActive ? "停止翻译标题" : "翻译列表标题",
             active: list.titlesActive,
             loading: list.titlesPending > 0

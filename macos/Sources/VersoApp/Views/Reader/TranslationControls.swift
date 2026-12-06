@@ -39,7 +39,7 @@ struct TranslationToolbarItems: View {
       reader.cycleMode()
     } label: {
       HStack(spacing: 4) {
-        Image(systemName: "translate").font(.system(size: 12.5))
+        Image(systemName: VersoSymbols.translate).font(.system(size: 12.5))
         Text(m.label)
       }
     }
@@ -88,7 +88,7 @@ struct TranslationToolbarItems: View {
       reader.translate()
     } label: {
       HStack(spacing: 5) {
-        Image(systemName: "translate").font(.system(size: 13))
+        Image(systemName: VersoSymbols.translate).font(.system(size: 13))
         Text(reader.hasSome ? "继续翻译" : "翻译")
       }
     }
