@@ -106,6 +106,9 @@ struct UsageSettingsView: View {
               .font(.subheadline)
               .foregroundStyle(.red)
           }
+          Button("恢复官网价", action: restoreDefaultPrice)
+            .disabled(app.settings.price == .default)
+            .padding(.top, 2)
         }
       }
     }
@@ -136,7 +139,7 @@ struct UsageSettingsView: View {
       let offIn = Self.parsePrice(offPeakIn),
       let offOut = Self.parsePrice(offPeakOut)
     else {
-      priceError = "请输入非负数字，留空表示使用默认单价。"
+      priceError = "请输入非负数字；留空表示不估算费用。"
       return
     }
     priceError = nil
@@ -144,6 +147,13 @@ struct UsageSettingsView: View {
     if next != app.settings.price {
       app.updateSettings { $0.price = next }
     }
+  }
+
+  private func restoreDefaultPrice() {
+    focusedField = nil
+    priceError = nil
+    syncDraft(from: .default)
+    app.updateSettings { $0.price = .default }
   }
 
   private static func parsePrice(_ raw: String) -> Double?? {
