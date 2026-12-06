@@ -565,7 +565,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 | S4-01 | 自动 ✅ / 待用户核对 | `verso-tool s4-opml`：副本导出 OPML（23 个订阅、3 个文件夹，`xmllint` 合法）→ 导入空库，结构（文件夹 / 订阅地址）与源库完全一致，进度事件 23 个、最后 23/23；再导一次，第 3 个进度事件时取消 → `CANCELLED「已取消导入。」`，已导入的 3 个保留。进度面板（主窗口 sheet，可取消、Esc 取消）。NetNewsWire 导入待用户核对 |
 | S4-02 | 自动 ✅ / 待用户核对 | `RefreshSchedulerTests` 5 个（启动 5 秒后一次 + 每 N 分钟、唤醒补刷、0 = 只手动、改间隔重计时、**刷新进行中改间隔或唤醒不取消这次刷新**）；`make smoke-system` 真实联网：启动后刷新一次、模拟 `didWakeNotification` 补刷一次、间隔 0 时唤醒不刷、没有源被标成「已取消」。刷新只调 `FeedService.refresh(.all)`，不碰翻译。真实睡眠唤醒、30 分钟到点待用户核对 |
 | S4-03 | ✅ | `verso-tool s4-fulltext`：`discover("https://selfh.st")` → `summaryOnly=true`（添加面板据此默认勾「总是抓取全文」，S2 已有）；添加后 25 篇全部是全文，平均 871 词。能翻译：全文文章走普通翻译（S3） |
-| S4-04 | ⚠️ 与 Electron 版相同 / 待用户核对 | 规则照 `fulltext.ts`：抽出的纯文本比原内容短才算失败。实测 Nature 研究论文（付费）页面上 Readability 能抽出摘要和预览段落（如 342 词），比 RSS 里的摘要长，所以**不失败**，正文换成预览（Electron 版同样如此）。失败路径（`FULLTEXT_FAILED`、文案「…可以在浏览器中打开原文。」）由 `FullTextTests` 覆盖；界面：提示条带「在浏览器中打开」按钮（8 秒）。真实失败的样子待用户核对 |
+| S4-04 | ✅ 与 Electron 版相同（用户确认规则）/ 真实失败待用户核对 | 规则照 `fulltext.ts`：抽出的纯文本比原内容短才算失败。实测 Nature 研究论文（付费）页面上 Readability 能抽出摘要和预览段落（如 342 词），比 RSS 里的摘要长，所以**不失败**，正文换成预览（Electron 版同样如此）。失败路径（`FULLTEXT_FAILED`、文案「…可以在浏览器中打开原文。」）由 `FullTextTests` 覆盖；界面：提示条带「在浏览器中打开」按钮（8 秒）。真实失败的样子待用户核对 |
 | S4-05 | 待用户核对 | 「更多操作 → 抓取全文 / 重新抓取全文」、工具栏按钮抓取中转圈并禁用；抓全文后已翻译文章降为「部分已译」：`verso-tool s4-fulltext` 实测文章 973 `done → partial`，列表角标就地更新（`ArticleListStore.fullTextSaved`） |
 | S4-06～S4-11、S4-13 | 推迟（用户决定，2026-12） | 契约 §2.8、§7 已标注 |
 | S4-12 | ✅ | `smoke-translate` 打开 Huberman Lab 一集（文章 548）：节目简介切成 37 段，模拟 DeepSeek 下 36/36 译完，首段 653 ms 在视口内，三种模式锚点不动 |
@@ -597,7 +597,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 
 ### 未解决 / 留给后续阶段
 
-- S4-04：付费墙页面能抽出预览时不会失败（与 Electron 版相同的规则）。要不要改成「抽出的比原内容长得不多也算失败」需要用户决定。
+- S4-04：付费墙页面能抽出预览时不算失败，与 Electron 版相同；2026-12-06 用户确认保留这条规则。
 - 播客播放推迟；`settings` 表的 `playerState` / `playerPositions` 暂不使用。
 - 定时刷新的提示：非手动刷新只在有源失败时弹提示条；一个源长期失败时每 30 分钟弹一次，可能嫌吵。
 
