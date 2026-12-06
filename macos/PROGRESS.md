@@ -635,7 +635,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 
 注意：S5-06 优化这一轮测量时屏幕处于睡眠（用户不在电脑前），窗口画到屏幕上的开销可能偏小；所以用「同一时间、两个版本交替测」来比较。屏幕亮着时的数字待用户核对（清单第 11 步）。
 
-**内存（未达标，口径待定）**。内存不随文章数增长（只开 1 篇也是约 260 MB；主动触发 JS 回收也不变）。App 进程里 **IOSurface 约 139 MB** 是窗口各层的显示缓冲（2× 视网膜屏、1280×820 窗口；去掉 WKWebView 后仍是 139 MB），Malloc 约 60 MB，WebKit 约 14 MB。WKWebView 的网页内容在单独的进程里：App + WebContent + GPU + Networking 合计约 320–345 MB。
+**内存（按新口径达标，见下方对比）**。内存不随文章数增长（只开 1 篇也是约 260 MB；主动触发 JS 回收也不变）。App 进程里 **IOSurface 约 139 MB** 是窗口各层的显示缓冲（2× 视网膜屏、1280×820 窗口；去掉 WKWebView 后仍是 139 MB），Malloc 约 60 MB，WebKit 约 14 MB。WKWebView 的网页内容在单独的进程里：App + WebContent + GPU + Networking 合计约 320–345 MB。
 
 **Electron 版对比（2026-12-06）**：用户打开 Electron 版后用 `footprint -p` 量，刚启动 14 秒、还没读文章：主进程 86 MB + Renderer 207 MB + GPU 78 MB + utility 11 MB，合计约 **382 MB**，已高于原生版读 20 篇后的 320–345 MB。**用户决定**：内存目标改为「App + 全部子进程的 footprint 合计不高于同口径的 Electron 版」，替代原 < 150 MB；按此口径达标，内存不再优化。
 
