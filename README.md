@@ -5,7 +5,7 @@
 <h1 align="center">Verso</h1>
 
 <p align="center">
-  一个 macOS 本地 RSS 阅读器。用你自己的 DeepSeek API Key，把英文文章一键翻成双语对照。
+  一个 macOS 原生本地 RSS 阅读器。用你自己的 DeepSeek API Key，把英文文章一键翻成双语对照。
 </p>
 
 <p align="center">
@@ -14,47 +14,55 @@
 
 ## 特点
 
-- **完全本地**：没有账号、没有服务器、不做同步。订阅和文章都存在本机的 SQLite 数据库里。
-- **双语对照翻译**：打开英文文章后手动点「翻译」，每段原文下面紧跟中文译文；逐批出现、可以取消、单段重试，翻译结果缓存在本地，不会重复花钱。
-- **自带 Key**：使用你自己的 DeepSeek API Key（也可以改 Base URL 和模型），Key 通过 macOS 钥匙串加密保存，界面层拿不到明文。
-- **网页全文抓取**：RSS 只给摘要的源，可以设为「总是抓全文」。
-- **播客播放**：列表封面带播放按钮，正文顶部有内嵌播放器，侧栏底部有常驻的迷你播放器，接入 macOS「正在播放」和键盘媒体键。
-- **常规功能齐全**：三栏阅读、文件夹、未读数、星标、一键全部已读、定时刷新、OPML 导入导出、深色模式、图片预览。
+- **原生轻量**：v0.4.0 起采用 Swift + SwiftUI 原生构建，安装包不到 4 MB，启动快、内存占用低。
+- **完全本地**：没有账号、没有服务器、不做同步。订阅、文章和译文都存在本机的 SQLite 数据库里。
+- **双语对照翻译**：打开英文文章后手动点「翻译」，优先翻译当前视口内容并流式逐段上屏；支持「对照 / 译文 / 原文」无缝切换（保持阅读位置）、列表标题翻译、中途取消与单段重试；翻译结果缓存在本地，不会重复花钱。
+- **自带 Key 与用量统计**：使用自己的 DeepSeek API Key（也支持其他兼容 OpenAI 接口的地址和模型），Key 通过 macOS 钥匙串加密保存；设置页自带本月 token 用量统计与费用估算（支持峰谷计价）。
+- **网页全文抓取**：RSS 只给摘要的源，可以单篇抓取全文，也可以设为「总是抓全文」。
+- **常规功能齐全**：三栏阅读、文件夹管理、未读筛选与 Dock 角标、星标、一键全部已读（支持撤销）、定时刷新、OPML 导入导出、深浅色与强调色/排版自定义、自定义单键快捷键、原图预览、导出 A4 浅色 PDF、登录时启动。
 
 ## 安装
 
-适用于 Apple Silicon（M 系列芯片）的 Mac。
+适用于 Apple Silicon（M 系列芯片）、macOS 14 及以上的 Mac。Intel 芯片的 Mac 可到 [Releases](https://github.com/zlxamx/verso/releases/tag/v0.3.0) 使用旧版 0.3.0。
 
 **直接下载**：到 [Releases](https://github.com/zlxamx/verso/releases/latest) 下载最新的 `Verso-<版本>-arm64.dmg`，打开后把 Verso 拖进「应用程序」。
 
-**从源码构建**：
+**从源码构建**（需要 Swift 6.2+）：
 
 ```bash
 git clone https://github.com/zlxamx/verso.git
-cd verso
-npm install
-npm run build:mac
+cd verso/macos
+make dmg
 ```
 
-构建完成后，`dist/` 下会生成 `Verso-<版本>-arm64.dmg`，打开后把 Verso 拖进「应用程序」即可。
+构建完成后，`macos/dist/` 下会生成 `Verso-arm64.dmg`，打开后把 Verso 拖进「应用程序」即可。
 
-安装包只做了 ad-hoc 签名，没有经过 Apple 公证，第一次打开时 macOS 可能会拦截。可以在「应用程序」里右键 Verso 选择「打开」，或者执行：
+安装包没有经过 Apple 公证，第一次打开时 macOS 可能会提示「无法验证开发者」。双击打开一次、被拦下后到「系统设置 → 隐私与安全性」底部点「仍要打开」，或者在终端执行：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Verso.app
 ```
 
+**从 0.3.0（Electron 版）升级**：先退出旧版后直接覆盖安装，订阅、文章、已读、星标、译文和设置都会保留（首次启动会自动备份旧库到 `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak`），重新粘贴一次 API Key 即可继续使用。
+
 ## 开发
 
+原生版源码位于 `macos/` 目录，使用纯 SwiftPM + Makefile，无需打开 Xcode：
+
 ```bash
-npm run dev        # 启动开发版
-npm test           # 运行测试
-npm run typecheck  # 类型检查
+cd macos
+make build     # 编译检查
+make test      # 运行 Swift 测试
+make app       # 组装并签名开发版 Verso.app
+make dev       # 启动开发版（需已有本地库副本，或通过 DEV_DB= 指定）
+make dmg       # 打包正式 dmg
 ```
 
-技术栈：Electron（electron-vite / electron-builder）、TypeScript、React、Tailwind CSS、SQLite（`node:sqlite`）、`rss-parser`、`@mozilla/readability` + `linkedom`、Vitest。
+> 界面请通过 `.app` 包启动（`make app` / `make dev`），不要直接 `swift run`。如需避免开发期重编后钥匙串反复弹窗，可先运行一次 `make setup-cert`。
 
-产品方案和接口约定见 [`docs/方案.md`](docs/方案.md) 与 [`docs/接口与验收.md`](docs/接口与验收.md)。
+技术栈：Swift 6、SwiftUI + AppKit（`NSTableView` 列表、`WKWebView` 正文）、GRDB.swift（SQLite WAL）、Nuke、JavaScriptCore（复用 `linkedom` + `@mozilla/readability` + 切段脚本）、DOMPurify、Swift Testing。
+
+架构方案和接口验收见 [`docs/Swift重写方案.md`](docs/Swift重写方案.md) 与 [`docs/Swift接口与验收.md`](docs/Swift接口与验收.md)。仓库根目录下的 `src/` 保留了旧版 Electron 实现（`macos/` 中的 `dom-worker.js` 复用其中的切段与全文提取逻辑，保证译文缓存一致）。
 
 ## 许可证
 
