@@ -228,6 +228,7 @@ final class AppStore {
       refreshDoneCount += 1
       refreshing = nil
       list.mergeNewArticles()
+      reader.refreshIfBodyChanged()
       let manual = manualRefresh
       manualRefresh = false
       let found = summary.added > 0 ? "新增 \(summary.added) 篇文章" : "已是最新"

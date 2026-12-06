@@ -110,20 +110,30 @@ final class ArticleListStore {
     }
   }
 
-  /// 刷新完成后：重新取第一页，只把新文章插进去，已有的行（含刚读过的）原样保留
+  /// 刷新完成后：重新取第一页，插入新文章并同步已有文章被 RSS 升级后的摘要/封面，已有的已读与星标状态原样保留
   func mergeNewArticles() {
     guard let articles, let q = query else { return }
     let seq = requestSeq
     Task {
       guard let page = try? await articles.list(q), seq == requestSeq else { return }
+      let byId = Dictionary(uniqueKeysWithValues: page.items.map { ($0.id, $0) })
+      var updatedExisting = false
+      for i in items.indices {
+        guard let latest = byId[items[i].id] else { continue }
+        if items[i].snippet != latest.snippet || items[i].imageUrl != latest.imageUrl {
+          items[i].snippet = latest.snippet
+          items[i].imageUrl = latest.imageUrl
+          updatedExisting = true
+        }
+      }
       let known = Set(items.map(\.id))
       let fresh = page.items.filter { !known.contains($0.id) }
-      guard !fresh.isEmpty else { return }
-      let merged = (items + fresh).sorted { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
-      // 第一页之外的旧文章不受影响；合并后若新文章排在已加载范围之后，交给下一页加载
-      items = merged
+      guard !fresh.isEmpty || updatedExisting else { return }
+      if !fresh.isEmpty {
+        items = (items + fresh).sorted { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
+      }
       rebuildRows()
-      if titlesActive && titlesTask == nil { startTitleQueue() }
+      if !fresh.isEmpty, titlesActive, titlesTask == nil { startTitleQueue() }
     }
   }
 

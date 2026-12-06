@@ -120,8 +120,12 @@ private struct FeedSheets: ViewModifier {
             feed: feed, feeds: kit.feeds, folderService: kit.folders, folders: app.tree.folders,
             onRefresh: { app.refresh(.feed(feed.id)) },
             onSaved: { f in
+              let turnedOnFullText = !feed.alwaysFullText && f.alwaysFullText
               app.editingFeed = nil
               app.show("已保存「\(f.title)」")
+              if turnedOnFullText {
+                app.reader.onFeedAlwaysFullTextEnabled(feedId: f.id)
+              }
             },
             onRemoved: { f in
               app.editingFeed = nil

@@ -232,7 +232,7 @@ struct EditFeedSheet: View {
           .font(.subheadline.weight(.semibold))
           .foregroundStyle(.primary)
 
-        Text("开启后，Verso 会从原网页抓取新文章的正文，方便完整阅读和翻译。")
+        Text("打开摘要文章时 Verso 会自动尝试抓取全文。开启此项后，该源下所有文章（含已入库文章）都将优先从原网页抓取全文。")
           .font(.caption)
           .foregroundStyle(.secondary)
       }

@@ -181,4 +181,143 @@ struct FullTextTests {
     )
     #expect(cover == "https://ex.com/x.jpg")
   }
+
+  @Test("FullTextPolicy：自动识别短摘要与截断尾巴，跳过全文和播客；开启 alwaysFullText 时放行已有长文")
+  func fullTextPolicySummaryAndAlwaysFullText() {
+    func makeArticle(
+      wordCount: Int, contentHtml: String, isFullText: Bool = false, url: String? = "https://ex.com/p/1",
+      audio: AudioInfo? = nil
+    ) -> Article {
+      Article(
+        item: ArticleListItem(
+          id: 1, feedId: 1, title: "T", titleZh: nil, snippet: "", publishedAt: 0,
+          isRead: false, isStarred: false, translationState: .none, imageUrl: nil, audio: audio),
+        url: url, author: nil, contentHtml: contentHtml, isFullText: isFullText, wordCount: wordCount)
+    }
+
+    // 短摘要（< 100 词）→ 触发自动抓全文
+    let shortArt = makeArticle(wordCount: 30, contentHtml: "<p>Short teaser.</p>")
+    #expect(FullTextPolicy.looksLikeSummary(article: shortArt) == true)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: shortArt, feedAlwaysFullText: false) == true)
+
+    // 中等长度但带 WordPress / Read more / 阅读全文 截断尾巴 → 触发自动抓全文
+    let wpTruncated = makeArticle(wordCount: 180, contentHtml: "<p>Longer excerpt with details [...]</p>")
+    #expect(FullTextPolicy.looksLikeSummary(article: wpTruncated) == true)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: wpTruncated, feedAlwaysFullText: false) == true)
+
+    let zhTruncated = makeArticle(wordCount: 150, contentHtml: "<p>这是一段较长的中文导语，点击<a href=\"https://ex.com/p/1\">阅读全文 →</a></p>")
+    #expect(FullTextPolicy.looksLikeSummary(article: zhTruncated) == true)
+
+    // 正常全文（无截断尾巴）→ 默认不抓；开启 alwaysFullText 后抓
+    let fullRss = makeArticle(wordCount: 240, contentHtml: "<p>Complete article body with conclusion.</p>")
+    #expect(FullTextPolicy.looksLikeSummary(article: fullRss) == false)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: fullRss, feedAlwaysFullText: false) == false)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: fullRss, feedAlwaysFullText: true) == true)
+
+    // 很长的文章即使末尾偶然出现 Read more 也不误判
+    let veryLong = makeArticle(wordCount: 500, contentHtml: "<p>Very long essay. Read more</p>")
+    #expect(FullTextPolicy.looksLikeSummary(article: veryLong) == false)
+
+    // 已经抓过全文、播客、或无有效网址 → 都不自动抓
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: makeArticle(wordCount: 20, contentHtml: "<p>x</p>", isFullText: true), feedAlwaysFullText: true) == false)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(article: makeArticle(wordCount: 20, contentHtml: "<p>x</p>", url: nil), feedAlwaysFullText: true) == false)
+    #expect(FullTextPolicy.shouldAutoFetchOnOpen(
+      article: makeArticle(wordCount: 20, contentHtml: "<p>shownotes</p>", audio: AudioInfo(url: "https://ex.com/a.mp3", durationSec: 60, coverUrl: nil)),
+      feedAlwaysFullText: true) == false)
+  }
+
+  @Test("网站未发新文章但更新 RSS 补全全文时，刷新能更新未翻译的已有文章且保留已读/星标，不覆盖已译或已抓全文文章")
+  func refreshUpgradesExistingArticleWhenRssAddsFullText() async throws {
+    let summaryXml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+        <channel><title>Upgrade Feed</title><link>https://up.example.com/</link>
+          <item>
+            <title>Post A</title>
+            <link>https://up.example.com/a</link>
+            <guid>post-a</guid>
+            <pubDate>Tue, 24 Nov 2026 10:00:00 GMT</pubDate>
+            <description><![CDATA[<p>Short summary of post A.</p>]]></description>
+          </item>
+          <item>
+            <title>Post B</title>
+            <link>https://up.example.com/b</link>
+            <guid>post-b</guid>
+            <pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate>
+            <description><![CDATA[<p>Short summary of post B.</p>]]></description>
+          </item>
+        </channel>
+      </rss>
+      """
+    let longParagraph = Array(repeating: "detailed full text paragraph content", count: 20).joined(separator: " ")
+    let fullXml = """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+        <channel><title>Upgrade Feed</title><link>https://up.example.com/</link>
+          <item>
+            <title>Post A</title>
+            <link>https://up.example.com/a</link>
+            <guid>post-a</guid>
+            <pubDate>Tue, 24 Nov 2026 10:00:00 GMT</pubDate>
+            <description><![CDATA[<p>Short summary of post A.</p>]]></description>
+            <content:encoded><![CDATA[<p>\(longParagraph)</p><img src="/hero.jpg" />]]></content:encoded>
+          </item>
+          <item>
+            <title>Post B</title>
+            <link>https://up.example.com/b</link>
+            <guid>post-b</guid>
+            <pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate>
+            <description><![CDATA[<p>Short summary of post B.</p>]]></description>
+            <content:encoded><![CDATA[<p>\(longParagraph)</p>]]></content:encoded>
+          </item>
+        </channel>
+      </rss>
+      """
+
+    let env = try TestEnv()
+    env.server.route(
+      "https://up.example.com/rss.xml",
+      MockResponse(summaryXml, headers: ["content-type": "application/rss+xml"], url: "https://up.example.com/rss.xml")
+    )
+
+    let feed = try await env.add("https://up.example.com/rss.xml", title: "Upgrade Feed", alwaysFullText: false)
+    let items = try await env.list(.feed(feed.id), unreadOnly: false)
+    let postA = try #require(items.first { $0.title == "Post A" })
+    let postB = try #require(items.first { $0.title == "Post B" })
+
+    // Post A 标已读+星标（未翻译）；Post B 标为已翻译（不应被覆盖）
+    try await env.kit.articles.markRead([postA.id], true)
+    try await env.kit.articles.star(postA.id, true)
+    try await env.db.writer.write { db in
+      try db.execute(sql: "UPDATE articles SET translation_state = 'done' WHERE id = ?", arguments: [postB.id])
+    }
+
+    env.server.route(
+      "https://up.example.com/rss.xml",
+      MockResponse(fullXml, headers: ["content-type": "application/rss+xml"], url: "https://up.example.com/rss.xml")
+    )
+    let summary = await env.kit.feeds.refresh(.feeds([feed.id]))
+    #expect(summary.added == 0)
+    #expect(summary.failed.isEmpty)
+
+    let aAfter = try await env.kit.articles.get(postA.id)
+    #expect(aAfter.contentHtml.contains("detailed full text paragraph content"))
+    #expect(aAfter.wordCount >= 80)
+    #expect(aAfter.item.isRead == true)
+    #expect(aAfter.item.isStarred == true)
+    #expect(aAfter.item.imageUrl == "https://up.example.com/hero.jpg")
+
+    let bAfter = try await env.kit.articles.get(postB.id)
+    #expect(!bAfter.contentHtml.contains("detailed full text paragraph content"))
+    #expect(bAfter.item.translationState == .done)
+
+    // 再切回短摘要刷新时，不降级覆盖 Post A
+    env.server.route(
+      "https://up.example.com/rss.xml",
+      MockResponse(summaryXml, headers: ["content-type": "application/rss+xml"], url: "https://up.example.com/rss.xml")
+    )
+    _ = await env.kit.feeds.refresh(.feeds([feed.id]))
+    let aAfterDowngrade = try await env.kit.articles.get(postA.id)
+    #expect(aAfterDowngrade.contentHtml.contains("detailed full text paragraph content"))
+  }
 }

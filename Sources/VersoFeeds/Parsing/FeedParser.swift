@@ -43,10 +43,13 @@ public struct ParsedFeed: Codable, Equatable, Sendable {
 public struct ParseFeedOptions: Sendable {
   /// 已入库的 guid：命中就跳过 HTML 处理
   public var knownGuids: Set<String>?
+  /// 已入库但允许被更长 RSS 正文升级的 guid → 旧正文长度
+  public var updatableGuidHtmlLengths: [String: Int]?
   /// 播客源（过半条目带音频）在 HTML 处理前先按发布时间截取最新 N 集
   public var maxPodcastItems: Int?
-  public init(knownGuids: Set<String>? = nil, maxPodcastItems: Int? = nil) {
+  public init(knownGuids: Set<String>? = nil, updatableGuidHtmlLengths: [String: Int]? = nil, maxPodcastItems: Int? = nil) {
     self.knownGuids = knownGuids
+    self.updatableGuidHtmlLengths = updatableGuidHtmlLengths
     self.maxPodcastItems = maxPodcastItems
   }
 }
@@ -101,7 +104,16 @@ public enum FeedParser {
         candidates.enumerated().sorted { a, b in a.element.publishedAt != b.element.publishedAt ? a.element.publishedAt > b.element.publishedAt : a.offset < b.offset }
           .map(\.element).prefix(n))
     }
-    if let known = options.knownGuids { candidates = candidates.filter { !known.contains($0.guid) } }
+    if let known = options.knownGuids {
+      let updatable = options.updatableGuidHtmlLengths
+      candidates = candidates.filter { item in
+        if !known.contains(item.guid) { return true }
+        guard let oldLen = updatable?[item.guid] else { return false }
+        let newLen = item.rawHtml.count
+        if oldLen == 0 { return newLen > 0 }
+        return newLen >= oldLen + 50 && Double(newLen) >= Double(oldLen) * 1.2
+      }
+    }
     let outputs = try await html.processArticles(
       candidates.map { HTMLProcessInput(rawHtml: $0.rawHtml, baseUrl: $0.baseUrl, snippetFallback: $0.snippetFallback, needImage: $0.metaImageUrl == nil) })
     let items = zip(candidates, outputs).map { p, out in

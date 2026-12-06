@@ -126,11 +126,14 @@ public actor RefreshCoordinator {
       return 0
     }
 
-    // 已入库的 guid：解析时跳过这些条目的 HTML 处理
-    let known = try feeds.knownGuids(feedId: feed.id)
+    // 已入库的 guid：未升级的跳过 HTML 处理；未抓全文且未翻译的若 RSS 正文明显变长则放行更新
+    let known = try feeds.knownArticles(feedId: feed.id)
     let parsed = try await FeedParser.parse(
       body: res.body, feedUrl: res.url.isEmpty ? feed.feedUrl : res.url, contentType: res.header("content-type"), now: now,
-      options: ParseFeedOptions(knownGuids: known.isEmpty ? nil : known, maxPodcastItems: ArticleRepository.podcastKeep),
+      options: ParseFeedOptions(
+        knownGuids: known.guids.isEmpty ? nil : known.guids,
+        updatableGuidHtmlLengths: known.updatableHtmlLengths.isEmpty ? nil : known.updatableHtmlLengths,
+        maxPodcastItems: ArticleRepository.podcastKeep),
       html: worker, timeZone: timeZone)
 
     let items = parsed.items.map {

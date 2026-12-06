@@ -217,7 +217,10 @@ public struct ArticleRepository: Sendable {
               feedId, item.guid, item.title, item.url, item.author, item.snippet, item.wordCount, item.publishedAt, now,
               item.audioUrl, item.audioDuration, item.coverUrl,
             ])
-          guard db.changesCount > 0 else { continue }
+          if db.changesCount == 0 {
+            try Self.upgradeRssContentIfRicher(db, feedId: feedId, item: item)
+            continue
+          }
           let id = db.lastInsertedRowID
           if !item.contentHtml.isEmpty {
             try db.execute(
@@ -229,6 +232,47 @@ public struct ArticleRepository: Sendable {
         return added
       }
     }
+  }
+
+  /// 已有文章（未抓过全文、未翻译）在 RSS 正文明显变长时刷新正文、摘要、词数与缺省封面，保留已读/星标等状态
+  private static func upgradeRssContentIfRicher(_ db: Database, feedId: Int64, item: NewArticle) throws {
+    guard !item.contentHtml.isEmpty else { return }
+    guard let row = try Row.fetchOne(
+      db,
+      sql: """
+        SELECT a.id, a.is_full_text, a.word_count, a.translation_state,
+               LENGTH(COALESCE(b.content_html, a.content_html, '')) AS body_len
+        FROM articles a
+        LEFT JOIN article_bodies b ON b.article_id = a.id
+        WHERE a.feed_id = ? AND a.guid = ?
+        """,
+      arguments: [feedId, item.guid])
+    else { return }
+    let isFullText: Int64 = row["is_full_text"] ?? 0
+    let translationState: String = row["translation_state"] ?? "none"
+    guard isFullText == 0, translationState == "none" else { return }
+    let oldWords: Int = row["word_count"] ?? 0
+    let oldBodyLen: Int = row["body_len"] ?? 0
+    let upgraded: Bool
+    if oldBodyLen == 0 {
+      upgraded = !item.contentHtml.isEmpty
+    } else if oldWords == 0 && item.wordCount > 0 {
+      upgraded = true
+    } else {
+      upgraded = item.wordCount >= oldWords + 15 && Double(item.wordCount) >= Double(oldWords) * 1.3
+    }
+    guard upgraded else { return }
+    let id: Int64 = row["id"]
+    try db.execute(
+      sql: """
+        UPDATE articles
+        SET content_html = '', snippet = ?, word_count = ?, cover_url = COALESCE(cover_url, ?)
+        WHERE id = ?
+        """,
+      arguments: [item.snippet, item.wordCount, item.coverUrl, id])
+    try db.execute(
+      sql: "INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)",
+      arguments: [id, item.contentHtml])
   }
 
   static func prunePodcast(_ db: Database, feedId: Int64) throws {

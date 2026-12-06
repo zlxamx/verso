@@ -1,4 +1,4 @@
-// 添加订阅源面板，支持网址自动发现、多候选源选择与全文抓取配置（初稿出自 Gemini）
+// 添加订阅源面板，支持网址自动发现与多候选源选择（初稿出自 Gemini）
 
 import Foundation
 import SwiftUI
@@ -30,7 +30,6 @@ struct AddFeedSheet: View {
 
   @State private var title = ""
   @State private var folderId: Int64?
-  @State private var alwaysFullText = false
 
   @State private var adding = false
   @State private var addError: String?
@@ -215,7 +214,7 @@ struct AddFeedSheet: View {
       VStack(alignment: .leading, spacing: 14) {
         candidatesView(selected: candidate)
         if !isAlreadySubscribed {
-          subscriptionFieldsSection(for: candidate)
+          subscriptionFieldsSection
         }
       }
       .opacity(isStale ? 0.5 : 1)
@@ -269,80 +268,32 @@ struct AddFeedSheet: View {
     }
   }
 
-  private func subscriptionFieldsSection(for candidate: DiscoverCandidate) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 6) {
-          Text("名称")
-            .font(.subheadline.weight(.medium))
-          TextField("订阅源名称", text: $title)
-            .textFieldStyle(.roundedBorder)
-            .onSubmit {
-              if canAdd {
-                Task { await performAdd() }
-              }
+  private var subscriptionFieldsSection: some View {
+    HStack(alignment: .top, spacing: 12) {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("名称")
+          .font(.subheadline.weight(.medium))
+        TextField("订阅源名称", text: $title)
+          .textFieldStyle(.roundedBorder)
+          .onSubmit {
+            if canAdd {
+              Task { await performAdd() }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-
-        VStack(alignment: .leading, spacing: 6) {
-          Text("文件夹")
-            .font(.subheadline.weight(.medium))
-          FolderPicker(
-            selection: $folderId,
-            folders: folders,
-            folderService: folderService,
-            disabled: isStale || adding
-          )
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-
-      fullTextToggleCard(summaryOnly: candidate.summaryOnly)
-    }
-  }
-
-  private func fullTextToggleCard(summaryOnly: Bool) -> some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 3) {
-        Text("总是抓取全文")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(.primary)
-        Text(
-          summaryOnly
-            ? "这个源只提供简短摘要。开启后，Verso 会从原网页抓取正文，方便完整阅读和翻译。"
-            : "开启后，Verso 会从原网页抓取正文，方便完整阅读和翻译。以后也可以在订阅设置里修改。"
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
+          }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .contentShape(Rectangle())
-      .onTapGesture {
-        if !isStale && !adding {
-          alwaysFullText.toggle()
-        }
-      }
 
-      Toggle("总是抓取全文", isOn: $alwaysFullText)
-        .toggleStyle(.switch)
-        .labelsHidden()
-    }
-    .padding(12)
-    .background {
-      if summaryOnly {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .fill(.tint.opacity(0.12))
-      } else {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .fill(.quaternary.opacity(0.4))
+      VStack(alignment: .leading, spacing: 6) {
+        Text("文件夹")
+          .font(.subheadline.weight(.medium))
+        FolderPicker(
+          selection: $folderId,
+          folders: folders,
+          folderService: folderService,
+          disabled: isStale || adding
+        )
       }
-    }
-    .overlay {
-      if !summaryOnly {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-          .strokeBorder(.quaternary, lineWidth: 1)
-      }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -407,7 +358,6 @@ struct AddFeedSheet: View {
 
   private func applyCandidate(_ candidate: DiscoverCandidate) {
     title = candidate.title
-    alwaysFullText = candidate.summaryOnly
     addError = nil
   }
 
@@ -503,7 +453,7 @@ struct AddFeedSheet: View {
       feedUrl: candidate.feedUrl,
       title: trimmedTitle.isEmpty ? candidate.title : trimmedTitle,
       folderId: folderId,
-      alwaysFullText: alwaysFullText
+      alwaysFullText: false
     )
 
     do {

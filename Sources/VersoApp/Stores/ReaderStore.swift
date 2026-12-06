@@ -5,6 +5,7 @@
 import AppKit
 import Foundation
 import VersoDOM
+import VersoFeeds
 import VersoModels
 import VersoTranslation
 
@@ -56,7 +57,8 @@ final class ReaderStore {
   private(set) var article: Article?
   private(set) var loadingId: Int64?
   private(set) var error: String?
-  private(set) var fetchingFullText = false
+  private(set) var fetchingFullTextId: Int64?
+  var fetchingFullText: Bool { fetchingFullTextId != nil && fetchingFullTextId == article?.id }
   /// 滚动越过正文大标题时吸顶显示标题与阅读百分比
   private(set) var headerSticky = false
   private(set) var scrollPercent = 0
@@ -64,6 +66,9 @@ final class ReaderStore {
   private(set) var lastOpenMs: Double?
   private var openTask: Task<Void, Never>?
   @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+  @ObservationIgnored private var autoFullTextTask: Task<Void, Never>?
+  /// 本次会话已自动尝试过抓全文的文章（articleId → feedId），避免反复失败造成重复请求
+  @ObservationIgnored private var autoFullTextAttempted: [Int64: Int64] = [:]
 
   // MARK: 翻译状态（只放顶栏要用的；逐段内容不进 Observation，避免流式更新时重算 SwiftUI）
   private(set) var status: TranslationStatus = .none
@@ -106,6 +111,8 @@ final class ReaderStore {
     stopIfLeaving(for: id)
     openTask?.cancel()
     prefetchTask?.cancel()
+    autoFullTextTask?.cancel()
+    autoFullTextTask = nil
     error = nil
     headerSticky = false
     scrollPercent = 0
@@ -126,7 +133,7 @@ final class ReaderStore {
     app?.show("已停止翻译「\(BatchPlanner.jsSlice(a.item.title, 30))」，保留已译 \(done) 段")
   }
 
-  private func load(_ id: Int64, markRead: Bool) async {
+  private func load(_ id: Int64, markRead: Bool, allowAutoFullText: Bool = true) async {
     guard let articles, let translation else { return }
     let t0 = ContinuousClock.now
     do throws(VersoError) {
@@ -155,6 +162,9 @@ final class ReaderStore {
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
       await refreshEstimate(id)
       prefetchNeighbor(of: id)
+      if allowAutoFullText {
+        maybeAutoFetchFullText(for: a, delay: .milliseconds(200))
+      }
     } catch {
       guard !Task.isCancelled else { return }
       loadingId = nil
@@ -211,7 +221,7 @@ final class ReaderStore {
       title: untitled ? "" : a.item.title, titleZh: untitled ? nil : titleZh, url: a.url,
       feedId: f?.id, feedTitle: f?.title, feedIcon: f?.iconUrl, author: a.author,
       dateText: TimeText.relative(a.item.publishedAt), dateTitle: TimeText.fullDate(a.item.publishedAt), readingText: reading,
-      summaryOnly: !a.isFullText && a.wordCount < 80 && a.url != nil,
+      summaryOnly: FullTextPolicy.looksLikeSummary(article: a) && FullTextPolicy.hasFetchableURL(a.url),
       audioUrl: validAudioUrl, audioDuration: audioDuration)
   }
 
@@ -349,18 +359,78 @@ final class ReaderStore {
   // MARK: - 其他操作
 
   func fetchFullText() {
-    guard let articles, let a = article, a.url != nil, !fetchingFullText else { return }
-    fetchingFullText = true
+    guard let articles, let a = article, a.url != nil, fetchingFullTextId != a.id else { return }
+    autoFullTextTask?.cancel()
+    autoFullTextTask = nil
+    let articleId = a.id
+    fetchingFullTextId = articleId
     Task {
-      defer { fetchingFullText = false }
+      defer { if fetchingFullTextId == articleId { fetchingFullTextId = nil } }
       do throws(VersoError) {
-        _ = try await articles.fetchFullText(a.id)
+        _ = try await articles.fetchFullText(articleId)
         app?.show("已抓取全文")
-        app?.list.fullTextSaved(a.id)
-        if article?.id == a.id { await load(a.id, markRead: false) }
+        app?.list.fullTextSaved(articleId)
+        if article?.id == articleId { await load(articleId, markRead: false, allowAutoFullText: false) }
       } catch {
-        Log.error("抓取全文失败 article=\(a.id)：\(error.detail ?? error.message)", "fulltext")
+        Log.error("抓取全文失败 article=\(articleId)：\(error.detail ?? error.message)", "fulltext")
         app?.show(error.message, action: "在浏览器中打开", duration: .seconds(8)) { self.app?.openExternal(a.url) }
+      }
+    }
+  }
+
+  /// 编辑订阅里打开「总是抓取全文」后：清掉该源的自动抓取冷却记录，若当前正打开该源文章则立刻抓全文
+  func onFeedAlwaysFullTextEnabled(feedId: Int64) {
+    autoFullTextAttempted = autoFullTextAttempted.filter { $0.value != feedId }
+    if let current = article, current.item.feedId == feedId {
+      maybeAutoFetchFullText(for: current, delay: .zero, forceFeedAlwaysFullText: true, forceRetry: true)
+    }
+  }
+
+  /// 刷新完成后：若当前打开的文章在库里被更长的 RSS 正文升级了（且未在翻译中），无缝重载
+  func refreshIfBodyChanged() {
+    guard let articles, let current = article, status != .running, fetchingFullTextId != current.id else { return }
+    let id = current.id
+    let oldHtml = current.contentHtml
+    Task {
+      guard let latest = try? await articles.get(id), self.article?.id == id, self.status != .running else { return }
+      if latest.contentHtml != oldHtml {
+        await self.load(id, markRead: false, allowAutoFullText: false)
+      }
+    }
+  }
+
+  /// 打开疑似摘要文章或开启了「总是抓取全文」的源时，后台自动尝试抓取全文；失败静默回退 RSS 原文
+  private func maybeAutoFetchFullText(
+    for a: Article, delay: Duration, forceFeedAlwaysFullText: Bool = false, forceRetry: Bool = false
+  ) {
+    guard let articles else { return }
+    let feedAlways = forceFeedAlwaysFullText || (app?.feedsById[a.item.feedId]?.alwaysFullText ?? false)
+    guard FullTextPolicy.shouldAutoFetchOnOpen(article: a, feedAlwaysFullText: feedAlways) else { return }
+    guard forceRetry || autoFullTextAttempted[a.id] == nil else { return }
+    guard fetchingFullTextId != a.id else { return }
+
+    autoFullTextTask?.cancel()
+    let articleId = a.id
+    let feedId = a.item.feedId
+    autoFullTextTask = Task {
+      if delay > .zero {
+        try? await Task.sleep(for: delay)
+      }
+      guard !Task.isCancelled, self.article?.id == articleId, self.fetchingFullTextId != articleId else { return }
+      self.autoFullTextAttempted[articleId] = feedId
+      self.fetchingFullTextId = articleId
+      defer { if self.fetchingFullTextId == articleId { self.fetchingFullTextId = nil } }
+      do throws(VersoError) {
+        _ = try await articles.fetchFullText(articleId)
+        guard !Task.isCancelled else { return }
+        self.app?.list.fullTextSaved(articleId)
+        if self.article?.id == articleId, self.status != .running {
+          await self.load(articleId, markRead: false, allowAutoFullText: false)
+        }
+      } catch {
+        if error.code != .cancelled {
+          Log.info("自动抓取全文未命中 article=\(articleId)：\(error.detail ?? error.message)")
+        }
       }
     }
   }

@@ -151,6 +151,46 @@ public struct FeedRepository: Sendable {
     try wrap("读取文章") { try db.writer.read { Set(try String.fetchAll($0, sql: "SELECT guid FROM articles WHERE feed_id = ?", arguments: [feedId])) } }
   }
 
+  public struct KnownFeedArticles: Sendable {
+    public var guids: Set<String>
+    /// 未抓过全文且未翻译的已有文章：guid → 当前已存正文字符长度（用于判断 RSS 是否升级了更长正文）
+    public var updatableHtmlLengths: [String: Int]
+    public init(guids: Set<String>, updatableHtmlLengths: [String: Int]) {
+      self.guids = guids
+      self.updatableHtmlLengths = updatableHtmlLengths
+    }
+  }
+
+  public func knownArticles(feedId: Int64) throws(VersoError) -> KnownFeedArticles {
+    try wrap("读取文章") {
+      try db.writer.read { db in
+        let rows = try Row.fetchAll(
+          db,
+          sql: """
+            SELECT a.guid, a.is_full_text, a.translation_state,
+                   LENGTH(COALESCE(b.content_html, a.content_html, '')) AS body_len
+            FROM articles a
+            LEFT JOIN article_bodies b ON b.article_id = a.id
+            WHERE a.feed_id = ?
+            """,
+          arguments: [feedId])
+        var guids = Set<String>()
+        var updatable: [String: Int] = [:]
+        guids.reserveCapacity(rows.count)
+        for row in rows {
+          let guid: String = row["guid"]
+          guids.insert(guid)
+          let isFullText: Int64 = row["is_full_text"] ?? 0
+          let translationState: String = row["translation_state"] ?? "none"
+          if isFullText == 0, translationState == "none" {
+            updatable[guid] = row["body_len"] ?? 0
+          }
+        }
+        return KnownFeedArticles(guids: guids, updatableHtmlLengths: updatable)
+      }
+    }
+  }
+
   // MARK: 写
 
   /// 与 feeds.add 相同：sort_order 取 MAX + 1
