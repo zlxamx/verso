@@ -1,0 +1,43 @@
+{
+  "input": {
+    "file": "tracking-filter.xml",
+    "feedUrl": "https://track.example.com/rss.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Tracking Filter",
+    "siteUrl": "https://track.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": null,
+    "items": [
+      {
+        "guid": "t-1",
+        "title": "Skip gif and 1x1 pixels",
+        "url": "https://track.example.com/p/1",
+        "author": null,
+        "snippet": "",
+        "contentHtml": "<img src=\"https://track.example.com/p1.png\" width=\"1\" height=\"1\">\n              <img src=\"https://track.example.com/p2.png\" style=\"width: 1px; height: 1px\">\n              <img src=\"https://track.example.com/anim.gif\">\n              <img src=\"https://track.example.com/real-photo.jpg\" width=\"600\" height=\"400\">",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://track.example.com/real-photo.jpg",
+        "audio": null
+      },
+      {
+        "guid": "t-2",
+        "title": "Only trackers",
+        "url": "https://track.example.com/p/2",
+        "author": null,
+        "snippet": "",
+        "contentHtml": "<img src=\"https://track.example.com/open.png\" width=\"1\">\n              <img src=\"https://track.example.com/spinner.gif\">",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

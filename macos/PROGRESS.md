@@ -1,0 +1,704 @@
+# Verso 原生版进度
+
+每个阶段一节，记录验收结论和证据。条目定义见 `docs/Swift接口与验收.md` §7。
+
+## S0 · 风险原型
+
+分支 `claude/swift-s0-07cb1d`（基于 `f17f1e8`）。工具链：Swift 6.4.2 / Xcode SDK 27.2 / macOS 27.2，Node 26.13。
+
+### 结论
+
+**继续。** 9 条全部通过（S0-07 有保留）。决定成败的译文缓存一致性：真实库 830/830 命中、整库 77,562 段与 TS 版逐字节一致。S0-02 起初用自建证书不通过，改用用户钥匙串里现成的 Apple Development 证书签名后通过（见「S0-02 分析」）。
+
+### 结论总览
+
+| 编号 | 结论 | 关键证据 |
+|---|---|---|
+| S0-01 | ✅ 通过 | `make dev` 打开窗口、能获得焦点；用户确认「设置 → 输入法测试」里中文输入法能正常打字（日志里一条 `IMKCFRunLoopWakeUpReliable` 是系统输入法的常见噪音，不影响） |
+| S0-02 | ✅ 通过（改用 Apple Development 证书后） | 用 Apple 签发的免费开发证书（Team ID `T33B3ZYTHC`）签名，用户点一次「始终允许」后，再重编 4 个不同程序哈希的版本（含 release），第一次读 Key 只要 15–24 ms，不再弹框。自建证书阶段的不通过记录见「S0-02 分析」 |
+| S0-03 | ✅ 通过 | `make verify`：签名身份 Apple Development（`TeamIdentifier=T33B3ZYTHC`），`codesign --verify --deep --strict` 通过；`--self-check` 从 `Contents/Resources` 读到 5 个资源并用 DOMWorker 切段成功 |
+| S0-04 | ✅ 通过 | 26 个切段基准（内联用例 18 + 自拟复杂文章 8）、11 个还原基准与 TS 版逐字节相同 |
+| S0-05 | ✅ 通过 | 真实库副本 15 篇有译文的文章、830 条 `translations`，**命中 830/830 = 100%**；另：整库 745 篇 / 77,562 段与 TS 版逐篇比对 **0 篇不一致** |
+| S0-06 | ✅ 自动部分通过；手动部分见下 | 2 个 Readability 基准逐字节相同；selfh.st 周刊页 TS 与 Swift 抽出的正文逐字节相同（26,671 字符，65 个段落） |
+| S0-07 | ✅ 通过（有保留） | 用户：debug 版「手感有点卡卡的」，release 版「还行吧，比刚才好些」。自测切换范围查询 1–10 ms，到下一帧：全部/未读/星标 2–60 ms，按源 93–135 ms（release）；用户实操切换源 11–13 ms（debug）。S2 复测，不够就换 NSTableView |
+| S0-08 | ✅ 通过 | 真实 DeepSeek：首段译文 **0.46 秒、0.97 秒**（< 4 秒）；文章中间切换对照/原文/译文锚点位移 0–0.8 px；用户确认深色下导出的 PDF 正常（浅色） |
+| S0-09 | ✅ 通过 | `make test` 19 个测试（另有 44 个参数化用例）4.2 秒跑完；测试里的 HTTP 全部走 `MockURLProtocol` |
+
+### 详细证据
+
+**S0-03**
+```
+build/debug/Verso.app: valid on disk
+build/debug/Verso.app: satisfies its Designated Requirement
+✓ dom-worker.js（882895 字节）  ✓ reader/reader-shell.html  ✓ reader/reader.css  ✓ reader/reader-bridge.js  ✓ reader/purify.min.js
+✓ DOMWorker 切段：1 段，hash 74d07d8f71dd9569
+自检通过
+```
+`make setup-cert` 之后复核：签名身份为 `Authority=Verso Local Dev`，同样通过。
+
+**S0-04**：`Tests/VersoDOMTests/GoldenTests.swift`。基准由 `Scripts/make-golden.mjs` 用 Node 直接跑 `src/` 下的 TS 源码生成（不经过打包），Swift 侧比较 `segmentedHtml`、每段的 `id/source/links/text/hash/kind/skipped`。`para_hash` 由 Swift 的 CryptoKit 计算，与 Node 的 `createHash('sha256')` 结果相同。
+
+**S0-05**（`make reconcile`，release）
+```
+缓存对账（只读：.local/rss.db）
+  有译文的文章：15 篇
+  重新切段：1029 段（需翻译 996 段，其中有缓存译文 836 段）
+  translations 行：830
+  命中：830 / 830 = 100.00%
+  切段耗时：合计 256 ms，单篇最长 151.3 ms（第一篇含 JIT 预热）
+整库比对：745 篇、77562 段，不一致 0 篇；Swift 侧切段总耗时 14079 ms（平均 18.9 ms/篇）
+```
+真实库副本用 `sqlite3 ".backup"` 只读生成（Electron 版当时正在运行，直接拷三个文件可能不一致；在线备份会合并 WAL），没有写过正在使用的库。
+
+**S0-06**：`verso-tool fulltext https://selfh.st/weekly/2026-12-04/` → 标题「Self-Host Weekly (4 December 2026)」，26,673 字节，约 790 词，65 个 `<p>`，抓取 1.6 秒、抽取 195 ms（debug）。同一份网页 HTML 交给 TS 版（`make-golden.mjs --readability`）和 Swift 版（`verso-tool readability-file`），输出逐字节相同。原型里「抓全文」按钮可以手动再看一遍。
+
+**S0-07 自测**（`VERSO_SMOKE_SWITCH=1`，release，三轮）
+
+| 范围 | 查询 | 到下一帧 |
+|---|---|---|
+| 全部 | 1.4–4.9 ms | 2–105 ms |
+| 未读 | 1.7–4.2 ms | 38–62 ms |
+| 星标 | 0.6–1.3 ms | 15–27 ms |
+| 单个源 | 1.7–6.3 ms | 93–135 ms |
+
+瓶颈在 SwiftUI `List` 替换 50 行，不在数据库；去掉缩略图后仍有 81–114 ms，给 List 换 `.id` 强制重建反而更慢（~200 ms）。「到下一帧」是状态改完后下一次主队列回调的时间，是近似值。
+
+**S0-08 自测**（`make smoke-translate`，本地模拟 DeepSeek，Ahead of AI 一篇 322 段的长文）
+```
+打开：切段 129 ms，总计 228 ms（322 段，缓存译文 0 段）
+开始翻译：277 段，37 批，视口优先 5 段
+首段译文：0.53 秒（b12）            ← 模拟服务器固定 0.4 秒首字延迟
+翻译结束：13.4 秒，完成 277/277 段
+切换到「原文」：锚点段落位移 1.0 px
+切换到「译文」：锚点段落位移 0.4 px
+切换到「对照」：锚点段落位移 0.6 px
+PDF：深色外观下导出，内容浅色；4 页（WebKit 长页）
+```
+
+**S0-09**：`/usr/bin/time make test` → real 4.23 s。想用 `sandbox-exec` 禁网再跑一遍没做成：`swift test` 自带沙盒不能嵌套，直接跑测试包时 SIP 会清掉加载 XCTest 需要的 `DYLD_*`。不联网由构造保证：`DeepSeekClientTests` 用 `protocolClasses = [MockURLProtocol]` 的会话，`MockURLProtocol.canInit` 对所有请求返回 true；`DOMWorker` 的 JSContext 里 `fetch / XMLHttpRequest / setTimeout / require` 都是 `undefined`（有测试）。
+
+**S0-08 真实接口**（用户在 `make dev` 里操作，日志节选）
+```
+开始翻译《[Outliers] How to Persuade Lik》：21 段，4 批，视口优先 12 段
+首段译文：0.46 秒（b0）
+开始翻译《RFK Jr.’s new ultra-processed 》：33 段，10 批，视口优先 8 段
+首段译文：0.97 秒（b0）
+切换到「译文」：锚点段落位移 0.0 px … 切换到「对照」：锚点段落位移 0.8 px
+切换到「译文」：锚点段落位移 67.9 px / 209.2 px   ← 见下
+```
+两次大位移用模拟服务器复现并确认：只发生在切到「只看译文」后页面变短、滚动被页面底部顶住时（日志现在会标「已到页面底部，无法补偿」），文章中间切换都 ≤ 1 px。Electron 版有同样的限制。记为已知问题，S3 可考虑文末留白。
+
+**S0-02 分析**
+
+用 `Verso --keychain-check`（只报告是否保存了 Key 和耗时，不打印 Key）在不同程序哈希下对照：
+
+| 读取 | 新程序第一次 | 同一程序再读 |
+|---|---|---|
+| 真 Key，改代码重编后 | 5.3 s、49.2 s | 11–46 ms |
+| 改回之前被允许过的那个程序 | 11 ms | — |
+| 测试条目（`SecAccessCreate` 空信任列表 = 允许所有应用），连续 3 次重编 | 10.3 s、4.2 s、4.6 s | 14–51 ms |
+
+结论：自签名证书没有 Team ID，登录钥匙串按程序哈希（cdhash）划分分区，程序一变就要重新授权；改条目的访问名单绕不过去。`setup-cert` 补设私钥 partition list 只解决了 codesign 使用私钥时的弹框，不解决 App 读条目时的弹框。
+
+影响：开发期每次重编弹一次；正式版每次更新弹一次（与 S5-05「覆盖安装后不弹框」冲突）。日常使用（不更新）不弹。
+
+可选方案（需要用户决定）：
+1. **Apple 开发者账号（99 美元/年）+ Developer ID 证书**：有 Team ID，分区稳定，彻底解决，S5-05 也能满足。
+2. **Key 存在 `~/Library/Application Support/Verso/` 下权限 0600 的文件里**（不进钥匙串）：不弹框；安全性与「允许所有应用」的钥匙串条目相当，同用户的任何程序都能读。需要改契约 §0.1、§6.3。
+3. **维持钥匙串，接受每次更新弹一次**（点「始终允许」）；开发期另用环境变量或文件提供 Key。需要放宽 S5-05。
+
+**用户决定（12-05）**：不买开发者账号；先试用户钥匙串里已有的 Apple 免费开发证书（自带 Team ID），不行再走方案 2（0600 文件 + 简单加密）。
+
+**改用 Apple Development 证书后的复测**（仍是传统文件钥匙串，不设 `kSecUseDataProtectionKeychain`）：
+
+| 程序（程序哈希各不相同，`TeamIdentifier=T33B3ZYTHC`） | 第一次读 | 再读 |
+|---|---|---|
+| A（证书切换后第一个版本） | 43.9 s（弹框） | 7.4 s（又弹了一次，前一次点的是「允许」） |
+| B | 10.1 s（弹框，用户点「始终允许」） | 29 ms |
+| C | 24 ms | 18 ms |
+| D | 15 ms | — |
+| E | 16 ms | — |
+| release 构建 | 16 ms | — |
+
+结论：有 Team ID 后，钥匙串按 Team ID 记住授权，「始终允许」一次后重新编译不再弹框。方案 2 不需要。`assemble-app.sh` 现在默认优先用钥匙串里的 Apple Development 证书（按证书 SHA-1 自动查找，证书名不写进仓库），没有时退回 Verso Local Dev，再退回 ad-hoc；可用 `VERSO_SIGN_IDENTITY` 覆盖。
+
+遗留风险（S5 复核）：
+- 正式包的 Bundle ID 是 `local.verso.reader`（开发版是 `.dev`），第一次用正式包读 Key 时可能还要点一次「始终允许」。
+- 免费开发证书有有效期，到期续签后 Team ID 不变，预计不影响；S5 打包时确认。
+- 没有 Developer ID 公证，dmg 拷到别的电脑会被 Gatekeeper 拦；本机自用不受影响。
+
+### Gemini 参与情况
+
+计划交给 Gemini 的两块（SSE 客户端 + 增量扫描器、Keychain 封装）已写好完整提示词，但调用 `~/.local/bin/agy` 两次都被 Claude Code 的自动权限分类器拒绝（判为「未经许可的外部通信」）。按规则没有绕过，这两块由 Claude 自己写完并测试。**本阶段没有 Gemini 写的文件。** 后续阶段要用 Gemini，需要用户在 Claude Code 设置里给 `Bash(~/.local/bin/agy:*)` 加允许规则。
+
+### 本阶段的偏离和新增
+
+- 开发构建的 Bundle ID 改为 `local.verso.reader.dev`（原因见 `CLAUDE.md` 坑 1）。正式包仍是 `local.verso.reader`。这意味着**两个版本不能同时开**，S5「并行使用一周」应理解为交替使用。
+- 新增 `verso-tool`（命令行，可以 `swift run`）：`reconcile / compare-db / fill / fulltext / readability-file`。
+- 新增 `make smoke-translate` 和 `Scripts/mock-deepseek.py`。
+- `reader-bridge.js` 额外暴露了 `anchor()` / `anchorTopOf()` 两个调试函数（测模式切换位移），不属于契约接口。
+- `DOMWorker.readability(html, url:)` 的 `url` 目前不参与抽取，与 TS 版一致（TS 版也没把 URL 交给 Readability）。
+- 文章样本是自拟的 8 篇（仓库是公开的，没有放第三方文章原文）；真实文章的一致性由 `make compare-db` 在本地库副本上覆盖。
+
+### 未解决 / 留给后续阶段
+
+- S0-07 列表切换处在 100 ms 边缘，用户觉得 release 版「还行」，S2 复测；不达标就把文章列表换成 `NSTableView` 封装（方案 §5.3 的回退）。
+- 「只看译文」在文末切换时会被页面底部顶住，位移无法补偿。
+- 导出 PDF 是 WebKit 长页，S4 改成按 A4 分页。
+- 原型不写库：翻译结果、全文抓取结果都只在内存里（S3、S1 实现）。
+- 单段重试、停止后续翻、缺 id 补发、退避重试在原型里没有实现（S3）。
+- 原生图片查看层没做（S2）。
+
+## S1 · 数据与抓取
+
+分支 `claude/swift-s1-b24ec0`（从 S0 分支 `5316864` 切出）。工具链同 S0（Swift 6.4.2，Node 26.13）。
+
+### 结论
+
+**21 条全部通过。** `make build` 零错误零警告；`make test` 117 个测试（另有参数化用例：解析基准 26、URL 58、日期 50、入库 HTML 24）全部通过，含编译 8.4 秒。
+
+最关键的一致性：
+- **订阅源解析**：用户的 23 个真实订阅源（今天抓的 16 MB 正文）、1010 条文章，Swift 与 TS 版解析结果**每个字段都相同**（guid、发布时间、入库 HTML、摘要、词数、首图、音频）。
+- **去重**：在真实库副本上清空 ETag 后让 23 个源全部重新下载解析，**新增重复文章 0 篇**。
+- **库兼容**：原生版打开 v2 老库副本后表结构逐字不变；之后 Electron 版自己的 `openDb` 照常读写这个副本（integrity_check=ok）。
+- S0 的保证没被破坏：重新打包 `dom-worker.js` 后，缓存对账仍 830/830，整库 77,562 段与 TS 版 0 篇不一致。
+
+### 结论总览
+
+| 编号 | 结论 | 关键证据 |
+|---|---|---|
+| S1-01 | ✅ | `MigrationTests.newDatabaseSchema`：新建库的 `sqlite_master`（type/name/tbl_name/sql）与 Node 跑 `src/main/db/client.ts` 新建的库（`Golden/schema/schema.json`）逐字相同；没有 GRDB 自己的迁移表。`migrationsVerbatim`：v1/v2 SQL 与 `migrations.ts` 的模板字符串逐字节相同 |
+| S1-02 | ✅ 自动 + 副本验证 | 自动：`upgradeFromV1`、`openV2Untouched`、`newerVersionIsLeftAlone`。副本：`verso-tool open-db .local/s1-02.db` → `sqlite3 .schema` 前后 `diff` 无差异；`node Scripts/electron-open-check.mjs .local/s1-02.db`（Electron 版的 `openDb` + `SettingsService` + `ArticleService`）读设置、翻两页、标已读再恢复，integrity_check=ok，之后 schema 仍相同 |
+| S1-03 | ✅ | 真实库副本 `'app'` 键：原生版与 Electron 版 `SettingsService.get()` 读出的 19 项逐项相同（含 `price.inputPerM = null` 回到默认价）。写回只改动过的键，不认识的键、`null` 单价都保留（`preservesUnknownKeys`） |
+| S1-04 | ✅ | `SettingsTests.apiKey`：掩码 `sk-••••••••8f2a`；`settings` 表、`UserDefaults` 里搜不到 Key。设置服务只持有 `SecretStoring`，日志不经手 Key |
+| S1-05 | ✅ | `DiscoverTests` 5 个用例（`discover.test.ts` 全部） |
+| S1-06 | ✅ | `ParserTests.matchesTS` 26 个基准（RSS 2.0 / RSS 1.0 / Atom / JSON Feed / 播客 / 120 集播客 / knownGuids / 10 种解析失败）逐字段相同；真实语料 23 源 1010 条全部字段相同（见下） |
+| S1-07 | ✅ 自动 + 真实刷新 | `ParserTests.fallbackGuid` + 基准里的 3 条兜底 guid（含无日期、日期解析失败）；V8 `Date.parse` 50 例逐毫秒相同。真实刷新见下：重复 0 篇 |
+| S1-08 | ✅ | `FeedHTMLGoldenTests` 24 个基准（补路径、srcset 里带逗号、无/坏 base、摘要回退、实体、中英词数、1×1 追踪图、emoji 截断等）逐字节相同 |
+| S1-09 | ✅ | `RefreshTests.refreshDeduplicatesAndPreservesState`、`refreshConditional304`（第二次请求带 If-None-Match / If-Modified-Since，304 不写文章只更新 last_fetched_at） |
+| S1-10 | ✅ | `RefreshTests.badFeedIsolationAndRecovery`、`badFeedLastErrorJsonMatchesTypeScript`（原始列值与 TS 版 JSON 逐字相同）、`KeyAndCursorTests.lastErrorJSON`（含控制字符转义） |
+| S1-11 | ✅ | `RefreshTests.concurrencyLimitsGlobalAndPerHost`（22 源：全局 ≤ 16 且 ≥ 4，同域名 ≤ 2）、`transientNetworkFailureRetriesOnce`、`RefreshLimitsTests.retryDelay`（确实等了间隔；404 不重试）、`defaults`（16 / 2 / 4 / 1 秒） |
+| S1-12 | ✅ | `RefreshTests.podcastKeepsLatest50AndStarred`、`podcastCleanupRunsOn304`；`RefreshLimitsTests.fullTextConcurrency`（9 篇同时抓全文最多 4 个，失败的保留原摘要） |
+| S1-13 | ✅ | `RefreshTests.duplicateFeedThrowsDuplicate`；坏源添加时入库并带 `lastError`（`badFeedIsolationAndRecovery`） |
+| S1-14 | ✅ | `ArticleRepositoryTests.pagination`（60 篇同一时间戳）、`scopesTimesUnreadOnly`（5 种范围 × unreadOnly，每页 2 条逐页翻完与预期完全一致）、`KeyAndCursorTests.cursor`（游标与 Node `base64url` 逐字相同） |
+| S1-15 | ✅ | `ArticleServiceTests.readStarMarkAllReadAndUndoTTL`（假时钟：5 秒内撤销恢复，10.001 秒后无效）、`undoTokenSingleUseAndUnknownTokenIgnored` |
+| S1-16 | ✅ | `CountsTests.sums`、`observeLatency`（markRead 后 `observe()` 推送新值，< 100 ms，实测个位数毫秒） |
+| S1-17 | ✅ | `FolderTests.crud`、`validation`（重名按契约报 VALIDATION） |
+| S1-18 | ✅ | `OPMLTests` 3 个用例 + `OPMLCodecTests.exportMatchesGolden`（导出与 TS 版 `serializeOpmlXml` 逐字节相同，再解析与 TS 版相同）；取消：导入中途取消 Task → `CANCELLED`，已导入的保留 |
+| S1-19 | ✅ | `FullTextTests.manualFetchFullTextAndPaywallFailure`、`translatedArticleDegradesToPartialOnFullTextSuccess`、封面 4 例 |
+| S1-20 | ✅ | `SrcsetTests` 3 例 + `OriginalImageTests` 5 例 |
+| S1-21 | ✅ | 下面的对照表：53 个原用例都有对应的 Swift 测试，没有空行 |
+
+### 详细证据
+
+**真实语料比对（S1-06）**：`verso-tool fetch-corpus .local/rss.db .local/corpus` 把副本库里 23 个源各抓一次存下来（16 MB），`verso-tool parse-corpus` 用 Swift 解析（release，8.0 秒），`node Scripts/compare-parse.mjs` 用 TS 版 `parseFeedContent` 解析同一批正文并逐字段比对：
+```
+✓ https://www.vox.com/rss/index.xml：10 条，全部字段相同
+✓ https://feeds.megaphone.fm/hubermanlab：464 条，全部字段相同
+… 共 23 个源、1010 条，0 个源有差异
+```
+覆盖了 Substack（srcset 里带逗号）、WordPress、Hugo、Atom（codingnow）、FeedBurner、Megaphone 播客（464 集）、中英文混排。
+
+**真实刷新（S1-07）**：`sqlite3 .backup` 生成新副本 `.local/s1-07b.db`，把 23 个源的 `etag` / `last_modified` 清空（强制每个源都返回 200 并完整解析），`verso-tool refresh` 用原生版刷新：
+```
+刷新完成：7.7 秒，新增 0 篇，失败 0 个源
+文章数：745 → 745
+新增文章里与旧文章重复：网址相同 0 篇，标题 + 发布时间相同 0 篇
+```
+刷新后 23 个源都重新写入了 ETag/Last-Modified 和 last_fetched_at（确实走了完整解析）。Electron 版 11 分钟前刚刷新过，所以「新增 0 篇」是正常的；关键是 23 个源当前的全部条目都按 guid 命中了已有文章。另一份不清 ETag 的副本（`.local/s1-07.db`）：5.3 秒、新增 0、失败 0。
+
+**S0 回归**（改了 `dom-worker.js` 后按规则必须跑）：`make reconcile` 830/830 = 100%；`make compare-db` 745 篇、77,562 段，不一致 0 篇。
+
+### 实现要点与偏离
+
+1. **入库 HTML 处理没用 SwiftSoup**，改为在 JavaScriptCore 里跑原版 `html.ts`（`dom-worker.js` 新增 `processArticles / htmlToPlainText / extractFirstHtmlImage / extractHtmlLinks / extractFullText`）。原因：S1-08 要求与 TS 版逐字节相同，而存进库的 HTML 是 linkedom 的序列化结果（htmlparser2 的树、`html-escaper` 的转义），SwiftSoup 是 HTML5 树构建器（会补 `<tbody>`、转义规则不同），做不到逐字节。好处：少一个依赖；入库 HTML、切段、Readability 用同一份 linkedom。一个源的新文章一次 JS 调用批量处理。
+2. **WHATWG URL 用纯 Swift 实现**（`VersoDOM/WHATWGURL.swift`）：JavaScriptCore 没有 `URL`，`html.ts` / `http.ts` / Readability 都要用；库里的 feed_url、文章网址、guid 兜底都是 Node `new URL()` 的序列化结果，必须一致。原计划引入 `swift-url`（WebURL），拉取新依赖被权限检查拦下，于是自己按规范写；DOMWorker 把它注入 JSContext 当 `URL` 垫片。国际化域名用的是 UTS #46 的简化版。
+3. **XML 解析复刻 xml2js + sax 的行为**：`XMLObjectTree`（xml2js 对象模型）、`RSSParserCompat`（rss-parser 3.13 的取值逻辑）、`FeedParser`（parser.ts）。两处输入处理贴近 sax：HTML 命名实体（`&nbsp;` 等 253 个，表由脚本从 sax 生成）先换成数字引用；`\r` 先换成占位字符避免 libxml2 的行尾规范化。Atom 发布时间解析不了时整份解析失败——TS 版就是这样（rss-parser 没捕获 RangeError）。
+4. **V8 `Date.parse` 移植**（`JSDate.swift`，按 V8 dateparser 的 ES5 + legacy 两段式）：没有时区的时间按本地时区，与 Electron 版在同一台电脑上结果一致。
+5. **GRDB 读连接的 busy_timeout 是 10 秒**（DatabasePool 固定的），写连接与 client.ts 相同是 3 秒；WAL 下读不会被写挡住，不影响行为。
+6. **`refresh` 不抛错**：TS 版对不存在的源 id 报 VALIDATION，原生版按契约忽略不存在的 id。
+7. **文件夹重名**：TS 版报 `DUPLICATE`，原生版按契约 §2.2 报 `VALIDATION`（文案相同）。
+8. **设置写回只写改动过的键**（TS 版写补丁里的键 + 整个 price 对象），对 Electron 版读取结果没有影响，并且能保留用户清空的 `null` 单价。
+9. 原型代码：`VersoStorage/Prototype/AppSettingsReader.swift`、`VersoFeeds/Prototype/FullTextExtractor.swift` 仍给 S0 原型界面用，正式接口不依赖它们；`TranslationStyle` 从 `VersoTranslation/Prompt.swift` 移到 `VersoModels`（设置模型的一部分）。
+10. 新增工具：`Scripts/ts-hooks.mjs`（让 Node 直接 import `src/` 下用了 `@shared` 别名和参数属性的 TS）、`Scripts/make-golden-s1.mjs`（S1 基准）、`Scripts/electron-open-check.mjs`、`Scripts/compare-parse.mjs`；`verso-tool open-db / refresh / fetch-corpus / parse-corpus`。
+
+### Gemini 参与情况
+
+| 文件 | 出处 | Claude 的修改 |
+|---|---|---|
+| `Sources/VersoDOM/SrcsetParser.swift` | Gemini | 审查通过，未改逻辑 |
+| `Sources/VersoFeeds/OPML/OPMLCodec.swift` | Gemini | 导出末尾漏了 TS 版的换行（`lines.push(..., '')`），补上 |
+| `Tests/VersoFeedsTests/SrcsetTests.swift`、`OPMLCodecTests.swift` | Gemini | 补上留空的 Substack 补路径用例；导出用例改为带结尾换行、`htmlUrl` 按 WHATWG 规范化为 `%27`；新增与 TS 基准逐字节比对的用例 |
+| `Tests/VersoFeedsTests/RefreshTests.swift`、`DiscoverTests.swift`、`FullTextTests.swift`、`OPMLTests.swift`、`ArticleServiceTests.swift` | Gemini（TS 测试移植初稿） | 补 `await`（GRDB 在 async 上下文选了异步重载）；逐个核对断言没有被放宽（并发、304 请求头、进行中去重、取消后保留） |
+
+其余（模型、存储、迁移、设置、DOMWorker 扩展、WHATWGURL、JSDate、XML/RSS/Atom/JSON 解析、HTTP、刷新调度、全文、发现、站点图标、各服务、基准脚本、存储层和解析基准测试）由 Claude 写。原计划交给 Gemini 的 URL、日期、解析器三块，第一次调用时 Gemini 额度用完（4 个模型共用额度，约 2.5 小时后重置），这三块在关键路径上，由 Claude 写完；额度恢复后把 srcset/OPML 和测试移植交给了 Gemini。测试移植第一次被 Gemini 的 `read_file` 工具权限拦下（后台模式无法授权），在提示词里注明「不要调用工具」后重跑成功；没有使用 `--dangerously-skip-permissions`。
+
+### §8.4 测试对照（细化到用例）
+
+| 原用例 | Swift 测试 |
+|---|---|
+| **tests/feeds/parse-and-refresh.test.ts** | |
+| 正确解析 RSS 2.0（正文优先级、相对路径补全、三级 guid 回退、词数估算） | `VersoFeedsTests/RefreshTests.parseRss20` + `ParserTests.matchesTS(sample-rss)` |
+| 超过 200 字符的正文生成 snippet 时自动截断到最多 200 字符 | `RefreshTests.truncateLongSnippet` + `ParserTests.matchesTS(long-snippet)` |
+| 正确解析 Atom 1.0 与 JSON Feed 1.1 | `RefreshTests.parseAtomAndJsonFeed` + `ParserTests.matchesTS(sample-atom / sample-jsonfeed)` |
+| 正确解析播客的第一个 audio/* enclosure、三种时长格式及封面回退 | `RefreshTests.parsePodcastEnclosuresAndDuration` + `ParserTests.matchesTS(sample-podcast)`、`ParserTests.duration` |
+| 连续刷新两次不重复入库，且保留已读、星标和译文字段（AC-M1-03） | `RefreshTests.refreshDeduplicatesAndPreservesState` |
+| 刷新时发送 ETag / Last-Modified，收到 304 不解析、不写文章，仅更新 last_fetched_at（AC-M1-04） | `RefreshTests.refreshConditional304` |
+| 坏源刷新失败写入 last_error，不影响其他源正常更新，恢复后清空 last_error（AC-M1-05） | `RefreshTests.badFeedIsolationAndRecovery`、`badFeedLastErrorJsonMatchesTypeScript` |
+| 刷新遇到临时断网会重试一次，重试成功就不标红 | `RefreshTests.transientNetworkFailureRetriesOnce`、`RefreshLimitsTests.retryDelay` |
+| 一次刷新一组订阅源，只推送一轮进度和一次完成 | `RefreshTests.batchRefreshEmitsSingleCycle` |
+| 重复订阅同一个 feed_url 抛出 DUPLICATE（AC-M1-06） | `RefreshTests.duplicateFeedThrowsDuplicate` |
+| 全量刷新立即返回且并发受控（总并发上限与单域名限流） | `RefreshTests.concurrencyLimitsGlobalAndPerHost`、`RefreshLimitsTests.defaults` |
+| 同一个源上一轮没结束时再次刷新会被忽略，只发一次请求 | `RefreshTests.inFlightFeedSkippedOnConcurrentRefresh` |
+| 入库时只取最新 50 集；已有的旧节目被清理，星标的保留 | `RefreshTests.podcastKeepsLatest50AndStarred` + `ParserTests.matchesTS(podcast-120--keep-50)` |
+| 源没变化（304）时也会把超出 50 集的旧节目清掉 | `RefreshTests.podcastCleanupRunsOn304` |
+| 按优先级提取 media:content / media:thumbnail → image/* enclosure → 正文首图，并转绝对地址 | `ParserTests.matchesTS(image-priority)` |
+| 过滤 1x1 追踪图和 .gif，回退到下一张有效图片或 null | `ParserTests.matchesTS(tracking-filter)`、`FeedHTMLGoldenTests.process(tiny-images)` |
+| 入库后非播客文章返回 imageUrl，播客文章 imageUrl 为 null 且封面仍在 audio.coverUrl | `RefreshTests.nonPodcastReturnsImageUrlWhilePodcastUsesAudioCover` + `ParserTests.matchesTS(mixed-podcast)` |
+| 从首页 <link rel=icon>（不带引号）取图标 | `RefreshTests.fetchSiteIconFromUnquotedLinkRelIcon` |
+| 首页没声明时退回 /favicon.ico，不是图片则不写 | `RefreshTests.fallbackToFaviconIcoOnlyWhenImage` |
+| **tests/feeds/discover.test.ts** | |
+| 站点首页自动补 https:// 并从 <link rel=alternate> 发现多个订阅源 | `VersoFeedsTests/DiscoverTests.discoverFromSiteAlternateLinks` |
+| 直接填写 RSS 地址时立即识别，并根据平均词数判断 summaryOnly | `DiscoverTests.discoverDirectFeedAndDetectLongForm` |
+| HTML 没有 <link rel=alternate> 时依次按常见路径兜底发现订阅源 | `DiscoverTests.discoverFallbackCommonPaths` |
+| 网址格式错误返回 VALIDATION，找不到订阅源返回 FEED_NOT_FOUND | `DiscoverTests.invalidUrlAndFeedNotFoundErrors`、`URLToolsTests.normalize` |
+| 发现时首页请求超过 30 秒返回 TIMEOUT，网络异常返回 NETWORK | `DiscoverTests.timeoutAndNetworkErrors` |
+| **tests/feeds/articles-folders-counts.test.ts** | |
+| 60 篇文章按默认每页 50 条分两页，不重不漏（含相同时间戳 tie-breaker） | `VersoStorageTests/ArticleRepositoryTests.pagination`、`scopesTimesUnreadOnly` |
+| 已读、星标、markAllRead 与 10 秒内/过期 undo（AC-M1-09 / AC-M1-10） | `VersoFeedsTests/ArticleServiceTests.readStarMarkAllReadAndUndoTTL`、`undoTokenSingleUseAndUnknownTokenIgnored` |
+| counts.unread 等于各源之和，删除文件夹后源保留并变为未分组（AC-M1-11 / AC-M1-12） | `VersoStorageTests/CountsTests.sums`、`FolderTests.crud`、`FolderTests.removeFeedCascades`、`VersoFeedsTests/FeedUpdateTests.updateAndRemove` |
+| **tests/feeds/fulltext-and-opml.test.ts** | |
+| 手动抓取全文：成功时补全相对路径并更新正文与词数，付费墙或短内容返回 FULLTEXT_FAILED | `VersoFeedsTests/FullTextTests.manualFetchFullTextAndPaywallFailure` |
+| always_full_text 源在添加与刷新时自动抓全文，单篇失败保留原内容不报错 | `FullTextTests.alwaysFullTextAutoFetchIgnoresPerItemFailure`、`RefreshLimitsTests.fullTextConcurrency` |
+| 导入包含文件夹的 OPML、跳过已订阅源、推送进度，并在完成后触发全量刷新 | `VersoFeedsTests/OPMLTests.importOpmlSkipsExistingEmitsProgressAndRefreshes` |
+| OPML 导入支持取消对话框返回全 0，也支持 opml.cancel() 中途停止 | `OPMLTests.importZeroOutlinesAndMidwayCancellation`（对话框在界面层，这里测空 OPML 返回全 0 + 取消 Task） |
+| 导出 OPML 后重新导入新库，文件夹与订阅源结构完全一致（AC-M3-02） | `OPMLTests.exportAndReimportPreservesTreeStructure`、`OPMLCodecTests.exportMatchesGolden` |
+| **tests/feeds/cover-after-fulltext.test.ts** | |
+| 旧缩略图取自旧正文（可能补错了地址）时，换成全文里的第一张图 | `VersoFeedsTests/FullTextTests.coverReplacesOldBodyImageWithFirstFullTextImage` |
+| 旧缩略图来自 media:thumbnail 等标签（不在旧正文里）时保留 | `FullTextTests.coverPreservesExternalMediaThumbnail` |
+| 原来没有缩略图时用全文里的第一张图 | `FullTextTests.coverUsesFirstFullTextImageWhenOldCoverNil` |
+| 全文里没有图时保留旧缩略图 | `FullTextTests.coverKeepsOldCoverWhenFullTextHasNoImages` |
+| **tests/feeds/srcset.test.ts** | |
+| 地址里带逗号时不切开 | `VersoFeedsTests/SrcsetTests.keepsCommasInsideUrl` |
+| 补全相对路径时保留 Substack 地址原样 | `SrcsetTests.resolveKeepsSubstack`、`FeedHTMLGoldenTests.process(srcset-commas)` |
+| 识别旧版本切坏的 srcset | `SrcsetTests.detectsBrokenSrcset` |
+| **tests/reader/original-image.test.ts** | |
+| 图片包在原图链接里时用链接地址 | `VersoFeedsTests/OriginalImageTests.usesEnclosingImageLink` |
+| 链接不是图片文件时不用它，改用 srcset 里最大的一张 | `OriginalImageTests.ignoresNonImageLinkAndPicksLargestWidth` |
+| srcset 用倍率描述时取倍率最大的 | `OriginalImageTests.picksLargestDensityDescriptor` |
+| 没有更大的版本时就用正文里那张 | `OriginalImageTests.fallsBackToShownImage` |
+| 没有任何地址时返回 null | `OriginalImageTests.returnsNilWhenNoUrlAvailable` |
+| **tests/settings.test.ts** | |
+| 迁移到最新版本，重复打开不重复执行 | `VersoStorageTests/MigrationTests.migrateOnce` |
+| 冷热分表：直接写入 articles.content_html 会自动迁移至 article_bodies 并清空热表字段 | `MigrationTests.hotColdTrigger` |
+| 写入后能读回，未写的项用默认值 | `VersoStorageTests/SettingsTests.roundTrip`、`decodeRules` |
+| 单价只改一项时另一项保留 | `SettingsTests.pricePartial` |
+| 接口地址必须是 http(s) | `SettingsTests.validation` |
+| API Key 加密保存：库里没有明文，对外只给掩码 | `SettingsTests.apiKey`、`KeyAndCursorTests.mask` |
+| 每个接口都有处理函数 | `VersoFeedsTests/ServiceContractTests.everyServiceImplemented`（协议实现由编译器保证） |
+| 更新开机自启和 Dock 未读角标设置时会联动 AppHooks | `SettingsTests.observe`（原生版由 App 订阅 `observe()`，系统联动在 S4） |
+| 抛错会变成 { ok: false }，不会把异常抛到界面 | `KeyAndCursorTests.wrapsInternal`（typed throws：GRDB 错误包成 INTERNAL） |
+
+新增（没有对应原用例）：`MigrationTests` 的 S1-01/02 系列与 PRAGMA、`SettingsTests.preservesUnknownKeys`、`CountsTests.observeLatency / observeStarred`、`ArticleRepositoryTests.getAndValidation / markReadChunks`、`FolderTests.validation`、`ParserTests` / `JSDateTests` / `URLToolsTests` / `WHATWGURLTests` / `FeedHTMLGoldenTests` 的基准比对、`OPMLCodecTests` 单元测试。
+
+### 建议的契约修改（未改 `docs/`）
+
+1. §4 模块映射：`feeds/html.ts` → 「`DOMWorker.processArticles`（JavaScriptCore 里跑原版 html.ts）」，不再是 SwiftSoup。
+2. §3 `DOMWorker` 加上 `processArticles / htmlToPlainText / extractFirstHtmlImage / extractHtmlLinks / extractFullText` 五个方法，JS 侧 `VersoDOM` 对应五个函数；JSContext 里有 Swift 提供的 `URL` 垫片。「改 segmenter.ts 后要 make dom-worker…」的规则扩展到 `feeds/html.ts`、`feeds/http.ts`。
+3. §2.6 `SettingsService`：S1 实现了 `get / update / observe / setApiKey / clearApiKey`，`testConnection / listModels` 在 S3 随 DeepSeekClient 加；`update` 的字号校验文案「正文字号需要在 15 到 18 之间。」是新加的（TS 版没有这项校验）。
+4. §1 新增 `OPMLImportResult`（`importFile` 的返回值，替代元组以便 `Sendable`）；§2.9 `EventBus` 协议加 `emit(_:)`。
+5. §6.1 补一句：GRDB 读连接池的 busy_timeout 是 10 秒（写连接 3 秒与 client.ts 相同）。
+
+### 未解决 / 留给后续阶段
+
+- 国际化域名（非 ASCII 主机名）用的是 UTS #46 简化版，真实库里没有这种源；遇到再补。
+- xml2js 的属性顺序在 XMLParser 里拿不到（只影响 Atom `type="xhtml"` 正文重建时属性的先后，已按名字排序）。
+- sax 不做的 XML 属性值规范化（属性里的换行/Tab 被 libxml2 换成空格），只影响极少数写法怪异的源。
+- `RefreshCoordinator` 里解析和 HTML 处理共用一个 `DOMWorker`（JSContext 串行）。23 个源全量解析 8 秒（含 464 集播客），日常增量刷新只处理新文章，够用；S4 若导入大批 OPML 觉得慢，可以给刷新单独开一个 DOMWorker。
+
+### 对 S2 的建议
+
+- 侧栏、计数直接订阅 `FeedService.observeTree()` / `CountsService.observe()`，写操作后不要手动刷新（S1-16 实测推送在毫秒级）。
+- App 层装配用 `FeedsKit(db:http:worker:events:)`，刷新和翻译各用一个 `DOMWorker`，避免刷新时阻塞切段。
+- S0-07 遗留的列表切换手感问题照计划在 S2 复测。
+- 原型里的 `AppSettingsReader` / `FullTextExtractor` / `TranslationConfig` 在 S2/S3 换成正式服务后删掉。
+
+## S2 · 三栏阅读
+
+分支 `claude/swift-s2-150d85`（从 S1 分支 `c76a08e` 切出）。工具链同 S1。
+
+### 结论
+
+**17 条全部通过。** 自动部分：`make build` 零错误零警告；`make test` 118 个测试全过；新增 `make test-js`（`reader-bridge.js` 的 Vitest，11 个用例）全过；`make verify`、`make smoke` 正常。手动部分：先由 Claude 用 `make smoke` 截图 + 实际窗口点测自查（侧栏、列表、阅读页、速览、图片查看层、添加订阅、设置、深色与强调色、刷新、J/K），再由用户在真实库副本（`.local/s2.db`）上按 17 条清单逐条点测，回报只有「出错源悬停没有原因」一条不通过，修复后全部通过。
+
+点测中发现并修复的真问题：**http 订阅源被 macOS 的 App Transport Security 拦下**（阮一峰的 `http://feeds.feedburner.com/…` 每次刷新都失败并标红；http 的正文图片也会加载失败）。S1 的真实刷新用的是命令行工具 `verso-tool`，没有 Info.plist，不受 ATS 限制，所以当时没暴露。现在 `Info.plist` 设 `NSAllowsArbitraryLoads`，复测刷新后阮一峰正常。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S2-01 | ✅ | `NavigationSplitView` 三栏，列宽 `min/ideal/max` = 侧栏 190/256/360、列表 280/340/520、正文 min 360；窗口 `minWidth 1000, minHeight 600`；`[` 与工具栏按钮收起侧栏（状态记在 UserDefaults）。用户点测通过 |
+| S2-02 | ✅ | 空库（`.local/s2-empty.db`）截图 `build/smoke-empty.png`：列表栏显示「还没有订阅」+「添加订阅」「导入 OPML…」；侧栏也显示「还没有订阅」 |
+| S2-03 | ✅ | 实际窗口：输入 `daringfireball.net` 后 700 ms 自动查找，列出候选（`… · 48 篇文章 · 7 小时前更新`）、名称、文件夹选择器（含当场新建）、「总是抓取全文」开关；已订阅显示「你已经订阅了这个源」+「查看」。用户点测通过 |
+| S2-04 | ✅ | 编辑面板（名称、文件夹、总是抓全文、订阅地址只读）；取消订阅在面板内二次确认；侧栏右键「取消订阅…」用 alert 确认。用户点测通过 |
+| S2-05 | ✅（修复后） | 计数、文件夹折叠（记在 UserDefaults）、拖进拖出（拖到「订阅」标题 = 移出文件夹）、就地重命名、各右键菜单、出错标红 + ✕ 图标。悬停原因：SwiftUI `List` + `.draggable` 下 `.help()` 不触发，改为把原生 `toolTip` 挂到所属 `NSTableCellView`（用户修复，`07de534`）。用户复测通过 |
+| S2-06 | ✅ | 设置窗口两个开关改完立即生效（侧栏订阅 `SettingsService.observe()`）；实测关掉「显示未读数」后数字变小圆点 |
+| S2-07 | ✅ | 见下「列表性能」；行内容、无限滚动、「未读」「星标」里不显示「只看未读」、右键菜单。用户点测通过 |
+| S2-08 | ✅ | 自动：`js/reader-bridge.test.mjs`（jsdom + 真 DOMPurify）恶意 HTML 断言 `<script>`、`onerror`/`onclick`、`iframe`、`style`、表单、`object/embed`、`javascript:`、`style/class/id` 属性都被去掉且注入脚本没执行；另测译文净化、插入位置、骨架/失败/重试、去掉译文后 DOM 还原、头部 textContent、点击消息、setMode、setAppearance。手动：图片、列表、引用、表格、代码块横向滚动正常 |
+| S2-09 | ✅ | 正文链接（含 ⌘ 点击）由脚本 `preventDefault` 后发 `openLink`，Swift 只放行 http(s) 交给 `NSWorkspace`；导航策略只允许 `reader-shell.html` 本身。Vitest 覆盖；用户点测通过 |
+| S2-10 | ✅ | 打开文章后标已读：未读数 12878 → 12877（实测），Dock 角标订阅 `CountsService.observe()`；重启后状态在。用户点测通过 |
+| S2-11 | ✅ | 「已标为已读（N 篇）· 撤销」提示条 10 秒；撤销后列表就地恢复。用户点测通过 |
+| S2-12 | ✅ | 原生查看层（`NSScrollView` 放大 + 拖动 + 双击切换适合窗口/2 倍、Esc 关闭）；按 `SrcsetParser.pickOriginalImage` 选原图，失败退回正文那张。实测打开 MacRumors 文章大图正常 |
+| S2-13 | ✅ | 实测切到深色、青色强调色、衬线、18 号，侧栏、列表、正文全部即时变化；跟随系统 = `NSApp.appearance = nil`。用户点测通过 |
+| S2-14 | ✅ | `NSEvent` 本地监视器（只认主窗口，焦点在输入框/输入法组字、有面板时不拦）。实测 J 两次：切到第 2 篇且两篇都标已读。用户点测全部快捷键通过 |
+| S2-15 | ✅ | 刷新时工具栏转圈、副标题「正在刷新 N/M」；完成后提示「已是最新；1 个订阅源刷新失败，已在侧栏标出」；新文章按发布时间插入，已有行、选中不动，按第一个可见行补偿滚动 |
+| S2-16 | ✅ | 见下「文章切换」；单例 WKWebView 不重新加载页面，旧文章留到新文章上屏，不白屏。用户点测通过 |
+| S2-17 | ✅ | 所有只有图标的按钮都有 `.help` 和 Label（VoiceOver 读标签名）；列表行 `accessibilityLabel` 合并了已读、星标、标题、源、时间。用户点测通过 |
+
+### 性能（release，`.local/work.db` 2 万篇，`VERSO_SMOKE_SWITCH=1`）
+
+**换范围（S2-07）**：从点击到 NSTableView 布局完成后的下一轮主循环。两轮实测：全部 34–70 ms，未读 43–148 ms，星标 23–32 ms，单个源 57–115 ms（多数 < 85 ms）。数据库查询本身约 1 ms（`sqlite3 .timer`），波动来自主线程同时在画侧栏、标题和缩略图。比 S0 的 SwiftUI `List`（单个源 93–135 ms）好，但偶尔超过 100 ms；用户实际使用觉得正常。查询改用 `Task.immediate` 在点击里就发出。
+
+**文章切换（S2-16）**：切段结果缓存最近 8 篇，打开一篇后预切列表里的下一篇。顺序 J 往下：7–40 ms；回看缓存过的：10–15 ms；第一次打开没预切的：约 120 ms（长文 61 段，含 JSContext 切段）。debug 版长文（230–320 段）冷打开 200 ms 左右。
+
+### 实现要点与偏离
+
+1. **文章列表用 `NSTableView` 封装**（方案 §5.3 的回退方案，直接采用）：只为可见行建视图，行是 `NSHostingView` 承载的 SwiftUI 行视图并复用，`usesAutomaticRowHeights`；选中背景用系统「未强调」灰色（不反白文字）；刷新合并时记住第一个可见旧行的位置，插入后恢复。委托回调里不直接改表格（AppKit 会报 reentrant），往外的回调都推迟一拍。
+2. **速览模式**：`NavigationSplitView` 三栏不能单独隐藏中间栏，速览时换成两栏（侧栏 + 宽列表）；单例 WKWebView 由 `ReaderBridge` 持有，回到三栏时直接挂回去。
+3. **文章头部在网页里**：`loadArticle` 增加可选 `header`，脚本用 `textContent` 生成标题、源名、作者、时间、阅读时长和「这篇只提供了摘要 · 抓取全文」，标题和正文一起滚动；新增 `openFeed`、`fetchFullText` 两种消息。契约 §4 已同步。
+4. **S2 不做翻译**：`loadArticle` 的 `blocks` 传空（已有译文也不显示），`applyBlock / setRunning / setMode / setPrintMode` 等接口保持完整，S3 接 `TranslationService.view`。原型里的流式翻译、模式切换、导出 PDF 界面随原型一起删掉，**`make smoke-translate` 暂时不可用**（S3 恢复）。
+5. **两个 DOMWorker**：刷新用 FeedsKit 里那个，阅读页切段用另一个，刷新时打开文章不排队。
+6. **设置窗口**用 SwiftUI `Settings` 场景（⌘, 自动），S2 有「通用」「外观」两页；导入/导出 OPML 放在「通用」和文件菜单里（S4-01 的进度和取消界面还没做）。
+7. **删掉的原型代码**：`AppSettingsReader` / `TranslationConfig`、`ArticleRepository.feedTitles()`、原型的 `ReaderView` / `ArticleListView` / `ArticleRow` / `SettingsSheet` / `ReaderWebView`；`FullTextExtractor` 从 VersoFeeds 移到 `verso-tool`（只给 `verso-tool fulltext` 探针用）。
+8. `make dev` 新增 `DEV_DB=…`（相对或绝对路径），给用户点测真实库副本用；`make test-js`、`js/vitest.config.mjs`、`package.json` 加 `vitest@3`、`jsdom@27`（**esbuild 保持 0.25.12**，vitest 5 要求更新的 esbuild，会动到 `dom-worker.js` 的打包，所以用 vitest 3）。
+
+### Gemini 参与情况
+
+| 文件 | Claude 的修改 |
+|---|---|
+| `Views/Common/FeedIcon.swift` | 审查通过（哈希与 TS 版相同：按码点取第一个 UTF-16 码元、`*31` 回绕） |
+| `Views/ArticleList/ArticleRowView.swift`（行、速览行、表头） | 行内选中参数固定传 false（选中背景是浅灰，不需要反白圆点） |
+| `Views/Common/ToastView.swift`、`EmptyStateView.swift` | 审查通过 |
+| `Views/Feeds/AddFeedSheet.swift`、`EditFeedSheet.swift`、`FolderPicker.swift` | 审查通过；实际窗口里点测发现过程正常 |
+| `Views/Reader/ImageViewer.swift` | 图片原来按「像素 ÷ 屏幕倍率」排版，显示只有 Electron 版的一半大；改成 1 像素 = 1pt（与浏览器一致） |
+| `Views/Settings/AppearanceSettingsView.swift`、`GeneralSettingsView.swift` | `Settings` 与 SwiftUI 的 `Settings` 场景重名，改写成 `VersoModels.Settings` |
+| `Resources/reader/reader.css` | 去掉 `html { scroll-behavior: smooth }`（换文章回到顶部会有动画）和一条没用的规则 |
+
+`reader-bridge.js` 的 Vitest 原计划交给 Gemini，调用时额度用完（约 3 小时 20 分后重置），在 S2-08 的关键路径上，由 Claude 写。Store、`NavigationSplitView` 结构、NSTableView 封装、阅读页桥接、快捷键、侧栏、列表栏、正文栏由 Claude 写。没有使用 `--dangerously-skip-permissions`。
+
+### 未解决 / 留给后续阶段
+
+- 换范围偶尔超过 100 ms（主线程同时画侧栏和缩略图）；用户觉得可以接受。S5 做性能时可以再看缩略图解码和侧栏重绘。
+- 图片查看层只盖住窗口内容区，工具栏仍可见、可点。
+- 标题里的 HTML 实体（如 `&#8217;`）原样显示，与 Electron 版相同（库里存的就是这样）。
+- `make smoke-translate` 随原型一起停用，S3 接上 `TranslationService` 后恢复。
+- OPML 导入只有完成提示，没有进度和取消界面（S4-01）。
+- `npm install` 报 3 个依赖漏洞（vitest/jsdom 的开发依赖，不进 App）。
+
+### 对 S3 的建议
+
+- 阅读页：`ReaderStore.load` 里把 `blocks: [:]` 换成 `TranslationService.view` 的结果；切段缓存可以挪进 `TranslationService`（方案里的「3 篇切段缓存」），App 层的缓存和预切下一篇随之删掉或改为调 `view`。
+- 事件：`AppStore.handle(_:)` 已经订阅 `EventBus`，翻译事件在这里分发给 `ReaderStore` 和列表角标。
+- 恢复 `make smoke-translate`；`reader-bridge.test.mjs` 里已有「去掉译文后 DOM 还原」用例，S3-22 再补「li 带子列表时译文在子列表之前」。
+- 设置窗口加「翻译」页；列表标题翻译按钮（Electron 版列表顶栏的 Languages 按钮）和「只显示译文」模式。
+
+## S3 · 翻译
+
+分支 `claude/swift-s3-6a4f28`（从 S2 分支 `95dbc4e` 切出）。工具链同 S2。
+
+### 结论
+
+**24 条全部通过。** 自动部分由测试和 `make smoke-translate` 覆盖；手动部分由用户在真实库副本 `.local/s3.db` 上用自己的 Key 逐条点测，第一轮第 10 步（S3-17）、第 13 步（S3-21）不通过，修复后复测全部通过。`make build` 零错误零警告；`make test` 163 个测试全过（翻译模块 52 个）；`make test-js` 16 个全过；`make smoke-translate` 恢复，全部检查通过；`make reconcile` 830/830 = 100%。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S3-01 | 自动 ✅ / 用户点测 ✅ | 设置「翻译」页：Key 掩码、保存 / 清除、测试连接（测试中按钮禁用 + 转圈，成功「连接正常，模型可用（x.x 秒）」，401「连接失败：API Key 未通过验证（401）…」）；`CoordinatorSettingsTests.testConnectionOkAndAuthError`。mock 下实际窗口截图检查过布局 |
+| S3-02 | 自动 ✅ / 用户点测 ✅ | 「刷新模型列表」+ 可手动输入的模型框；`CoordinatorSettingsTests.listModels` |
+| S3-03 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.noKey`：立即抛 NO_KEY，mock 请求数 0；界面蓝色横幅「还没有设置 API Key」+「去设置」直接打开「翻译」页 |
+| S3-04 | ✅ | `make golden` 用 TS 原版 `chat()` + 假 fetch 捕获 6 份完整 body（`prompts/bodies.json`），`PromptGoldenTests` 逐字节相同；把 `0.3` 改成 `0.30` 的变异测试会失败 |
+| S3-05 | ✅ | `CoordinatorCoreTests.priority`（标题 + 视口段在最前，第一批 ≤3）、`concurrencyCap`（峰值 3）、`CoordinatorStopResumeTests.concurrencyCapTwo`、`fullFlow`（每批 ≤2 条时的切法） |
+| S3-06 | ✅ | `ScannerTests`（S0 已有）+ `DeepSeekClientTests.streaming`（切在多字节字符中间） |
+| S3-07 | smoke ✅ / 用户点测 ✅ | `make smoke-translate`（本地 mock，首字延迟 0.4 s）：首段 b2 **626 ms** 出现且在视口内，顶栏「正在翻译 N/M 段」+ 进度条，277 段 13 s 翻完。修了一个竞态（见偏离 2） |
+| S3-08 | ✅（自动）/ 用户点测 ✅ | 代码块切段时跳过（`segment` 基准）；`fullFlow` 断言 b0 译文里链接地址与原文一致、`<strong>` 保留；smoke 截图里链接可点 |
+| S3-09 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.stopAndContinue`：停止后 partial、剩 4 段，继续只发 b1 b2 b3 b5；smoke 中途停止后 22 段全部仍在页面上 |
+| S3-10 | 用户点测 ✅ | `ReaderStore.stopIfLeaving`：切走时调 `stop` 并提示「已停止翻译《前 30 字》，保留已译 N 段」；列表角标随状态事件更新 |
+| S3-11 | ✅（自动）/ 用户点测 ✅ | `CoordinatorCoreTests.timeoutBatch` / `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`（「请求超时」、done_with_failures、retry_failed 后 done）、`retrySingleBlock`；Vitest「失败段落…点一次后变成『正在重新翻译这一段…』且不能重复点」 |
+| S3-12 | ✅ | `fatal401`、`fatal402KeepsDone`、`retryOn429`（退避 2 s → 5 s 由 `TranslatorOptions.sleep` 注入） |
+| S3-13 | ✅ | `resendDroppedBlockOnce`、`droppedTwiceMarksFailed`、`badJsonRetriesThenFails`、`mangledTagsFallbackToText` |
+| S3-14 | ✅（自动）/ 用户点测 ✅ | `alreadyTranslatedSkipsRequests`；smoke 切回 103–114 ms 直接显示；`make reconcile`：Electron 版留下的 830 条译文在原生切段下 100% 命中 |
+| S3-15 | smoke ✅ / 用户点测 ✅ | smoke 三种模式切换时锚点段落位移 ≤ 0.5 px；部分已译时也能切（按钮在有译文时就出现） |
+| S3-16 | 用户点测 ✅ | 「更多操作 → 重新翻译…」先弹确认框显示预计 tokens；「清除译文…」确认后回到未翻译；`retranslateClearsOld`、`clearResetsToNone` |
+| S3-17 | ✅（修复后） | 第一轮不通过：阮一峰周刊里 13 个以英文产品名为主的小标题被切段器（TS 原码，不能改）算作可译段，「翻译」可点（Electron 版同样如此）。改为按全文判断：汉字不少于拉丁字母 → `TranslationView.sourceIsChinese`，按钮禁用、悬停「这篇文章是中文的，不需要翻译」；真实库只有中文源被判为中文。`CoordinatorCoreTests.chineseArticleFlag`、`allChineseHasZeroBlocks`；用户复测通过 |
+| S3-18 | ✅（自动） | `estimateAndConfirm`；库里没有超过 15000 词的文章，手动无法点测，界面弹框逻辑同 Reader.tsx |
+| S3-19 | 用户点测 ✅ | 列表「翻译列表标题」开关 / 设置自动翻译：只翻屏幕上的行，停 300 ms 一次请求；`TitleTests` 7 例 |
+| S3-20 | 用户点测 ✅ | 两个开关写回设置，阅读页经 `observe()` 即时生效 |
+| S3-21 | ✅（修复后） | 第一轮不通过：清空单价后仍计费——清空存为 `null`，读回时又换成默认价（TS 版 `??` 的老问题）。改为缺键取默认价、显式 `null` = 不填（`SettingsTests.priceClearedStaysNil`，S1 的 `decodeRules` 同步改）；用户复测通过。`PricingTests` 3 例（pricing.test.ts 全部）；`fullFlowWithUsage`；mock 实测「用量」页 7 篇 / 52,494 / 86,703 tokens 与 `usage_log` 直接求和一致 |
+| S3-22 | ✅ | Vitest：li 带子列表时父项译文紧跟 lead、在子 ul 之前；嵌套结构插入 done/failed/pending 后全部还原，innerHTML 完全相同 |
+| S3-23 | ✅ | 下表，无空行 |
+| S3-24 | smoke ✅ / 用户点测 ✅ | 日志写出前 `sk-…` 整段换成 `[key]`（App 与 VersoTranslation 两处）；mock 运行与 smoke 日志 `grep -c sk-` = 0 |
+
+### 实现要点与偏离
+
+0. **用户点测后的两处修复**见结论总览 S3-17、S3-21（都与 TS 版行为不同，契约已同步）。
+
+1. **模块**：`VersoStorage/TranslationRepository`（SQL 与 translator.ts 相同）；`VersoTranslation/TranslationCoordinator`（actor，实现 `TranslationService`，含 `testConnection / listModels`）、`DeepSeekClient`（请求体按 `JSON.stringify` 键序手工拼接，新增 `events()` 异步流，取消迭代即中止请求）、`BatchPlanner`（`TranslationItem` 正文段 / 标题 "t"）、`LiveUsageService`、`Pricing`、`TitleFilter`。契约已同步（`docs:` 提交）。
+2. **视口优先改为确定性（偏离 TS）**：3 批同时流式返回时，较短的后续批次可能先闭合第一个元素，屏幕外的段落先上屏（smoke 实测一次首段是 b10）。现在有优先段时，其余批次等第一批存下一段或结束再发，最多等 1.5 s。TS 版有同样的竞态。
+3. **`testConnection / listModels` 放在 `TranslationService`**（契约原写在 `SettingsService`）：需要 Key 和 `DeepSeekClient`，而 `SettingsService` 在 `VersoStorage`。
+4. **「剩 N 段」总显示**：TS 版只在打开「显示预计 tokens」时显示剩余信息；为满足 S3-09（顶栏「剩 N 段 · 约 X tokens」），部分已译时总显示「剩 N 段」，tokens 部分仍受开关控制。
+5. **重新翻译先确认**：TS 版在菜单项里显示预计 tokens、不确认；按 S3-16 改为确认框显示预计 tokens（估算公式与 Reader.tsx 相同）。
+6. **切段缓存从 ReaderStore 挪进 TranslationCoordinator（3 篇）**，阅读页和翻译共用 reader 的 DOMWorker；打开文章 `articles.get` + `translation.view` 两次读库。
+7. **reader-bridge**：新增 `setTitleZh`；`setRunning(true)` 给所有 pending 段显示骨架（原来只更新已插入的节点）；`setMode` 同时切文章头部（只看译文时标题换成译文）。
+8. **列表标题**：工具栏开关（设置里开了自动翻译、或速览模式时不显示，同 TS）；出错后停止自动请求直到再点一次开关；非致命错误（如 5xx）只记日志、本批不再重试（同 TS）。
+9. **设置窗口**：横幅「去设置」直接打开「翻译」页（`AppStore.settingsTab`）。单价输入非法时就地提示，不像 TS 版静默清空。
+10. `make smoke-translate` 新增检查：首段时间与是否在视口、中途停止后 DOM（每个译文节点有字、不透明、无残留骨架）、继续翻完后 DOM、三种模式锚点、切走再切回。`mock-deepseek.py` 对 `stream: false`（列表标题）回普通 JSON。
+
+### Gemini 参与情况（本阶段由用户按 `macos/gemini-prompts/` 的 5 份提示词让 Gemini 完成，会话本身没有调用 Gemini）
+
+| 提示词 | 文件 | Claude 的修改 |
+|---|---|---|
+| S3-1 | `Sources/VersoTranslation/Pricing.swift`、`Tests/VersoTranslationTests/PricingTests.swift` | 审查通过，与 pricing.ts 逐行一致，未改 |
+| S3-2 | `Scripts/make-golden.mjs`（prompts 段）、`Tests/Golden/prompts/bodies.json`、`Tests/VersoTranslationTests/PromptGoldenTests.swift` | 审查通过；复跑 `make golden` 可复现、其他基准不变、变异测试能抓到一字节差异。后来 Claude 另在 `make-golden.mjs` 加了 `inline-16-skip-rules` 切段基准 |
+| S3-3 | `Views/Settings/TranslationSettingsView.swift`、`UsageSettingsView.swift`、`TranslationSettingsParts.swift` | 测试连接失败文案按 TS 区分 NO_KEY / 401 / 其他；没有 Key 时禁用「测试连接」「刷新模型列表」；grouped Form 里文本框的标题被当成第二个标签显示（重复出现「sk-…」、地址、模型名），改为 `prompt:` + `.labelsHidden()`；模型菜单补无障碍标签 |
+| S3-4 | `Tests/VersoTranslationTests/CoordinatorTests.swift`、`TitleTests.swift` | `TitleTests` **编译不过**（async 读库返回非 Sendable 的 `Row`），改为直接取 `Int64?`；恢复被放宽的断言（`Set(calls[0])` → `calls == [["1","5"]]`，与 TS 相同）。`CoordinatorTests` 审查通过 |
+| S3-5 | `js/reader-bridge.test.mjs`（新增 5 例） | 审查通过，用的是 segment 基准里的真实切段结构，未改 |
+
+Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekClient` 改造、`BatchPlanner`、`UsageService`、`TitleFilter`、测试支撑（`DeepSeekMock`、`TestEnv`）与 `CoordinatorCoreTests`、`ReaderStore` / `ReaderBridge` / `reader-bridge.js` / `reader.css` 改动、翻译界面（`TranslationControls.swift`）、列表标题翻译、`AppStore` 事件分发与设置接口、`Smoke.swift`、`mock-deepseek.py`、日志脱敏、契约修改。
+
+### §8.4 测试对照（S3-23，细化到用例）
+
+| 原用例 | Swift 测试 |
+|---|---|
+| **tests/translation/translator.test.ts** | |
+| 未翻译时：5 段可译、2 段跳过、状态 none | `VersoTranslationTests/CoordinatorNormalFlowTests.untranslatedState` |
+| 翻完整篇：分批请求、逐段事件、保留链接和加粗、写入标题和用量（AC-M2-07/08/19） | `CoordinatorNormalFlowTests.fullFlowWithUsage`、`CoordinatorCoreTests.fullFlow` |
+| 翻过的文章再打开不再请求（AC-M2-14） | `CoordinatorNormalFlowTests.alreadyTranslatedSkipsRequests` |
+| 请求头带 Key，但事件和视图里都没有 Key（AC-M2-20） | `CoordinatorNormalFlowTests.keyOnlyInAuthHeader` |
+| 兼容 ```json 围栏 | `CoordinatorNormalFlowTests.toleratesJsonFence` |
+| 用量：填了单价才算费用 | `CoordinatorNormalFlowTests.usageCostWithPrice` |
+| 停止后保留已完成的段落，继续翻译只发剩下的 | `CoordinatorCoreTests.stopAndContinue` |
+| 同时最多 2 批在途 | `CoordinatorStopResumeTests.concurrencyCapTwo`（另有 `CoordinatorCoreTests.concurrencyCap` 测默认 3） |
+| 翻译另一篇时，前一篇自动停止 | `CoordinatorStopResumeTests.startingAnotherStopsPrevious` |
+| 没有 Key：立即报 NO_KEY，不发请求（AC-M2-04） | `CoordinatorCoreTests.noKey` |
+| 一批超时：自动重试 2 次后标为失败，其他批正常，整体为 done_with_failures | `CoordinatorFailureRetryTests.timeoutBatchThenRetryFailed`、`CoordinatorCoreTests.timeoutBatch` |
+| 单段重试 | `CoordinatorFailureRetryTests.retrySingleBlock` |
+| 429 退避重试后成功 | `CoordinatorFailureRetryTests.retryOn429` |
+| 401：整篇停止，发出 fatal，不再请求后续批次 | `CoordinatorFailureRetryTests.fatal401`、`CoordinatorCoreTests.fatalAuth` |
+| 402：停止并保留已翻好的段落 | `CoordinatorFailureRetryTests.fatal402KeepsDone` |
+| 模型漏掉某段：只补发那一段一次 | `CoordinatorFailureRetryTests.resendDroppedBlockOnce` |
+| 补发后还漏：标为失败 | `CoordinatorFailureRetryTests.droppedTwiceMarksFailed` |
+| 返回不是 JSON：重试，重试用完标为失败，页面数据仍完整 | `CoordinatorFailureRetryTests.badJsonRetriesThenFails` |
+| 标签被弄乱：退回纯文本，不丢内容 | `CoordinatorFailureRetryTests.mangledTagsFallbackToText` |
+| 重新翻译会清掉旧译文再翻（AC-M2-16） | `CoordinatorManageEstimateTests.retranslateClearsOld` |
+| 清除译文后回到未翻译 | `CoordinatorManageEstimateTests.clearResetsToNone` |
+| 估算：只算剩余段落；超长文章需要确认（AC-M2-18） | `CoordinatorManageEstimateTests.estimateAndConfirm` |
+| 全中文文章没有可译段落（AC-M2-17） | `CoordinatorManageEstimateTests.allChineseHasZeroBlocks` |
+| 测试连接成功返回模型名；401 报 AUTH | `CoordinatorSettingsTests.testConnectionOkAndAuthError` |
+| 模型列表 | `CoordinatorSettingsTests.listModels` |
+| SSE 流式响应：同一批未结束前已完成段落立即落库并推送，中途停止保留已流出段落 | `CoordinatorCoreTests.streamingThenStop` |
+| 传入 priorityBlockIds 时优先翻译视口内段落 | `CoordinatorStreamPriorityTests.priorityBlockIdsFirst`、`CoordinatorCoreTests.priority` |
+| **tests/translation/titles.test.ts** | |
+| 一次请求翻多条，写入 title_zh 并返回；跳过中文、无标题、已有译文 | `TitleTranslationTests.batchTranslateSkipsUnneeded` |
+| 全是不需要翻的标题时不发请求 | `TitleTranslationTests.allSkippedMakesNoRequest` |
+| 超过 30 条分多次请求 | `TitleTranslationTests.splitsOver30` |
+| 可重试的错误会重试；模型漏掉的条目不写入 | `TitleTranslationTests.retriesAndSkipsDropped` |
+| 没有 API Key / Key 无效时抛错 | `TitleTranslationTests.throwsOnNoKeyAndAuth` |
+| 同一批正在翻时重复请求直接跳过 | `TitleTranslationTests.deduplicatesInFlight` |
+| isMostlyChinese（6 个参数） | `TitleFilterTests.checksIsMostlyChinese`（参数化 6 例） |
+| **tests/translation/pricing.test.ts** | |
+| 工作日 9–12、14–18 点（北京时间）是高峰，其余是非高峰 | `PricingTests.peakHours` |
+| 按每条记录所在时段分别计价 | `PricingTests.estimateByPeriod` |
+| 有单价没填时不估算 | `PricingTests.nilWhenPriceMissing` |
+| **tests/translation/segmenter.test.ts**（`VersoDOMTests/GoldenTests` 的 `segment` / `restore` 基准逐字节比对） | |
+| 样本 1：普通段落和标题 | `segment(inline-01-heading-paragraphs)` |
+| 样本 2：blockquote 里套 p 只取里面的 p，不重复 | `segment(inline-02-blockquote-p)` |
+| 样本 3：嵌套列表——li 自己的文字单独成段，子列表各自成段 | `segment(inline-03-nested-list)` + Vitest「S3-22：li 带子列表时…」 |
+| 样本 4：老博客 div + br 分段——双 br 处断开，单 br 不断 | `segment(inline-04-div-br)`、`segment(inline-04-div-single)` |
+| 样本 4b：根节点散装文字 + br 分段 + 夹着 div/blockquote（MacRumors 写法） | `segment(inline-04b-macrumors)` |
+| 样本 5：代码块整体跳过，行内 code 保留在段落里 | `segment(inline-05-code)` |
+| 样本 6：中英混排里中文占多数的段落跳过 | `segment(inline-06-cjk)` |
+| 样本 7：纯图片段、纯数字、过短的段落跳过 | `segment(inline-07-skips)` |
+| 样本 8：没有任何块标签的裸文本整体成段；script 被去掉 | `segment(inline-08-bare-text)` |
+| 行内格式：只保留 a/strong/em/code，链接换成编号 | `segment(inline-09-inline-format)` |
+| 同样的内容 hash 稳定，不同内容 hash 不同 | `segment(inline-10-hash-a)`、`segment(inline-10-hash-b)`、`DOMWorker 行为.para_hash 算法…` |
+| shouldSkip 规则 | `segment(inline-16-skip-rules)`（S3 新增，四个字符串原样） |
+| 去掉标记属性和包裹 span 后，与原文 DOM 一致 | `segment(inline-11-structure)`（同一输入，segmentedHtml 与 TS 逐字节相同）+ Vitest「插入译文后再全部去掉…」 |
+| 标签对得上：还原真实链接 | `restore(ok-links)` |
+| 标签对不上：退回纯文本（AC-M2-13） | `restore(missing-tag)`、`restore(extra-tag)` |
+| 出现不允许的标签：退回纯文本，并转义 | `restore(bad-tag)` |
+| 非 http 链接不还原，只保留文字 | `restore(non-http-link)` |
+
+### 手动点测（用户在 `.local/s3.db` 上用自己的 Key）
+
+14 步清单（S3-01/02/03/07/08/09/10/11/14/15/16/17/19/20/21/24）。第一轮：第 10 步（S3-17 中文文章仍可翻译）、第 13 步（S3-21 清空单价仍计费）不通过，其余通过；修复（`2dbb69d`）后复测全部通过。S3-11 的失败段落用真实接口难以造出，由自动测试和 Vitest 覆盖；S3-18 库里没有超过 15000 词的文章，由自动测试覆盖。
+
+**与 Electron 版的可见差异**：真实库 `price` 里两个高峰单价是 `null`（用户以前在 Electron 版清空过，Electron 仍显示 2 / 8）；原生版显示为空、费用「—」，填上即恢复。契约 §1 解码规则已注明。
+
+### 未解决 / 留给后续阶段
+
+- 窗口被别的窗口完全遮住时，WebKit 暂停 CSS 动画，新上屏的译文停在淡入的第一帧（透明）；窗口重新可见后恢复。只影响后台截图，不影响使用。
+- 列表标题请求非致命失败（5xx 等）后，这些行在本次运行里不再重试（与 TS 相同）。
+- 日志目前只有终端 / os_log；S4 做 JSONL 文件日志和诊断快照时要沿用 `[key]` 脱敏，再按 S3-24 复查一次。
+- 导出 PDF（深色下切浅色）仍是 S4；`make smoke-translate` 暂不测导出。
+
+### 对 S4 的建议
+
+- 全文抓取后要让 `TranslationCoordinator` 的切段缓存失效：缓存按正文比较，正文变了自动重切，不用额外处理；但已译文章要降为 `partial`（fulltext.ts 的规则），记得在 `ArticleRepository.saveManualFullText` 之后发一次翻译状态，让阅读页和列表角标刷新。
+- 文件日志与诊断快照复用 `Log` 的脱敏；`TranslationLog`（VersoTranslation 内的 stderr）也要接进去。
+- 打印分页导出 PDF 时调用 `setPrintMode(true)`，它已去掉骨架和失败提示。
+
+## S4 · 全文、播客、系统集成
+
+分支 `claude/swift-s4-ab8d7c`（从 S3 `0aaeec1` 切出）。工具链同 S3。
+
+### 结论
+
+**19 条里：12 条照常做，7 条按用户决定推迟（播客播放，2026-12）。** 12 条的自动部分全部通过；要用户亲眼看的部分（系统对话框、访达、系统设置、真实睡眠唤醒、NetNewsWire）列在文末「待用户核对清单」。`make build` 零错误零警告；`make test` 176 个全过；`make test-js` 16 个全过；`make smoke`、`make smoke-pdf`、`make smoke-translate`、`make smoke-system`（新增，21 项）全过；`make verify` 通过。
+
+播客推迟后的替代：带音频的文章在阅读页顶部显示「这篇文章带有音频 · 用默认播放器打开音频」（`NSWorkspace` 打开，只放行 http/https）；列表里播客条目照常显示封面和标题。`VersoPlayer` 保持空壳。S4 前半段曾写完 `PlayerController`（AVPlayer、媒体中心、持久化，13 个测试，提交 `87e370e`），按用户决定整块删掉（`4bf134a`），以后要做可以从那次提交找回。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S4-01 | 自动 ✅ / 待用户核对 | `verso-tool s4-opml`：副本导出 OPML（23 个订阅、3 个文件夹，`xmllint` 合法）→ 导入空库，结构（文件夹 / 订阅地址）与源库完全一致，进度事件 23 个、最后 23/23；再导一次，第 3 个进度事件时取消 → `CANCELLED「已取消导入。」`，已导入的 3 个保留。进度面板（主窗口 sheet，可取消、Esc 取消）。NetNewsWire 导入待用户核对 |
+| S4-02 | 自动 ✅ / 待用户核对 | `RefreshSchedulerTests` 5 个（启动 5 秒后一次 + 每 N 分钟、唤醒补刷、0 = 只手动、改间隔重计时、**刷新进行中改间隔或唤醒不取消这次刷新**）；`make smoke-system` 真实联网：启动后刷新一次、模拟 `didWakeNotification` 补刷一次、间隔 0 时唤醒不刷、没有源被标成「已取消」。刷新只调 `FeedService.refresh(.all)`，不碰翻译。真实睡眠唤醒、30 分钟到点待用户核对 |
+| S4-03 | ✅ | `verso-tool s4-fulltext`：`discover("https://selfh.st")` → `summaryOnly=true`（添加面板据此默认勾「总是抓取全文」，S2 已有）；添加后 25 篇全部是全文，平均 871 词。能翻译：全文文章走普通翻译（S3） |
+| S4-04 | ✅ 与 Electron 版相同（用户确认规则）/ 真实失败待用户核对 | 规则照 `fulltext.ts`：抽出的纯文本比原内容短才算失败。实测 Nature 研究论文（付费）页面上 Readability 能抽出摘要和预览段落（如 342 词），比 RSS 里的摘要长，所以**不失败**，正文换成预览（Electron 版同样如此）。失败路径（`FULLTEXT_FAILED`、文案「…可以在浏览器中打开原文。」）由 `FullTextTests` 覆盖；界面：提示条带「在浏览器中打开」按钮（8 秒）。真实失败的样子待用户核对 |
+| S4-05 | 待用户核对 | 「更多操作 → 抓取全文 / 重新抓取全文」、工具栏按钮抓取中转圈并禁用；抓全文后已翻译文章降为「部分已译」：`verso-tool s4-fulltext` 实测文章 973 `done → partial`，列表角标就地更新（`ArticleListStore.fullTextSaved`） |
+| S4-06～S4-11、S4-13 | 推迟（用户决定，2026-12） | 契约 §2.8、§7 已标注 |
+| S4-12 | ✅ | `smoke-translate` 打开 Huberman Lab 一集（文章 548）：节目简介切成 37 段，模拟 DeepSeek 下 36/36 译完，首段 653 ms 在视口内，三种模式锚点不动 |
+| S4-14 | 自动 ✅ / 待用户核对 | `make smoke-pdf`（深色模式）：66 页、每页 595×841 pt（A4）、第一页有文字、背景亮度 1.00（浅色）、导出后 WKWebView 外观和打印模式都恢复。保存框、取消不报错待用户核对（代码：取消 → 直接返回） |
+| S4-15 | ✅ | `smoke-system`：角标 = 未读数（49）；标一篇已读后自动变 48；关掉开关后角标消失 |
+| S4-16 | 自动 ✅ / 待用户核对 | `smoke-system`：`SMAppService` 打开 → 系统里已启用；关闭 → 不再启用；**最后恢复成测试前的「关」**。开关以系统状态为准（启动时按系统同步设置）。系统设置里的「登录项」列表待用户核对 |
+| S4-17 | 自动 ✅ / 待用户核对 | `smoke-system`：版本「0.4.0（1）」，数据目录里有 `rss.db`。「关于」页、访达打开待用户核对 |
+| S4-18 | 自动 ✅ / 待用户核对 | `smoke-system`：`logs/last-snapshot.json` 含当前文章原始 HTML、切段结果、逐段状态、计数、逐字段设置、窗口尺寸，不含 `sk-`（整份过脱敏）。⇧⌘D 快捷键待用户核对 |
+| S4-19 | ✅ | `FileLogTests` 6 个（行格式、脱敏、5MB 轮转保留 3 个、keep=1、自动建目录、重开续写）；`smoke-system` 日志全部是合法 JSON；刷新失败（每个源一行，含错误码和 detail）、刷新汇总、翻译状态变化（只在状态改变时记）、段落失败、全文失败、OPML、PDF、快照都有记录；S3-24 复查：带假 Key `sk-smoke-0000` 跑完 `smoke-translate` 后日志 `grep -c sk-` = 0 |
+
+### 实现要点与偏离
+
+1. **定时刷新**：`VersoFeeds.RefreshScheduler`（actor，注入 `sleep`）。自查时发现并修复：唤醒或改间隔会取消计时循环，原来连带取消了正在进行的刷新——23 个源全部被标成「请求已取消」（侧栏全红）。现在每次刷新是与计时循环分开的独立任务。
+2. **日志**：`VersoStorage.VersoLog` / `JSONLLogFile`，App 的 `Log` 和 `VersoTranslation` 的 `TranslationLog` 都写进去；开发版写在 `VERSO_DB` 所在目录的 `logs/`。
+3. **PDF**：`PDFExport`（保存面板 → `setPrintMode(true)` + WKWebView 临时浅色 → `printOperation(with:)` A4 存文件 → 恢复）。
+4. **登录项**：以系统为准——开关失败或需要批准时弹提示，并把设置改回系统的真实状态。
+5. **图片查看层**（S2 遗留）：改成盖住整个主窗口（含工具栏）的无边框子窗口，跟随移动缩放，Esc / 点背景关闭。
+6. **抓全文**：失败提示条带「在浏览器中打开」，抓全文后列表角标就地降为「部分已译」，失败写日志。
+7. 新增 `verso-tool s4-fulltext`、`s4-opml`，`make smoke-pdf`、`make smoke-system`。
+
+### Gemini 参与情况（用户按 `macos/gemini-prompts/S4-*.md` 让 Gemini 完成，会话本身没有调用 Gemini）
+
+| 提示词 | 文件 | Claude 的修改 |
+|---|---|---|
+| S4-1 | `Views/Settings/GeneralSettingsView.swift`（启动、刷新间隔、侧栏、OPML 迁移含进度与取消）、`AboutSettingsView.swift`、`SettingsView.swift`（加「关于」页）、`Views/Feeds/OPMLImportPanel.swift`、`MainView.swift`（sheet） | 审查通过：文案与 TS 逐条对照、快捷键列表与 `KeyboardShortcuts.swift` / `AppCommands` 一一对应；未改 |
+| S4-2 | `Tests/VersoStorageTests/FileLogTests.swift`（6 个） | 时间戳用例 `1700000000.123` 在二进制浮点里是 `.1229999…`，格式化截断成 `.122` 导致失败，改用能精确表示的 `.125`；其余断言是精确值，未放宽 |
+
+最初写的 4 份提示词里，播放器视图（2 份）和播放器编解码测试随播客推迟删掉。
+
+### 未解决 / 留给后续阶段
+
+- S4-04：付费墙页面能抽出预览时不算失败，与 Electron 版相同；2026-12-06 用户确认保留这条规则。
+- 播客播放推迟；`settings` 表的 `playerState` / `playerPositions` 暂不使用。
+- 定时刷新的提示：非手动刷新只在有源失败时弹提示条；一个源长期失败时每 30 分钟弹一次，可能嫌吵。
+
+## S5 · 迁移与切换（副本上能安全完成的部分）
+
+同一分支（`claude/swift-s4-ab8d7c`）。**没有**打开或写入正在使用的 `~/Library/Application Support/Verso/rss.db`（只用 S3 时备份到 `.local/rss.db` 的副本），没有装进 /Applications，没有动 Electron 版，没有读钥匙串。
+
+### 结论总览
+
+| 编号 | 结论 | 证据 |
+|---|---|---|
+| S5-01 | 自动 ✅ / 待用户核对 | `make dmg` → `dist/Verso-arm64.dmg` **3.2 MB**（< 20 MB），App 7.3 MB，arm64，Bundle ID `local.verso.reader`，`codesign --verify --strict` 通过。拖进「应用程序」后从访达启动待用户核对（试过用 `open --env` 经 LaunchServices 启动，环境变量没有传到 App，而正式包没有 `VERSO_DATA_DIR` 时会打开正在使用的库，所以停了，没有再试） |
+| S5-02 | ✅ | `Scripts/s5-migrate-check.sh`：v2 库副本放进临时数据目录，正式包首次启动 → 生成 `backups/rss.db.pre-swift.bak`；订阅 23、文件夹 3、文章 745、已读 702、星标 0、正文 745、译文段落 830、翻过的文章 15、用量记录 141、`app` 设置 1、`apiKeyEncrypted` 1 —— 迁移前、迁移后、备份三者**完全相同**；`integrity_check` ok；第二次启动不覆盖备份。首次启动到列表上屏 2.4 秒（含备份） |
+| S5-03 | ✅ | `Scripts/s5-translated-check.sh`：迁移副本上随机打开 10 篇 Electron 版翻过的文章，状态都是 done、页面上的译文段数 = 总段数（9～175 段），DeepSeek 地址指向不存在的端口，翻译请求 / 出错日志 0 条。另：S3 的 `make reconcile` 830/830 命中 |
+| S5-04 | 待用户核对 | 没有 Key 时阅读页蓝色横幅「还没有设置 API Key · 去设置」（S3-03）。「从旧版导入」（`importLegacyApiKey`，契约里是可选）**没有做**：需要读钥匙串里 Electron 的 Safe Storage 密钥，本次不允许读 Key |
+| S5-05 | 自动 ✅ / 待用户核对 | `Scripts/s5-install-check.sh`：装到 `.local/s5/install/`，A 版启动（打开一篇）→ 用 Build 号 +1 的 B 版整个替换 → 启动：文章 / 已读 / 星标 / 订阅 / 译文计数不变，备份没被覆盖，日志显示新 Build 打开了同一个库。钥匙串不弹框待用户核对（Key 的钥匙串条目按 service 名存，签名证书有 Team ID，S0 坑 13） |
+| S5-06 | 启动 ✅（热启动）/ 内存 ✅（按新口径）/ 启动待屏幕亮着时核对 | `Scripts/s5-perf-check.sh`（正式包、迁移副本、smoke 模式）。启动：进程启动到文章列表上屏，优化前约 **816 ms** → 优化后约 **430 ms**（同一时间、同一条件下两个版本交替测，热启动 5–6 次的中位数）；重新编译后的第一次约 0.9 s（签名校验、磁盘缓存）。内存：读 20 篇后 App 进程约 **255–268 MB**，加上 WebKit 子进程（WebContent 约 40 MB、GPU 约 20 MB、Networking 约 8 MB）合计约 **320–345 MB**；按新口径（不高于 Electron 版）达标。分析见下 |
+| S5-07 | 自动 ✅ / 待用户核对 | 迁移后的库用 Electron 版自己的 `openDb` 读写一次：`user_version=2`、两页文章、标已读再恢复、`integrity_check=ok`。用满一周后打开 Electron 版待用户核对 |
+| S5-08 | 待用户核对 | 并行使用一周、改名 `Verso-Electron.app` 都要用户本人做 |
+
+### S5-06 分析
+
+**启动（已优化）**。用 Instruments 的 Time Profiler（`xctrace` 录全部进程，再导出主线程样本）找到列表上屏前占主线程的几块：工具栏（建按钮、排版、启动时设置 / 侧栏树 / 计数接连到达引起的反复重建，合计 300 ms 以上的样本）、阅读页 WKWebView 的创建（约 70 ms）、两个 JavaScriptCore 上下文（约 55 ms）。逐步改、逐步测（热启动中位数）：
+
+| 步骤 | 进程启动到列表上屏 |
+|---|---|
+| 优化前（`fe19308`） | 约 816 ms |
+| DOMWorker 懒建 JSContext（第一次调用时在它自己的执行器上建；列表上屏后预热阅读页那个） | 约 800 ms |
+| 阅读页 WKWebView 等列表第一次上屏后再建（正文栏到那时才挂上它） | 约 690 ms |
+| 正文栏工具栏同样推迟 | 约 580 ms |
+| 列表栏工具栏同样推迟 | 约 470 ms |
+| 侧栏工具栏同样推迟（`56280c8`） | **约 430 ms** |
+
+代价：启动时工具栏按钮在列表画出来之后的下一轮主循环才出现（实测间隔几十毫秒，肉眼可能看到按钮「补上」）；空库或出错时列表不会上屏，400 ms 后兜底放出。`smoke-system` 检查工具栏 18 项都在；第一次打开文章仍然正常（`s5-translated-check.sh` 10/10，约 100 ms）。另：数据观察提前到 `AppStore` 初始化（`fe19308`）。
+
+注意：S5-06 优化这一轮测量时屏幕处于睡眠（用户不在电脑前），窗口画到屏幕上的开销可能偏小；所以用「同一时间、两个版本交替测」来比较。屏幕亮着时的数字待用户核对（清单第 11 步）。
+
+**内存（按新口径达标，见下方对比）**。内存不随文章数增长（只开 1 篇也是约 260 MB；主动触发 JS 回收也不变）。App 进程里 **IOSurface 约 139 MB** 是窗口各层的显示缓冲（2× 视网膜屏、1280×820 窗口；去掉 WKWebView 后仍是 139 MB），Malloc 约 60 MB，WebKit 约 14 MB。WKWebView 的网页内容在单独的进程里：App + WebContent + GPU + Networking 合计约 320–345 MB。
+
+**Electron 版对比（2026-12-06）**：用户打开 Electron 版后用 `footprint -p` 量，刚启动 14 秒、还没读文章：主进程 86 MB + Renderer 207 MB + GPU 78 MB + utility 11 MB，合计约 **382 MB**，已高于原生版读 20 篇后的 320–345 MB。**用户决定**：内存目标改为「App + 全部子进程的 footprint 合计不高于同口径的 Electron 版」，替代原 < 150 MB；按此口径达标，内存不再优化。
+
+### 新增的命令与脚本
+
+`make dmg`（`Scripts/package-dmg.sh`）、`Scripts/s5-migrate-check.sh`、`s5-translated-check.sh`、`s5-install-check.sh`、`s5-perf-check.sh`（依次跑，后三个用第一个生成的 `.local/s5/data`）。App 新增 `VERSO_DATA_DIR`、`VERSO_NO_KEYCHAIN`；smoke 新增 `VERSO_SMOKE_IDLE`、`VERSO_SMOKE_OPEN_IDS`（+ `VERSO_SMOKE_ANY`、`VERSO_SMOKE_HOLD`）、`VERSO_SMOKE_SYSTEM`。
+
+### 对后续的建议
+
+- 正式包和 Electron 版 Bundle ID 相同（`local.verso.reader`），**同时开会互相卡住**（S0 坑 1）：切换时先退出 Electron 版。
+- 第一次用正式包打开真实库前，确认 `~/Library/Application Support/Verso/` 下没有旧的 `backups/rss.db.pre-swift.bak`（有就不会再备份）。
+- S5-06 启动已到约 430 ms（热启动）；内存按用户定的新口径（不高于 Electron 版）已达标。
+- 「从旧版导入 Key」没做；需要的话单独做，并让用户在场授权钥匙串。
+
+## 待用户核对清单
+
+> 都在**副本或开发版**上做，不碰正在用的库，除了第 12、13、14 步（正式切换，需要你决定什么时候做）。命令都在仓库根目录执行（`make -C macos …`）。开始前先退出 Electron 版 Verso，以及 S3 会话留下的开发版（`pgrep -fl Verso.app` 能看到；它开着时新的开发版可能出不来窗口）。
+
+**准备**：生成一个点测用的副本并启动开发版：
+
+```bash
+cp macos/.local/rss.db macos/.local/s4check.db
+```
+
+```bash
+make -C macos dev DEV_DB=.local/s4check.db
+```
+
+1. **设置「通用」与「关于」（S4-02 / S4-15 / S4-16 / S4-17）**：⌘, 打开设置。
+   - 「通用」：有「登录时启动」「Dock 图标显示未读数」「自动刷新间隔（只手动 / 15 / 30 / 60）」「侧栏」「OPML 迁移」。关掉 Dock 开关 → Dock 上的红色数字消失，再打开 → 出现且等于侧栏「未读」数。
+   - 打开「登录时启动」→ 打开「系统设置 → 通用 → 登录项」，列表里出现 **Verso Dev**；关掉 → 它消失。**测完保持关闭**。
+   - 「关于」：显示版本「0.4.0（1）」、快捷键列表；点「打开数据目录」→ 访达打开 `macos/.local/`，里面有 `s4check.db`。
+   - 通过：以上都符合。
+2. **OPML（S4-01）**：「通用 → OPML 迁移 → 导出…」存到桌面；再「选择 OPML 文件…」导入同一份 → 主窗口出现「正在导入 OPML」面板，进度走完后提示「已导入 0 个订阅…跳过 23 个已订阅的」。再导入一次，进度条走动时按「取消」→ 提示已取消。把导出的文件拖进 NetNewsWire（如果装了）→ 3 个文件夹、23 个订阅。
+3. **抓全文（S4-03 / S4-04 / S4-05）**：⌘N 添加 `selfh.st` → 面板里「总是抓取全文」默认已勾 → 添加后打开一篇，正文是完整文章，点「翻译」能翻。任选一篇摘要文章 → 「更多操作（…）→ 抓取全文」，工具栏按钮转圈，完成后提示「已抓取全文」；已翻译过的文章抓全文后列表角标变成「部分已译」。找一篇抓不到的（如需要登录的站点）→ 提示「没能抓取到全文…」，带「在浏览器中打开」按钮，点它打开浏览器。
+4. **带音频的文章（S4-12 + 播客替代）**：侧栏选「Huberman Lab」，打开一集 → 正文上方有「这篇文章带有音频」和「用默认播放器打开音频」，点它用系统默认播放器（如「音乐」或浏览器）打开音频；节目简介点「翻译」能逐段双语。
+5. **导出 PDF（S4-14）**：「外观」设为深色，打开一篇翻过的文章 → 「更多操作 → 导出 PDF…」（或 ⇧⌘E）→ 弹保存框 → 保存后点提示里的「在访达中显示」，打开 PDF：白底、双语、A4 分页。再导出一次，在保存框点「取消」→ 没有任何报错。
+6. **诊断快照与日志（S4-18 / S4-19）**：按 ⇧⌘D → 提示「已生成诊断快照」→ 点「在访达中显示」，打开 `last-snapshot.json`，里面有 `article.contentHtml`、`segmentedHtml`、`blocks`、`settings`、`window`；在文件里搜 `sk-` 没有结果。同目录 `verso.log` 每行是一条 JSON。
+7. **定时刷新与睡眠唤醒（S4-02）**：「自动刷新间隔」设 15 分钟，App 开着放 15 分钟以上 → `macos/.local/logs/verso.log` 里每隔约 15 分钟有一行 `刷新完成`。让 Mac 睡眠（苹果菜单 → 睡眠）几分钟再唤醒 → 日志里马上多一行「系统唤醒，补刷一次」和 `刷新完成`。改成「只手动刷新」后再睡眠唤醒 → 不再自动刷新。
+8. **图片查看层（S2 遗留）**：打开带大图的文章（如 MacRumors），点图片 → 黑色查看层盖住**整个窗口包括工具栏**，工具栏按钮点不到；Esc 或点背景关闭；查看层打开时拖动窗口，层跟着走。
+9. **dmg（S5-01）**：
+
+```bash
+make -C macos dmg
+```
+
+   双击 `macos/dist/Verso-arm64.dmg`，看到 Verso 和「应用程序」两个图标即可，**先不要拖进去**（拖进去后启动会接管真实库，见第 12 步）。
+10. **覆盖安装与钥匙串（S5-05）**：等第 12 步装好正式版并填了 Key 后，再执行一次第 9 步得到新 dmg，拖进「应用程序」选「替换」，启动 → 订阅、已读、译文都在；打开一篇点翻译，**钥匙串不弹框**。
+11. **启动速度与 smoke-translate（S5-06，屏幕亮着时）**：在仓库根目录依次执行下面三条（只用 `.local/` 里的副本，不碰正在用的库）：
+
+```bash
+make -C macos dmg
+```
+
+```bash
+macos/Scripts/s5-migrate-check.sh
+```
+
+```bash
+macos/Scripts/s5-perf-check.sh
+```
+
+   通过：第 2～5 次「进程启动到列表上屏」都 < 500 ms（屏幕睡眠时测的是约 430 ms）；最后几行是内存数字，供你决定口径。另外跑一次 `make -C macos smoke-translate`，应该全部「通过」（这一轮屏幕睡眠时有 2 项「译文淡入停在透明」失败，换回优化前的版本也一样，是 CLAUDE.md 坑 30 的已知现象，屏幕亮着时会通过）。启动后留意工具栏按钮是否在列表出来后立刻补上、不闪烁得难受。
+12. **正式切换（S5-02 / S5-04，需要你决定时机）**：退出 Electron 版 → 把 dmg 里的 Verso 拖进「应用程序」（会提示与 Electron 版重名，先把 Electron 版改名为 `Verso-Electron.app` 再拖）→ 从访达启动 → 第一次启动会在 `~/Library/Application Support/Verso/backups/` 生成 `rss.db.pre-swift.bak` → 订阅、文章、已读、星标和以前一样；阅读页出现「还没有设置 API Key」横幅 → 点「去设置」重新粘贴 Key（「从旧版导入」这次没有做）→ 随便打开 10 篇以前翻过的文章，译文直接显示。
+13. **回到 Electron 版（S5-07）**：用正式版一段时间后，退出它，打开 `Verso-Electron.app` → 能看到这段时间新抓的文章和新翻的译文，没有报错。
+14. **并行一周（S5-08）**：日常用原生版一周，记下任何「没法继续读」的问题。

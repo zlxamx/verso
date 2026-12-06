@@ -1,0 +1,424 @@
+// 数据模型（契约 §1）。字段与 TS 版 src/shared/api.ts 一一对应：number → Int64 / Int / Double，null → 可选。
+
+public typealias EpochMillis = Int64
+
+public enum TranslationState: String, Codable, Sendable { case none, partial, done }
+
+public struct Folder: Identifiable, Hashable, Sendable {
+  public var id: Int64
+  public var name: String
+  public var sortOrder: Int
+  public var unread: Int
+  public init(id: Int64, name: String, sortOrder: Int, unread: Int) {
+    self.id = id
+    self.name = name
+    self.sortOrder = sortOrder
+    self.unread = unread
+  }
+}
+
+public struct Feed: Identifiable, Hashable, Sendable {
+  public var id: Int64
+  public var folderId: Int64?
+  public var title: String
+  public var feedUrl: String
+  public var siteUrl: String?
+  public var iconUrl: String?
+  public var alwaysFullText: Bool
+  public var lastFetchedAt: EpochMillis?
+  /// 有值时侧栏标红
+  public var lastError: VersoError?
+  public var unread: Int
+  public init(
+    id: Int64, folderId: Int64?, title: String, feedUrl: String, siteUrl: String?, iconUrl: String?,
+    alwaysFullText: Bool, lastFetchedAt: EpochMillis?, lastError: VersoError?, unread: Int
+  ) {
+    self.id = id
+    self.folderId = folderId
+    self.title = title
+    self.feedUrl = feedUrl
+    self.siteUrl = siteUrl
+    self.iconUrl = iconUrl
+    self.alwaysFullText = alwaysFullText
+    self.lastFetchedAt = lastFetchedAt
+    self.lastError = lastError
+    self.unread = unread
+  }
+}
+
+extension VersoError: Hashable {
+  public func hash(into h: inout Hasher) {
+    h.combine(code)
+    h.combine(message)
+    h.combine(detail)
+  }
+}
+
+public struct FeedTree: Equatable, Sendable {
+  public var folders: [Folder]
+  public var feeds: [Feed]
+  public init(folders: [Folder], feeds: [Feed]) {
+    self.folders = folders
+    self.feeds = feeds
+  }
+}
+
+public struct AudioInfo: Hashable, Sendable {
+  public var url: String
+  public var durationSec: Int?
+  public var coverUrl: String?
+  public init(url: String, durationSec: Int?, coverUrl: String?) {
+    self.url = url
+    self.durationSec = durationSec
+    self.coverUrl = coverUrl
+  }
+}
+
+public struct ArticleListItem: Identifiable, Hashable, Sendable {
+  public var id: Int64
+  public var feedId: Int64
+  public var title: String
+  public var titleZh: String?
+  /// 纯文本，最多 200 字
+  public var snippet: String
+  public var publishedAt: EpochMillis
+  public var isRead: Bool
+  public var isStarred: Bool
+  public var translationState: TranslationState
+  /// 列表缩略图
+  public var imageUrl: String?
+  /// 播客
+  public var audio: AudioInfo?
+
+  public init(
+    id: Int64, feedId: Int64, title: String, titleZh: String?, snippet: String, publishedAt: EpochMillis,
+    isRead: Bool, isStarred: Bool, translationState: TranslationState, imageUrl: String?, audio: AudioInfo?
+  ) {
+    self.id = id
+    self.feedId = feedId
+    self.title = title
+    self.titleZh = titleZh
+    self.snippet = snippet
+    self.publishedAt = publishedAt
+    self.isRead = isRead
+    self.isStarred = isStarred
+    self.translationState = translationState
+    self.imageUrl = imageUrl
+    self.audio = audio
+  }
+}
+
+public struct Article: Identifiable, Sendable {
+  public var id: Int64 { item.id }
+  public var item: ArticleListItem
+  public var url: String?
+  public var author: String?
+  /// 原始 HTML（已补全绝对路径，未清洗）
+  public var contentHtml: String
+  public var isFullText: Bool
+  public var wordCount: Int
+
+  public init(item: ArticleListItem, url: String?, author: String?, contentHtml: String, isFullText: Bool, wordCount: Int) {
+    self.item = item
+    self.url = url
+    self.author = author
+    self.contentHtml = contentHtml
+    self.isFullText = isFullText
+    self.wordCount = wordCount
+  }
+}
+
+public enum Scope: Hashable, Sendable { case all, unread, starred, folder(Int64), feed(Int64) }
+
+public struct ListQuery: Sendable {
+  public var scope: Scope
+  public var unreadOnly: Bool
+  public var cursor: String?
+  public var limit: Int
+  public init(scope: Scope, unreadOnly: Bool, cursor: String? = nil, limit: Int = 50) {
+    self.scope = scope
+    self.unreadOnly = unreadOnly
+    self.cursor = cursor
+    self.limit = limit
+  }
+}
+
+public struct Page<T: Sendable>: Sendable {
+  public var items: [T]
+  public var nextCursor: String?
+  public init(items: [T], nextCursor: String?) {
+    self.items = items
+    self.nextCursor = nextCursor
+  }
+}
+
+public struct Counts: Equatable, Sendable {
+  public var unread: Int
+  public var starred: Int
+  public var byFeed: [Int64: Int]
+  public var byFolder: [Int64: Int]
+  public init(unread: Int, starred: Int, byFeed: [Int64: Int], byFolder: [Int64: Int]) {
+    self.unread = unread
+    self.starred = starred
+    self.byFeed = byFeed
+    self.byFolder = byFolder
+  }
+}
+
+public struct DiscoverCandidate: Hashable, Sendable {
+  public var feedUrl: String
+  public var title: String
+  public var siteUrl: String?
+  public var iconUrl: String?
+  public var itemCount: Int
+  public var lastUpdatedAt: EpochMillis?
+  /// 平均正文 < 80 词 → 默认勾选「总是抓取全文」
+  public var summaryOnly: Bool
+  public var alreadySubscribedFeedId: Int64?
+  public init(
+    feedUrl: String, title: String, siteUrl: String?, iconUrl: String?, itemCount: Int, lastUpdatedAt: EpochMillis?,
+    summaryOnly: Bool, alreadySubscribedFeedId: Int64?
+  ) {
+    self.feedUrl = feedUrl
+    self.title = title
+    self.siteUrl = siteUrl
+    self.iconUrl = iconUrl
+    self.itemCount = itemCount
+    self.lastUpdatedAt = lastUpdatedAt
+    self.summaryOnly = summaryOnly
+    self.alreadySubscribedFeedId = alreadySubscribedFeedId
+  }
+}
+
+public struct AddFeedInput: Sendable {
+  public var feedUrl: String
+  public var title: String
+  public var folderId: Int64?
+  public var alwaysFullText: Bool
+  public init(feedUrl: String, title: String, folderId: Int64?, alwaysFullText: Bool) {
+    self.feedUrl = feedUrl
+    self.title = title
+    self.folderId = folderId
+    self.alwaysFullText = alwaysFullText
+  }
+}
+
+/// folderId: `.some(nil)` = 移出文件夹；`nil` = 不改
+public struct FeedPatch: Sendable {
+  public var title: String?
+  public var folderId: Int64??
+  public var alwaysFullText: Bool?
+  public init(title: String? = nil, folderId: Int64?? = nil, alwaysFullText: Bool? = nil) {
+    self.title = title
+    self.folderId = folderId
+    self.alwaysFullText = alwaysFullText
+  }
+}
+
+public enum RefreshTarget: Sendable { case all, feeds([Int64]) }
+
+public struct FeedFailure: Equatable, Sendable {
+  public var feedId: Int64
+  public var error: VersoError
+  public init(feedId: Int64, error: VersoError) {
+    self.feedId = feedId
+    self.error = error
+  }
+}
+
+public struct RefreshSummary: Equatable, Sendable {
+  public var added: Int
+  public var failed: [FeedFailure]
+  public init(added: Int, failed: [FeedFailure]) {
+    self.added = added
+    self.failed = failed
+  }
+}
+
+public struct OPMLImportResult: Equatable, Sendable {
+  public var feeds: Int
+  public var folders: Int
+  public var skipped: Int
+  public init(feeds: Int, folders: Int, skipped: Int) {
+    self.feeds = feeds
+    self.folders = folders
+    self.skipped = skipped
+  }
+}
+
+// ---------- 翻译 ----------
+
+public enum BlockStatus: String, Codable, Sendable { case pending, done, failed, skipped }
+
+public struct BlockView: Equatable, Codable, Sendable {
+  public var status: BlockStatus
+  public var html: String?
+  public var error: VersoError?
+  public init(status: BlockStatus, html: String? = nil, error: VersoError? = nil) {
+    self.status = status
+    self.html = html
+    self.error = error
+  }
+}
+
+public enum TranslationStatus: String, Sendable {
+  case none, running, partial, done
+  case doneWithFailures = "done_with_failures"
+}
+
+/// total 不含 skipped
+public struct TranslationCounts: Equatable, Sendable {
+  public var total: Int
+  public var done: Int
+  public var failed: Int
+  public init(total: Int, done: Int, failed: Int) {
+    self.total = total
+    self.done = done
+    self.failed = failed
+  }
+}
+
+public struct TranslationView: Sendable {
+  public var articleId: Int64
+  /// 可翻译的块带 data-block-id="b0"…
+  public var segmentedHtml: String
+  public var titleZh: String?
+  public var blocks: [String: BlockView]
+  public var status: TranslationStatus
+  public var counts: TranslationCounts
+  /// 全文以中文为主（汉字不少于拉丁字母）：界面禁用「翻译」。切段器只逐段跳过中文段，中文文章里夹的英文小标题仍算可译段
+  public var sourceIsChinese: Bool
+  public init(
+    articleId: Int64, segmentedHtml: String, titleZh: String?, blocks: [String: BlockView], status: TranslationStatus,
+    counts: TranslationCounts, sourceIsChinese: Bool = false
+  ) {
+    self.articleId = articleId
+    self.segmentedHtml = segmentedHtml
+    self.titleZh = titleZh
+    self.blocks = blocks
+    self.status = status
+    self.counts = counts
+    self.sourceIsChinese = sourceIsChinese
+  }
+}
+
+/// needsConfirm：剩余正文 > 15000 词
+public struct Estimate: Equatable, Sendable {
+  public var remainingBlocks: Int
+  public var inputTokens: Int
+  public var outputTokens: Int
+  public var needsConfirm: Bool
+  public init(remainingBlocks: Int, inputTokens: Int, outputTokens: Int, needsConfirm: Bool) {
+    self.remainingBlocks = remainingBlocks
+    self.inputTokens = inputTokens
+    self.outputTokens = outputTokens
+    self.needsConfirm = needsConfirm
+  }
+}
+
+public enum TranslateMode: String, Sendable {
+  case `continue`
+  case retryFailed = "retry_failed"
+  case retranslate
+}
+
+public struct ConnectionTest: Equatable, Sendable {
+  public var latencyMs: Int
+  public var model: String
+  public init(latencyMs: Int, model: String) {
+    self.latencyMs = latencyMs
+    self.model = model
+  }
+}
+
+public struct MonthUsage: Equatable, Sendable {
+  public var articles: Int
+  public var inputTokens: Int
+  public var outputTokens: Int
+  /// 对应单价没填时为 nil，界面显示「—」
+  public var estimatedCost: Double?
+  public init(articles: Int, inputTokens: Int, outputTokens: Int, estimatedCost: Double?) {
+    self.articles = articles
+    self.inputTokens = inputTokens
+    self.outputTokens = outputTokens
+    self.estimatedCost = estimatedCost
+  }
+}
+
+// ---------- 设置 ----------
+
+/// 元 / 百万 tokens
+public struct Price: Codable, Equatable, Sendable {
+  /// 高峰
+  public var inputPerM: Double?
+  public var outputPerM: Double?
+  /// 非高峰
+  public var offPeakInputPerM: Double?
+  public var offPeakOutputPerM: Double?
+  public init(inputPerM: Double?, outputPerM: Double?, offPeakInputPerM: Double?, offPeakOutputPerM: Double?) {
+    self.inputPerM = inputPerM
+    self.outputPerM = outputPerM
+    self.offPeakInputPerM = offPeakInputPerM
+    self.offPeakOutputPerM = offPeakOutputPerM
+  }
+  /// deepseek-flash 官网价（缓存未命中）；非高峰时段为高峰的半价
+  public static let `default` = Price(inputPerM: 2, outputPerM: 8, offPeakInputPerM: 1, offPeakOutputPerM: 4)
+}
+
+public enum TranslationStyle: String, Codable, Sendable, CaseIterable { case fluent, literal }
+public enum ListTitleMode: String, Codable, Sendable, CaseIterable {
+  case bilingual
+  case translationOnly = "translation-only"
+}
+public enum Theme: String, Codable, Sendable, CaseIterable { case system, light, dark }
+public enum AccentColor: String, Codable, Sendable, CaseIterable { case blue, orange, teal, purple, pink, amber, slate }
+public enum ReaderFont: String, Codable, Sendable, CaseIterable { case sans, serif }
+public enum ReaderLineHeight: String, Codable, Sendable, CaseIterable { case compact, normal, relaxed }
+
+/// 存在 settings 表 'app' 键，JSON 键名与 TS 版相同。编解码规则见 VersoStorage 的 SettingsCodec。
+public struct Settings: Equatable, Sendable {
+  public var baseUrl = "https://api.deepseek.com"
+  public var model = "deepseek-flash"
+  public var translationStyle: TranslationStyle = .fluent
+  public var translationQuoteStyle = true
+  public var showTokenEstimate = false
+  public var autoTranslateTitles = false
+  public var listTitleMode: ListTitleMode = .bilingual
+  /// 0 = 只手动刷新
+  public var refreshIntervalMin = 30
+  public var theme: Theme = .system
+  public var accentColor: AccentColor = .blue
+  public var readerFont: ReaderFont = .sans
+  /// 15...18
+  public var readerFontSize = 16
+  public var readerLineHeight: ReaderLineHeight = .normal
+  public var sidebarShowUnreadCount = true
+  public var hideReadFeeds = false
+  public var showDockBadge = true
+  public var launchAtLogin = false
+  public var reduceMotion = false
+  public var price = Price.default
+  public init() {}
+}
+
+/// "sk-••••••••8f2a"
+public struct ApiKeyStatus: Equatable, Sendable {
+  public var configured: Bool
+  public var masked: String?
+  public init(configured: Bool, masked: String?) {
+    self.configured = configured
+    self.masked = masked
+  }
+}
+
+// ---------- 事件（契约 §2.9） ----------
+
+public enum VersoEvent: Sendable {
+  case refreshProgress(done: Int, total: Int)
+  case refreshDone(RefreshSummary)
+  case translationBlock(articleId: Int64, blockId: String, block: BlockView)
+  case translationStatus(articleId: Int64, status: TranslationStatus, counts: TranslationCounts)
+  /// 只用于 NO_KEY / AUTH / BALANCE
+  case translationFatal(articleId: Int64, error: VersoError)
+  case opmlProgress(done: Int, total: Int)
+}

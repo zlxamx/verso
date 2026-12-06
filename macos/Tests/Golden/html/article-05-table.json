@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>The benchmark results are summarised in the table below.</p>\n<table>\n<thead><tr><th>Model</th><th>Params</th><th>Score on the reasoning suite</th></tr></thead>\n<tbody>\n<tr><td>Small baseline model</td><td>1.3B</td><td>42.1</td></tr>\n<tr><td><a href=\"https://example.com/m\">Medium model</a> with <em>extra</em> data</td><td>7B</td><td>58.7</td></tr>\n<tr><td>Cell with a paragraph<p>Inner paragraph inside a table cell.</p></td><td>—</td><td>n/a</td></tr>\n</tbody>\n</table>\n<dl><dt>Throughput</dt><dd>Tokens generated per second on a single GPU.</dd><dt>Latency</dt><dd>Time to first token, measured at the client.</dd></dl>\n<figure><img src=\"https://example.com/chart.png\" srcset=\"https://example.com/chart.png 1x, https://example.com/chart@2x.png 2x\"><figcaption>Figure 1: Scores improve with model size, as expected.</figcaption></figure>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<p>The benchmark results are summarised in the table below.</p>\n<table>\n<thead><tr><th>Model</th><th>Params</th><th>Score on the reasoning suite</th></tr></thead>\n<tbody>\n<tr><td>Small baseline model</td><td>1.3B</td><td>42.1</td></tr>\n<tr><td><a href=\"https://example.com/m\">Medium model</a> with <em>extra</em> data</td><td>7B</td><td>58.7</td></tr>\n<tr><td>Cell with a paragraph<p>Inner paragraph inside a table cell.</p></td><td>—</td><td>n/a</td></tr>\n</tbody>\n</table>\n<dl><dt>Throughput</dt><dd>Tokens generated per second on a single GPU.</dd><dt>Latency</dt><dd>Time to first token, measured at the client.</dd></dl>\n<figure><img src=\"https://example.com/chart.png\" srcset=\"https://example.com/chart.png 1x, https://example.com/chart@2x.png 2x\"><figcaption>Figure 1: Scores improve with model size, as expected.</figcaption></figure>\n",
+    "plainText": "The benchmark results are summarised in the table below. ModelParamsScore on the reasoning suite Small baseline model1.3B42.1 Medium model with extra data7B58.7 Cell with a paragraphInner paragraph inside a table cell.—n/a ThroughputTokens generated per second on a single GPU.LatencyTime to first token, measured at the client. Figure 1: Scores improve with model size, as expected.",
+    "snippet": "The benchmark results are summarised in the table below. ModelParamsScore on the reasoning suite Small baseline model1.3B42.1 Medium model with extra data7B58.7 Cell with a paragraphInner paragraph in",
+    "wordCount": 55,
+    "firstImageUrl": "https://example.com/chart.png"
+  }
+}

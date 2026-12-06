@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": "<b>Fallback</b> &amp; summary text",
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "",
+    "plainText": "",
+    "snippet": "Fallback & summary text",
+    "wordCount": 0,
+    "firstImageUrl": null
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>Tom &amp; Jerry &lt;3 &quot;q&quot; &#169; &nbsp;nbsp&nbsp; &hellip; it's</p>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p>Tom &amp; Jerry &lt;3 \"q\" © &#160;nbsp&#160; … it's</p>",
+    "plainText": "Tom & Jerry <3 \"q\" © nbsp … it's",
+    "snippet": "Tom & Jerry <3 \"q\" © nbsp … it's",
+    "wordCount": 9,
+    "firstImageUrl": null
+  }
+}

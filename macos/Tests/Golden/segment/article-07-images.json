@@ -1,0 +1,55 @@
+{
+  "input": "<p><img src=\"https://example.com/hero.jpg\" alt=\"Hero image\"></p>\n<p><a href=\"https://example.com/full.jpg\"><img src=\"https://example.com/thumb.jpg\"></a></p>\n<figure class=\"wp-block-image\"><img src=\"https://example.com/x.webp\"></figure>\n<picture><source srcset=\"https://example.com/a.avif\" type=\"image/avif\"><img src=\"https://example.com/a.jpg\"></picture>\n<p>A caption-like sentence that sits between two images in the post.</p>\n<p><video src=\"https://example.com/v.mp4\" controls></video></p>\n<iframe src=\"https://www.youtube.com/embed/xyz\" width=\"560\" height=\"315\"></iframe>\n<p><svg width=\"10\" height=\"10\"><circle r=\"5\"></circle></svg> Text after an inline svg icon.</p>\n<script>window.evil = 1</script><style>p { color: red }</style><noscript>Enable JS to see this.</noscript>\n",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\"><img src=\"https://example.com/hero.jpg\" alt=\"Hero image\"></p>\n<p data-block-id=\"b1\"><a href=\"https://example.com/full.jpg\"><img src=\"https://example.com/thumb.jpg\"></a></p>\n<figure class=\"wp-block-image\"><img src=\"https://example.com/x.webp\"></figure>\n<picture><source srcset=\"https://example.com/a.avif\" type=\"image/avif\"><img src=\"https://example.com/a.jpg\"></picture>\n<p data-block-id=\"b2\">A caption-like sentence that sits between two images in the post.</p>\n<p data-block-id=\"b3\"><video src=\"https://example.com/v.mp4\" controls></video></p>\n<iframe src=\"https://www.youtube.com/embed/xyz\" width=\"560\" height=\"315\"></iframe>\n<p data-block-id=\"b4\"><svg width=\"10\" height=\"10\"><circle r=\"5\" /></svg> Text after an inline svg icon.</p>\n\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "e3b0c44298fc1c14",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "<a data-i=\"0\"></a>",
+        "links": [
+          "https://example.com/full.jpg"
+        ],
+        "text": "",
+        "hash": "812ded851017099c",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b2",
+        "source": "A caption-like sentence that sits between two images in the post.",
+        "links": [],
+        "text": "A caption-like sentence that sits between two images in the post.",
+        "hash": "d0e1fa5f49fb6e7d",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "",
+        "links": [],
+        "text": "",
+        "hash": "e3b0c44298fc1c14",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b4",
+        "source": "Text after an inline svg icon.",
+        "links": [],
+        "text": "Text after an inline svg icon.",
+        "hash": "3cd821602abe29fc",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

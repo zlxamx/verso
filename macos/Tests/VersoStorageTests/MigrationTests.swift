@@ -1,0 +1,164 @@
+// S1-01 / S1-02：表结构与 Electron 版新建的库完全一致；v1/v2 SQL 与 TS 源文件逐字相同；老库升级不动已有表。
+import Foundation
+import GRDB
+import Testing
+import VersoModels
+@testable import VersoStorage
+
+enum StoragePaths {
+  static let macos = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  static let repo = macos.deletingLastPathComponent()
+  static let golden = macos.appending(path: "Tests/Golden")
+
+  static func tempDB() -> String {
+    FileManager.default.temporaryDirectory.appending(path: "verso-test-\(UUID().uuidString).db").path
+  }
+}
+
+struct SchemaObject: Codable, Equatable {
+  var type: String
+  var name: String
+  var tbl_name: String
+  var sql: String?
+}
+
+func schema(_ db: LibraryDatabase) throws -> [SchemaObject] {
+  try db.writer.read { db in
+    try Row.fetchAll(db, sql: "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+      .map { SchemaObject(type: $0["type"], name: $0["name"], tbl_name: $0["tbl_name"], sql: $0["sql"]) }
+  }
+}
+
+@Suite("数据库迁移")
+struct MigrationTests {
+  struct SchemaGolden: Decodable {
+    var userVersion: Int
+    var objects: [SchemaObject]
+  }
+
+  @Test("S1-01：新建空库的表结构与 Electron 版（openDb）逐字相同")
+  func newDatabaseSchema() throws {
+    let golden = try JSONDecoder().decode(SchemaGolden.self, from: Data(contentsOf: StoragePaths.golden.appending(path: "schema/schema.json")))
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == golden.userVersion)
+    #expect(try schema(db) == golden.objects)
+    // 不能有 GRDB 自己的迁移表
+    #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
+  }
+
+  @Test("v1、v2 迁移 SQL 与 src/main/db/migrations.ts 里的模板字符串逐字节相同")
+  func migrationsVerbatim() throws {
+    let ts = try String(contentsOf: StoragePaths.repo.appending(path: "src/main/db/migrations.ts"), encoding: .utf8)
+    let parts = ts.components(separatedBy: "`").enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
+    #expect(parts == Migrations.all)
+  }
+
+  @Test("迁移到最新版本，重复打开不重复执行")
+  func migrateOnce() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == Migrations.all.count)
+    let tables = try db.writer.read { try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") }
+    #expect(tables == ["article_bodies", "articles", "feeds", "folders", "settings", "translations", "usage_log"])
+    try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name) VALUES ('x')") }
+    // 再打开一次：不重跑迁移（重跑 v1 会因为表已存在而失败），数据还在
+    let again = try LibraryDatabase.open(path: path)
+    #expect(try again.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM folders") } == 1)
+  }
+
+  @Test("冷热分表：直接写入 articles.content_html 会自动迁移至 article_bodies 并清空热表字段")
+  func hotColdTrigger() throws {
+    let db = try LibraryDatabase.inMemory()
+    try db.writer.write { db in
+      try db.execute(sql: "INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 0)")
+      try db.execute(
+        sql: "INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g1', 'T1', '<p>Heavy HTML</p>', 0, 0)")
+    }
+    try db.writer.read { db in
+      let v1 = try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1")
+      #expect(v1 == "")
+      let v2 = try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1")
+      #expect(v2 == "<p>Heavy HTML</p>")
+    }
+  }
+
+  @Test("S1-02：v1 老库升级到 v2：正文搬进冷表，其他数据不变，结构与新建库相同")
+  func upgradeFromV1() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    do {
+      let q = try DatabaseQueue(path: path)
+      try q.write { db in
+        try db.execute(sql: Migrations.v1)
+        try db.execute(sql: "PRAGMA user_version = 1")
+        try db.execute(sql: "INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 5)")
+        try db.execute(
+          sql: "INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at, is_read) VALUES (1, 1, 'g', 'T', '<p>x</p>', 7, 8, 1)")
+        try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('app', '{\"theme\":\"dark\"}')")
+      }
+    }
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == 2)
+    let fresh = try LibraryDatabase.inMemory()
+    #expect(try schema(db) == schema(fresh))
+    try db.writer.read { db in
+      let v3 = try String.fetchOne(db, sql: "SELECT content_html FROM article_bodies WHERE article_id = 1")
+      #expect(v3 == "<p>x</p>")
+      let v4 = try String.fetchOne(db, sql: "SELECT content_html FROM articles WHERE id = 1")
+      #expect(v4 == "")
+      let v5 = try Int.fetchOne(db, sql: "SELECT is_read FROM articles WHERE id = 1")
+      #expect(v5 == 1)
+      let v6 = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'app'")
+      #expect(v6 == "{\"theme\":\"dark\"}")
+    }
+  }
+
+  @Test("S1-02：打开已是 v2 的库不改动任何表结构和数据")
+  func openV2Untouched() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let first = try LibraryDatabase.open(path: path)
+    try first.writer.write { db in
+      try db.execute(sql: "INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 5)")
+      try db.execute(sql: "INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g', 'T', '<p>x</p>', 7, 8)")
+    }
+    let before = try schema(first)
+    let dump = try first.writer.read { try Row.fetchAll($0, sql: "SELECT * FROM articles").map(\.description) }
+    let reopened = try LibraryDatabase.open(path: path)
+    #expect(try schema(reopened) == before)
+    #expect(try reopened.writer.read { try Row.fetchAll($0, sql: "SELECT * FROM articles").map(\.description) } == dump)
+  }
+
+  @Test("更高版本的库（由更新的版本创建）不降级、不报错")
+  func newerVersionIsLeftAlone() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let db = try LibraryDatabase.open(path: path)
+    try db.writer.writeWithoutTransaction { try $0.execute(sql: "PRAGMA user_version = 9") }
+    let again = try LibraryDatabase.open(path: path)
+    #expect(try again.userVersion() == 9)
+  }
+
+  @Test("PRAGMA 与 client.ts 相同：WAL、外键、synchronous NORMAL、写连接 busy_timeout 3000")
+  func pragmas() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let db = try LibraryDatabase.open(path: path)
+    // 写连接与 client.ts 相同；GRDB 的读连接池固定用 10 秒等待（WAL 下读不会被写挡住，不影响行为）
+    try db.writer.writeWithoutTransaction { db in
+      let v7 = try String.fetchOne(db, sql: "PRAGMA journal_mode")
+      #expect(v7 == "wal")
+      let v8 = try Int.fetchOne(db, sql: "PRAGMA foreign_keys")
+      #expect(v8 == 1)
+      let v9 = try Int.fetchOne(db, sql: "PRAGMA synchronous")
+      #expect(v9 == 1)
+      let v10 = try Int.fetchOne(db, sql: "PRAGMA temp_store")
+      #expect(v10 == 2)
+      let v11 = try Int.fetchOne(db, sql: "PRAGMA busy_timeout")
+      #expect(v11 == 3000)
+    }
+  }
+}

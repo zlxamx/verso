@@ -1,0 +1,14 @@
+<h2>Release notes &amp; migration guide</h2>
+<p>This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href="https://example.com/issues?q=is%3Aopen&amp;sort=votes">issue tracker</a>.</p>
+<ul>
+  <li>Faster cold start
+    <ul>
+      <li>Lazy-load the plugin registry (saves ~120&nbsp;ms)</li>
+      <li>Cache compiled templates on disk<ol><li>Cache is keyed by <code>sha256(template)</code></li><li>Stale entries are evicted after 7 days</li></ol></li>
+    </ul>
+  </li>
+  <li><p>Wrapped paragraph inside a list item, which some CMSes emit.</p></li>
+  <li>Item with a trailing image <img src="https://example.com/a.png" alt="diagram"></li>
+  <li>OK</li>
+</ul>
+<ol start="3"><li>Third step continues the numbering from the previous list.</li><li>Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>

@@ -1,0 +1,64 @@
+import AppKit
+import SwiftUI
+
+@main
+enum Main {
+  static func main() {
+    if CommandLine.arguments.contains("--self-check") { exit(SelfCheck.run()) }
+    if CommandLine.arguments.contains("--keychain-check") { exit(SelfCheck.keychain()) }
+    VersoApp.main()
+  }
+}
+
+struct VersoApp: App {
+  @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+  @State private var app = AppStore(env: AppEnvironment())
+
+  var body: some Scene {
+    Window("Verso", id: "main") {
+      MainView(app: app)
+        .onAppear {
+          KeyboardShortcuts.shared.install(app)
+          if let path = app.env.smokePath { Task { await Smoke.run(app: app, output: path) } }
+        }
+    }
+    .defaultSize(width: 1280, height: 820)
+    .commands { AppCommands(app: app) }
+
+    Settings {
+      SettingsView(app: app)
+    }
+  }
+}
+
+struct AppCommands: Commands {
+  let app: AppStore
+
+  var body: some Commands {
+    SidebarCommands()
+    CommandGroup(replacing: .newItem) {
+      Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
+      Divider()
+      Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
+      Button("导出 OPML…") { app.exportOPML() }
+      Divider()
+      Button("导出 PDF…") { app.exportPDF() }
+        .keyboardShortcut("e", modifiers: [.command, .shift])
+        .disabled(app.reader.article == nil || app.exportingPDF)
+    }
+    CommandGroup(after: .help) {
+      Button("生成诊断快照") { app.writeDiagnosticSnapshot() }.keyboardShortcut("d", modifiers: [.command, .shift])
+      Button("打开数据目录") { app.openDataDir() }
+    }
+  }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    // 直接执行 .app 里的二进制（make dev）时也要成为前台应用，才能拿到焦点和输入法
+    NSApp.setActivationPolicy(.regular)
+    NSApp.activate()
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}

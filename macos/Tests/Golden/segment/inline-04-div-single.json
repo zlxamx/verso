@@ -1,0 +1,17 @@
+{
+  "input": "<div>A div without double breaks is one block.</div>",
+  "output": {
+    "segmentedHtml": "<div data-block-id=\"b0\">A div without double breaks is one block.</div>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "A div without double breaks is one block.",
+        "links": [],
+        "text": "A div without double breaks is one block.",
+        "hash": "ff5846c87a67731f",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "input": {
+    "file": "sample-jsonfeed.json",
+    "feedUrl": "https://json.example.com/feed.json",
+    "contentType": "application/feed+json",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Minimal JSON Feed",
+    "siteUrl": "https://json.example.com/",
+    "iconUrl": "https://json.example.com/favicon-512.png",
+    "lastUpdatedAt": 1795620600000,
+    "items": [
+      {
+        "guid": "json-item-1",
+        "title": "JSON Feed HTML Item",
+        "url": "https://json.example.com/posts/one",
+        "author": "Carol Dev",
+        "snippet": "Hello from JSON Feed with about link and",
+        "contentHtml": "<p>Hello from JSON Feed with <a href=\"https://json.example.com/about\">about link</a> and <img src=\"https://json.example.com/posts/img/chart.png\"></p>",
+        "wordCount": 8,
+        "publishedAt": 1795620600000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://json.example.com/posts/img/chart.png",
+        "audio": null
+      },
+      {
+        "guid": "json-item-2",
+        "title": "JSON Feed Audio Item",
+        "url": "https://json.example.com/posts/two",
+        "author": null,
+        "snippet": "Plain text episode notes.Second paragraph here.",
+        "contentHtml": "<p>Plain text episode notes.</p><p>Second paragraph here.</p>",
+        "wordCount": 6,
+        "publishedAt": 1795534200000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": {
+          "url": "https://json.example.com/media/ep2.mp3",
+          "durationSec": 185,
+          "coverUrl": "https://json.example.com/favicon-512.png"
+        }
+      }
+    ]
+  }
+}

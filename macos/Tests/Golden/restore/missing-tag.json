@@ -1,0 +1,13 @@
+{
+  "input": {
+    "translated": "看看这个<strong>加粗</strong>链接。",
+    "source": "See <a data-i=\"0\">this <strong>bold</strong> link</a>.",
+    "links": [
+      "https://x.com/a"
+    ]
+  },
+  "output": {
+    "html": "看看这个加粗链接。",
+    "plainFallback": true
+  }
+}

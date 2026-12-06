@@ -1,0 +1,13 @@
+{
+  "version": "https://jsonfeed.org/version/1",
+  "title": "Edge JSON",
+  "home_page_url": "https://edge-json.example.com/",
+  "favicon": "/fav.ico",
+  "items": [
+    { "id": 123, "url": "/posts/1", "title": "Numeric id", "content_text": "Line one\nline two\n\nPara two <not a tag> & \"quotes\"", "date_published": "2026-11-20T10:00:00-05:00", "authors": [{"name": ""}, {"name": "Frank"}] },
+    { "external_url": "https://other.example.com/x", "summary": "Only summary", "date_modified": "2026-11-19T10:00:00Z", "author": {"name": "Gina"}, "image": "/img/a.gif", "banner_image": "/img/b.jpg" },
+    { "title": "", "content_html": "<p>No title</p>", "attachments": [{"url": "/a.png", "mime_type": "image/png"}, {"url": "/a.mp3", "mime_type": "audio/mpeg", "duration_in_seconds": 61.6}] },
+    "not an object",
+    { "id": "dup", "title": "Has html and text", "content_html": "", "content_text": "Fallback text", "date_published": "not a date" }
+  ]
+}

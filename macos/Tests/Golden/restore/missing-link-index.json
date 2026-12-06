@@ -1,0 +1,13 @@
+{
+  "input": {
+    "translated": "<a data-i=\"5\">越界</a>",
+    "source": "<a data-i=\"0\">x</a>",
+    "links": [
+      "https://a.example/"
+    ]
+  },
+  "output": {
+    "html": "越界",
+    "plainFallback": false
+  }
+}

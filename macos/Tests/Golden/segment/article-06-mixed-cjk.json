@@ -1,0 +1,80 @@
+{
+  "input": "<p>这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。</p>\n<p>This paragraph is English but mentions 北京 and 上海 once.</p>\n<p>混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。</p>\n<h2>日本語の見出し</h2>\n<p>Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.</p>\n<p>2026-12-05 · 12:30 — 14:00</p>\n<p>https://example.com/only-a-url</p>\n<p>www.example.org/path</p>\n",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。</p>\n<p data-block-id=\"b1\">This paragraph is English but mentions 北京 and 上海 once.</p>\n<p data-block-id=\"b2\">混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。</p>\n<h2 data-block-id=\"b3\">日本語の見出し</h2>\n<p data-block-id=\"b4\">Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.</p>\n<p data-block-id=\"b5\">2026-12-05 · 12:30 — 14:00</p>\n<p data-block-id=\"b6\">https://example.com/only-a-url</p>\n<p data-block-id=\"b7\">www.example.org/path</p>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。",
+        "links": [],
+        "text": "这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。",
+        "hash": "33d83a2ef6faecd2",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b1",
+        "source": "This paragraph is English but mentions 北京 and 上海 once.",
+        "links": [],
+        "text": "This paragraph is English but mentions 北京 and 上海 once.",
+        "hash": "def6d068fc1e0f49",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。",
+        "links": [],
+        "text": "混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。",
+        "hash": "3d32ef81f2b353e5",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b3",
+        "source": "日本語の見出し",
+        "links": [],
+        "text": "日本語の見出し",
+        "hash": "7bb1bfcf2ff789d2",
+        "kind": "heading",
+        "skipped": true
+      },
+      {
+        "id": "b4",
+        "source": "Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.",
+        "links": [],
+        "text": "Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.",
+        "hash": "184c1755130e02c3",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "2026-12-05 · 12:30 — 14:00",
+        "links": [],
+        "text": "2026-12-05 · 12:30 — 14:00",
+        "hash": "f14c20ede190fca3",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b6",
+        "source": "https://example.com/only-a-url",
+        "links": [],
+        "text": "https://example.com/only-a-url",
+        "hash": "1acde41b4056c888",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b7",
+        "source": "www.example.org/path",
+        "links": [],
+        "text": "www.example.org/path",
+        "hash": "0b74110d4ec94cf2",
+        "kind": "text",
+        "skipped": true
+      }
+    ]
+  }
+}

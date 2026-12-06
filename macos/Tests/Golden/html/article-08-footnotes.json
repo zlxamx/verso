@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<article><header><h1>On the economics of caching</h1><p class=\"byline\">By A. Writer · 12 min read</p></header>\n<section><p>Caches trade memory for time.<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote-ref\">1</a></sup> The trade is rarely free.<sup id=\"fnref:2\"><a href=\"#fn:2\">2</a></sup></p>\n<p>Consider the <abbr title=\"least recently used\">LRU</abbr> policy, the <mark>default</mark> in most libraries, and its <span class=\"smallcaps\">surprising</span> failure modes.</p>\n<hr>\n<aside><p>Sidebar: an aside paragraph that some themes render in the margin.</p></aside>\n</section>\n<footer><div class=\"footnotes\"><ol><li id=\"fn:1\"><p>See Belady (1966) for the optimal policy.&nbsp;<a href=\"#fnref:1\" class=\"reversefootnote\">&#8617;</a></p></li><li id=\"fn:2\"><p>Memory is cheap; <em>cache misses</em> are not.&nbsp;<a href=\"#fnref:2\">&#8617;</a></p></li></ol></div></footer></article>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<article><header><h1>On the economics of caching</h1><p class=\"byline\">By A. Writer · 12 min read</p></header>\n<section><p>Caches trade memory for time.<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote-ref\">1</a></sup> The trade is rarely free.<sup id=\"fnref:2\"><a href=\"#fn:2\">2</a></sup></p>\n<p>Consider the <abbr title=\"least recently used\">LRU</abbr> policy, the <mark>default</mark> in most libraries, and its <span class=\"smallcaps\">surprising</span> failure modes.</p>\n<hr>\n<aside><p>Sidebar: an aside paragraph that some themes render in the margin.</p></aside>\n</section>\n<footer><div class=\"footnotes\"><ol><li id=\"fn:1\"><p>See Belady (1966) for the optimal policy.&#160;<a href=\"#fnref:1\" class=\"reversefootnote\">↩</a></p></li><li id=\"fn:2\"><p>Memory is cheap; <em>cache misses</em> are not.&#160;<a href=\"#fnref:2\">↩</a></p></li></ol></div></footer></article>\n",
+    "plainText": "On the economics of cachingBy A. Writer · 12 min read Caches trade memory for time.1 The trade is rarely free.2 Consider the LRU policy, the default in most libraries, and its surprising failure modes. Sidebar: an aside paragraph that some themes render in the margin. See Belady (1966) for the optimal policy. ↩Memory is cheap; cache misses are not. ↩",
+    "snippet": "On the economics of cachingBy A. Writer · 12 min read Caches trade memory for time.1 The trade is rarely free.2 Consider the LRU policy, the default in most libraries, and its surprising failure modes",
+    "wordCount": 61,
+    "firstImageUrl": null
+  }
+}

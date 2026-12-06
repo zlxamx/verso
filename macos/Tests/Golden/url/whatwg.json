@@ -1,0 +1,916 @@
+[
+  {
+    "input": "https://example.com",
+    "base": null,
+    "output": {
+      "href": "https://example.com/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "example.com",
+      "hostname": "example.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://example.com"
+    }
+  },
+  {
+    "input": "HTTP://Example.COM:443/a/../b c?q=ä#x",
+    "base": null,
+    "output": {
+      "href": "http://example.com:443/b%20c?q=%C3%A4#x",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "example.com:443",
+      "hostname": "example.com",
+      "port": "443",
+      "pathname": "/b%20c",
+      "search": "?q=%C3%A4",
+      "hash": "#x",
+      "origin": "http://example.com:443"
+    }
+  },
+  {
+    "input": "https://example.com:443/",
+    "base": null,
+    "output": {
+      "href": "https://example.com/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "example.com",
+      "hostname": "example.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://example.com"
+    }
+  },
+  {
+    "input": "http://example.com:80",
+    "base": null,
+    "output": {
+      "href": "http://example.com/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "example.com",
+      "hostname": "example.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://example.com"
+    }
+  },
+  {
+    "input": "../img.png",
+    "base": "https://ex.com/a/b/c",
+    "output": {
+      "href": "https://ex.com/a/img.png",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "ex.com",
+      "hostname": "ex.com",
+      "port": "",
+      "pathname": "/a/img.png",
+      "search": "",
+      "hash": "",
+      "origin": "https://ex.com"
+    }
+  },
+  {
+    "input": "//cdn.x.com/a",
+    "base": "http://y.com/",
+    "output": {
+      "href": "http://cdn.x.com/a",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "cdn.x.com",
+      "hostname": "cdn.x.com",
+      "port": "",
+      "pathname": "/a",
+      "search": "",
+      "hash": "",
+      "origin": "http://cdn.x.com"
+    }
+  },
+  {
+    "input": "?q=1",
+    "base": "https://a.com/p/x?y#z",
+    "output": {
+      "href": "https://a.com/p/x?q=1",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/p/x",
+      "search": "?q=1",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "#f",
+    "base": "https://a.com/p",
+    "output": {
+      "href": "https://a.com/p#f",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/p",
+      "search": "",
+      "hash": "#f",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "",
+    "base": "https://a.com/p?q#h",
+    "output": {
+      "href": "https://a.com/p?q",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/p",
+      "search": "?q",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "/abs/./x/../y",
+    "base": "https://a.com/p/q",
+    "output": {
+      "href": "https://a.com/abs/y",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/abs/y",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "javascript:alert(1)",
+    "base": null,
+    "output": {
+      "href": "javascript:alert(1)",
+      "protocol": "javascript:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "alert(1)",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "mailto:a@b.c",
+    "base": null,
+    "output": {
+      "href": "mailto:a@b.c",
+      "protocol": "mailto:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "a@b.c",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "data:text/plain,hi",
+    "base": null,
+    "output": {
+      "href": "data:text/plain,hi",
+      "protocol": "data:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "text/plain,hi",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "https://bücher.de/über",
+    "base": null,
+    "output": {
+      "href": "https://xn--bcher-kva.de/%C3%BCber",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "xn--bcher-kva.de",
+      "hostname": "xn--bcher-kva.de",
+      "port": "",
+      "pathname": "/%C3%BCber",
+      "search": "",
+      "hash": "",
+      "origin": "https://xn--bcher-kva.de"
+    }
+  },
+  {
+    "input": "http://0x7f.1/",
+    "base": null,
+    "output": {
+      "href": "http://127.0.0.1/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "127.0.0.1",
+      "hostname": "127.0.0.1",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://127.0.0.1"
+    }
+  },
+  {
+    "input": "http://192.168.0.257/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "http://[::1]:8080/",
+    "base": null,
+    "output": {
+      "href": "http://[::1]:8080/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "[::1]:8080",
+      "hostname": "[::1]",
+      "port": "8080",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://[::1]:8080"
+    }
+  },
+  {
+    "input": "http://[2001:db8:0:0:0:0:2:1]/",
+    "base": null,
+    "output": {
+      "href": "http://[2001:db8::2:1]/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "[2001:db8::2:1]",
+      "hostname": "[2001:db8::2:1]",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://[2001:db8::2:1]"
+    }
+  },
+  {
+    "input": "foo",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "foo",
+    "base": "https://a.com/b/",
+    "output": {
+      "href": "https://a.com/b/foo",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/b/foo",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com/p?x y'z",
+    "base": null,
+    "output": {
+      "href": "https://a.com/p?x%20y%27z",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/p",
+      "search": "?x%20y%27z",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "http://a b.com/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://user:pa ss@a.com/",
+    "base": null,
+    "output": {
+      "href": "https://user:pa%20ss@a.com/",
+      "protocol": "https:",
+      "username": "user",
+      "password": "pa%20ss",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "  https://a.com/\t\nx  ",
+    "base": null,
+    "output": {
+      "href": "https://a.com/x",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/x",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https:\\\\a.com\\b\\c",
+    "base": null,
+    "output": {
+      "href": "https://a.com/b/c",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/b/c",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com/%2e%2E/b",
+    "base": null,
+    "output": {
+      "href": "https://a.com/b",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/b",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com/a%zz",
+    "base": null,
+    "output": {
+      "href": "https://a.com/a%zz",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/a%zz",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com:65536/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://a.com:0080/",
+    "base": null,
+    "output": {
+      "href": "https://a.com:80/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com:80",
+      "hostname": "a.com",
+      "port": "80",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com:80"
+    }
+  },
+  {
+    "input": "file:///Users/x/a b.txt",
+    "base": null,
+    "output": {
+      "href": "file:///Users/x/a%20b.txt",
+      "protocol": "file:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "/Users/x/a%20b.txt",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "urn:uuid:atom-entry-1",
+    "base": null,
+    "output": {
+      "href": "urn:uuid:atom-entry-1",
+      "protocol": "urn:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "uuid:atom-entry-1",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "tag:edge,2026:1",
+    "base": null,
+    "output": {
+      "href": "tag:edge,2026:1",
+      "protocol": "tag:",
+      "username": "",
+      "password": "",
+      "host": "",
+      "hostname": "",
+      "port": "",
+      "pathname": "edge,2026:1",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "https://a.com/p?q=1 2#frag ment",
+    "base": null,
+    "output": {
+      "href": "https://a.com/p?q=1%202#frag%20ment",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/p",
+      "search": "?q=1%202",
+      "hash": "#frag%20ment",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://EXAMPLE.com./",
+    "base": null,
+    "output": {
+      "href": "https://example.com./",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "example.com.",
+      "hostname": "example.com.",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://example.com."
+    }
+  },
+  {
+    "input": "https://a.com/😀?😀#😀",
+    "base": null,
+    "output": {
+      "href": "https://a.com/%F0%9F%98%80?%F0%9F%98%80#%F0%9F%98%80",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/%F0%9F%98%80",
+      "search": "?%F0%9F%98%80",
+      "hash": "#%F0%9F%98%80",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "relative/path.html",
+    "base": "https://edge.example.com/feed",
+    "output": {
+      "href": "https://edge.example.com/relative/path.html",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "edge.example.com",
+      "hostname": "edge.example.com",
+      "port": "",
+      "pathname": "/relative/path.html",
+      "search": "",
+      "hash": "",
+      "origin": "https://edge.example.com"
+    }
+  },
+  {
+    "input": "/2026/11/second?ref=rss&x=1",
+    "base": "https://rdf.example.com/",
+    "output": {
+      "href": "https://rdf.example.com/2026/11/second?ref=rss&x=1",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "rdf.example.com",
+      "hostname": "rdf.example.com",
+      "port": "",
+      "pathname": "/2026/11/second",
+      "search": "?ref=rss&x=1",
+      "hash": "",
+      "origin": "https://rdf.example.com"
+    }
+  },
+  {
+    "input": "https://edge.example.com/a b/ü?q=1 2#frag",
+    "base": null,
+    "output": {
+      "href": "https://edge.example.com/a%20b/%C3%BC?q=1%202#frag",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "edge.example.com",
+      "hostname": "edge.example.com",
+      "port": "",
+      "pathname": "/a%20b/%C3%BC",
+      "search": "?q=1%202",
+      "hash": "#frag",
+      "origin": "https://edge.example.com"
+    }
+  },
+  {
+    "input": "http://Edge.Example.COM:80/blog/../",
+    "base": null,
+    "output": {
+      "href": "http://edge.example.com/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "edge.example.com",
+      "hostname": "edge.example.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://edge.example.com"
+    }
+  },
+  {
+    "input": "https://例子.测试/图.png",
+    "base": null,
+    "output": {
+      "href": "https://xn--fsqu00a.xn--0zwm56d/%E5%9B%BE.png",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "xn--fsqu00a.xn--0zwm56d",
+      "hostname": "xn--fsqu00a.xn--0zwm56d",
+      "port": "",
+      "pathname": "/%E5%9B%BE.png",
+      "search": "",
+      "hash": "",
+      "origin": "https://xn--fsqu00a.xn--0zwm56d"
+    }
+  },
+  {
+    "input": "/路径/ü?q=a b",
+    "base": "https://x.example.com/dir/",
+    "output": {
+      "href": "https://x.example.com/%E8%B7%AF%E5%BE%84/%C3%BC?q=a%20b",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "x.example.com",
+      "hostname": "x.example.com",
+      "port": "",
+      "pathname": "/%E8%B7%AF%E5%BE%84/%C3%BC",
+      "search": "?q=a%20b",
+      "hash": "",
+      "origin": "https://x.example.com"
+    }
+  },
+  {
+    "input": "https://a.com/a/b",
+    "base": "not a url",
+    "output": null
+  },
+  {
+    "input": "wss://h.com:443/x",
+    "base": null,
+    "output": {
+      "href": "wss://h.com/x",
+      "protocol": "wss:",
+      "username": "",
+      "password": "",
+      "host": "h.com",
+      "hostname": "h.com",
+      "port": "",
+      "pathname": "/x",
+      "search": "",
+      "hash": "",
+      "origin": "wss://h.com"
+    }
+  },
+  {
+    "input": "ftp://h.com:21/x",
+    "base": null,
+    "output": {
+      "href": "ftp://h.com/x",
+      "protocol": "ftp:",
+      "username": "",
+      "password": "",
+      "host": "h.com",
+      "hostname": "h.com",
+      "port": "",
+      "pathname": "/x",
+      "search": "",
+      "hash": "",
+      "origin": "ftp://h.com"
+    }
+  },
+  {
+    "input": "HTTPS://A.COM/%7Efoo",
+    "base": null,
+    "output": {
+      "href": "https://a.com/%7Efoo",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/%7Efoo",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com/?%41",
+    "base": null,
+    "output": {
+      "href": "https://a.com/?%41",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "?%41",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a..com/",
+    "base": null,
+    "output": {
+      "href": "https://a..com/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a..com",
+      "hostname": "a..com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a..com"
+    }
+  },
+  {
+    "input": "https://-a.com/",
+    "base": null,
+    "output": {
+      "href": "https://-a.com/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "-a.com",
+      "hostname": "-a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://-a.com"
+    }
+  },
+  {
+    "input": "https://a_b.com/",
+    "base": null,
+    "output": {
+      "href": "https://a_b.com/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a_b.com",
+      "hostname": "a_b.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a_b.com"
+    }
+  },
+  {
+    "input": "https://a.com/<>\"`{}|^",
+    "base": null,
+    "output": {
+      "href": "https://a.com/%3C%3E%22%60%7B%7D|%5E",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/%3C%3E%22%60%7B%7D|%5E",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "http://1.2.3/",
+    "base": null,
+    "output": {
+      "href": "http://1.2.0.3/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "1.2.0.3",
+      "hostname": "1.2.0.3",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://1.2.0.3"
+    }
+  },
+  {
+    "input": "http://4294967295/",
+    "base": null,
+    "output": {
+      "href": "http://255.255.255.255/",
+      "protocol": "http:",
+      "username": "",
+      "password": "",
+      "host": "255.255.255.255",
+      "hostname": "255.255.255.255",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "http://255.255.255.255"
+    }
+  },
+  {
+    "input": "http://4294967296/",
+    "base": null,
+    "output": null
+  },
+  {
+    "input": "https://a.com#",
+    "base": null,
+    "output": {
+      "href": "https://a.com/#",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com?",
+    "base": null,
+    "output": {
+      "href": "https://a.com/?",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "https://a.com/?#",
+    "base": null,
+    "output": {
+      "href": "https://a.com/?#",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "a.com",
+      "hostname": "a.com",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://a.com"
+    }
+  },
+  {
+    "input": "sc://ñ.com/x",
+    "base": null,
+    "output": {
+      "href": "sc://%C3%B1.com/x",
+      "protocol": "sc:",
+      "username": "",
+      "password": "",
+      "host": "%C3%B1.com",
+      "hostname": "%C3%B1.com",
+      "port": "",
+      "pathname": "/x",
+      "search": "",
+      "hash": "",
+      "origin": "null"
+    }
+  },
+  {
+    "input": "https://xn--bcher-kva.de/",
+    "base": null,
+    "output": {
+      "href": "https://xn--bcher-kva.de/",
+      "protocol": "https:",
+      "username": "",
+      "password": "",
+      "host": "xn--bcher-kva.de",
+      "hostname": "xn--bcher-kva.de",
+      "port": "",
+      "pathname": "/",
+      "search": "",
+      "hash": "",
+      "origin": "https://xn--bcher-kva.de"
+    }
+  }
+]

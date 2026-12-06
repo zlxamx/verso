@@ -1,0 +1,12 @@
+<h3>Rotary position embeddings</h3>
+<p>Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href="https://arxiv.org/abs/2104.09864">RoFormer paper</a>.</p>
+<pre><code class="language-python">def apply_rope(q, k, pos):
+    # rotate pairs of dims
+    cos, sin = freqs(pos)
+    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin
+</code></pre>
+<p>The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>
+<pre>plain pre block
+  with <b>bold</b> inside and   multiple   spaces</pre>
+<div class="highlight"><pre><span class="k">import</span> torch</pre></div>
+<p>x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>

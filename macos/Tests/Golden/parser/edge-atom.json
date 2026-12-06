@@ -1,0 +1,60 @@
+{
+  "input": {
+    "file": "edge-atom.xml",
+    "feedUrl": "https://edge-atom.example.com/feed.atom",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Edge Atom",
+    "siteUrl": "https://edge-atom.example.com/feed.atom",
+    "iconUrl": "https://edge-atom.example.com/logo.png",
+    "lastUpdatedAt": 1795248000000,
+    "items": [
+      {
+        "guid": "tag:edge-atom,2026:1",
+        "title": "Escaped <em>title</em>",
+        "url": "https://edge-atom.example.com/1",
+        "author": "Eve",
+        "snippet": "XHTML here & there.content",
+        "contentHtml": "<div type=\"xhtml\"><div xmlns=\"http://www.w3.org/1999/xhtml\"><p>XHTML  here &amp; there.<b>content</b></p></div></div>",
+        "wordCount": 4,
+        "publishedAt": 1795248000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": {
+          "url": "https://edge-atom.example.com/ep1.mp3",
+          "durationSec": null,
+          "coverUrl": "https://edge-atom.example.com/logo.png"
+        }
+      },
+      {
+        "guid": "https://edge-atom.example.com/2",
+        "title": "No id, link only",
+        "url": "https://edge-atom.example.com/2",
+        "author": null,
+        "snippet": "Summary text only, plain.",
+        "contentHtml": "Summary text only, plain.",
+        "wordCount": 4,
+        "publishedAt": 1795168800000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "tag:edge-atom,2026:3",
+        "title": "Enclosure image",
+        "url": "https://edge-atom.example.com/cover.png",
+        "author": null,
+        "snippet": "Escaped html body",
+        "contentHtml": "<p>Escaped html body</p>",
+        "wordCount": 3,
+        "publishedAt": 1795082400000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://edge-atom.example.com/cover.png",
+        "audio": null
+      }
+    ]
+  }
+}

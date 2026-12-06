@@ -1,0 +1,43 @@
+{
+  "input": {
+    "file": "rss1-rdf.xml",
+    "feedUrl": "https://rdf.example.com/index.rdf",
+    "contentType": "application/rdf+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "RDF Site Summary",
+    "siteUrl": "https://rdf.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": 1795131000000,
+    "items": [
+      {
+        "guid": "https://rdf.example.com/2026/11/first",
+        "title": "First RDF item",
+        "url": "https://rdf.example.com/2026/11/first",
+        "author": "Daisy",
+        "snippet": "Plain escaped description & more.",
+        "contentHtml": "Plain <b>escaped</b> description &amp; more.",
+        "wordCount": 5,
+        "publishedAt": 1795131000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "https://rdf.example.com/2026/11/second?ref=rss&x=1",
+        "title": "Second RDF item",
+        "url": "https://rdf.example.com/2026/11/second?ref=rss&x=1",
+        "author": null,
+        "snippet": "Encoded about 中文内容测试。",
+        "contentHtml": "<p>Encoded <a href=\"https://rdf.example.com/2026/about\">about</a> 中文内容测试。</p>",
+        "wordCount": 6,
+        "publishedAt": 1795046400000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

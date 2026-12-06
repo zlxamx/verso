@@ -1,0 +1,75 @@
+// 单键快捷键（S2-14，与 Electron 版 App.tsx 的 useGlobalHotkeys 相同）：
+// J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览、空格/⇧空格 翻页、Esc 退出速览、Enter 速览里打开。
+// 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
+
+import AppKit
+
+@MainActor
+final class KeyboardShortcuts {
+  static let shared = KeyboardShortcuts()
+  weak var app: AppStore?
+  weak var mainWindow: NSWindow?
+  private var monitor: Any?
+
+  func install(_ app: AppStore) {
+    self.app = app
+    guard monitor == nil else { return }
+    // 本地事件监视器总在主线程回调
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      nonisolated(unsafe) let e = event
+      return MainActor.assumeIsolated { KeyboardShortcuts.shared.handle(e) } ? nil : event
+    }
+  }
+
+  /// 返回 true = 已处理（吞掉这个按键）
+  private func handle(_ e: NSEvent) -> Bool {
+    guard let app, let window = e.window, window === mainWindow, window.attachedSheet == nil else { return false }
+    let mods = e.modifierFlags.intersection([.command, .control, .option])
+    guard mods.isEmpty else { return false }
+    if app.image != nil {
+      if e.keyCode == 53 { app.image = nil }   // Esc
+      return e.keyCode == 53
+    }
+    if isTyping(in: window) { return false }
+    return dispatch(e, app)
+  }
+
+  /// 焦点在文本输入（NSTextView 是输入框的字段编辑器，含输入法组字）时不拦截
+  private func isTyping(in window: NSWindow) -> Bool {
+    let r = window.firstResponder
+    return r is NSText || r is NSTextField || (r as? any NSTextInputClient)?.hasMarkedText() == true
+  }
+
+  private func dispatch(_ e: NSEvent, _ app: AppStore) -> Bool {
+    let list = app.list
+    let current = list.selectedId
+    switch e.keyCode {
+    case 53:   // Esc：退出速览
+      guard app.skimMode else { return false }
+      app.toggleSkim()
+      return true
+    case 36, 76:   // Enter：速览里打开选中的文章
+      guard app.skimMode, current != nil else { return false }
+      app.skimMode = false
+      return true
+    case 49:   // 空格 / ⇧空格：正文翻页
+      guard current != nil, !app.skimMode else { return false }
+      app.reader.scrollPage(up: e.modifierFlags.contains(.shift))
+      return true
+    default: break
+    }
+    switch e.charactersIgnoringModifiers?.lowercased() {
+    case "j": list.navigate(1)
+    case "k": list.navigate(-1)
+    case "m": if let id = current { list.toggleRead(id) } else { return false }
+    case "s": if let id = current { list.toggleStar(id) } else { return false }
+    case "v": if let id = current { app.openArticleExternal(id) } else { return false }
+    case "e": app.editCurrentFeed()
+    case "r": app.refresh()
+    case "[": app.toggleSidebar()
+    case "l": app.toggleSkim()
+    default: return false
+    }
+    return true
+  }
+}

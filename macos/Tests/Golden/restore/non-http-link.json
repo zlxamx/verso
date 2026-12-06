@@ -1,0 +1,13 @@
+{
+  "input": {
+    "translated": "点<a data-i=\"0\">这里</a>",
+    "source": "Click <a data-i=\"0\">here</a>",
+    "links": [
+      "javascript:alert(1)"
+    ]
+  },
+  "output": {
+    "html": "点这里",
+    "plainFallback": false
+  }
+}

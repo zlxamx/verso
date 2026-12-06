@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>中文混排 English words here，还有标点。</p><p>第二段 second</p>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p>中文混排 English words here，还有标点。</p><p>第二段 second</p>",
+    "plainText": "中文混排 English words here，还有标点。第二段 second",
+    "snippet": "中文混排 English words here，还有标点。第二段 second",
+    "wordCount": 11,
+    "firstImageUrl": null
+  }
+}

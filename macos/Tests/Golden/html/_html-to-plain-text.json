@@ -1,0 +1,98 @@
+[
+  {
+    "input": "<p><a href=\"../a\">a</a> <img src=\"img/b.png\"> <video poster=\"/p.jpg\" src=\"v.mp4\"></video><a href=\"mailto:x@y.z\">m</a><a href=\"#t\">t</a><a href=\"javascript:void(0)\">j</a></p>",
+    "output": "a mtj"
+  },
+  {
+    "input": "<img src=\"a.jpg\" srcset=\"https://substackcdn.com/image/fetch/$s_!x!,w_424,c_limit/a.jpg 424w, /b.jpg 2x, c.jpg\">",
+    "output": ""
+  },
+  {
+    "input": "<p><img src=\"/rel.png\"> body</p>",
+    "output": "body"
+  },
+  {
+    "input": "<p><img src=\"/rel.png\"> body</p>",
+    "output": "body"
+  },
+  {
+    "input": "",
+    "output": ""
+  },
+  {
+    "input": "",
+    "output": ""
+  },
+  {
+    "input": "<p>Tom &amp; Jerry &lt;3 &quot;q&quot; &#169; &nbsp;nbsp&nbsp; &hellip; it's</p>",
+    "output": "Tom & Jerry <3 \"q\" © nbsp … it's"
+  },
+  {
+    "input": "<p>中文混排 English words here，还有标点。</p><p>第二段 second</p>",
+    "output": "中文混排 English words here，还有标点。第二段 second"
+  },
+  {
+    "input": "<img src=\"/t1.png\" width=\"1\" height=\"1\"><img src=\"/t2.png\" style=\"width:0px;height:0px\"><img src=\"/a.gif\"><img src=\"data:image/png;base64,AA\"><img src=\"/real.jpg\">",
+    "output": ""
+  },
+  {
+    "input": "<img src=\"/real.jpg\"><p>t</p>",
+    "output": "t"
+  },
+  {
+    "input": "<p>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀 tail</p>",
+    "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀 tail"
+  },
+  {
+    "input": "<p>  a \n\n b\t c  </p>\n<div> d </div>",
+    "output": "a b c d"
+  },
+  {
+    "input": "<p>keep</p><script>var x = \"<b>\"</script><style>p{}</style>",
+    "output": "keepvar x = \"<b>\"p{}"
+  },
+  {
+    "input": "<p>one<p>two<ul><li>three<li>four</ul><table><tr><td>cell</td></tr></table>",
+    "output": "onetwothreefourcell"
+  },
+  {
+    "input": "<p class=\"a\" data-x='1\"2' hidden>attr</p><input disabled value=\"v\"><br/><hr>",
+    "output": "attr"
+  },
+  {
+    "input": "<a href=\"/路径/ü?q=a b\">u</a><img src=\"https://例子.测试/图.png\">",
+    "output": "u"
+  },
+  {
+    "input": "<h2>Release notes &amp; migration guide</h2>\n<p>This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href=\"https://example.com/issues?q=is%3Aopen&amp;sort=votes\">issue tracker</a>.</p>\n<ul>\n  <li>Faster cold start\n    <ul>\n      <li>Lazy-load the plugin registry (saves ~120&nbsp;ms)</li>\n      <li>Cache compiled templates on disk<ol><li>Cache is keyed by <code>sha256(template)</code></li><li>Stale entries are evicted after 7 days</li></ol></li>\n    </ul>\n  </li>\n  <li><p>Wrapped paragraph inside a list item, which some CMSes emit.</p></li>\n  <li>Item with a trailing image <img src=\"https://example.com/a.png\" alt=\"diagram\"></li>\n  <li>OK</li>\n</ul>\n<ol start=\"3\"><li>Third step continues the numbering from the previous list.</li><li>Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>\n",
+    "output": "Release notes & migration guide This release focuses on startup time and a handful of long-standing bugs reported on the issue tracker. Faster cold start Lazy-load the plugin registry (saves ~120 ms) Cache compiled templates on diskCache is keyed by sha256(template)Stale entries are evicted after 7 days Wrapped paragraph inside a list item, which some CMSes emit. Item with a trailing image OK Third step continues the numbering from the previous list.Fourth step mentions emphasis, italics and bold text."
+  },
+  {
+    "input": "<p>The interview opened with a long quote that is worth reading in full.</p>\n<blockquote><p>“We didn’t set out to build a database,” she said. “We set out to stop losing data.”</p><p>The second paragraph of the quote continues — with an em dash — and a footnote.<sup><a href=\"#fn1\" id=\"ref1\">1</a></sup></p></blockquote>\n<blockquote>A bare quote without paragraphs, spanning a single line of text.</blockquote>\n<blockquote>Lead text of a quote<blockquote><p>A nested quote inside the outer one.</p></blockquote>and some tail text after it.</blockquote>\n<blockquote class=\"twitter-tweet\"><p lang=\"en\" dir=\"ltr\">Shipping today 🚀 <a href=\"https://t.co/abc\">pic.twitter.com/abc</a></p>&mdash; Someone (@someone) <a href=\"https://twitter.com/someone/status/1\">May 1, 2026</a></blockquote>\n<p id=\"fn1\">1. The footnote text, which should be translated like a normal paragraph.</p>\n",
+    "output": "The interview opened with a long quote that is worth reading in full. “We didn’t set out to build a database,” she said. “We set out to stop losing data.”The second paragraph of the quote continues — with an em dash — and a footnote.1 A bare quote without paragraphs, spanning a single line of text. Lead text of a quoteA nested quote inside the outer one.and some tail text after it. Shipping today 🚀 pic.twitter.com/abc— Someone (@someone) May 1, 2026 1. The footnote text, which should be translated like a normal paragraph."
+  },
+  {
+    "input": "<div class=\"post-body\">First paragraph of an old Blogger post, written in 2009.<br>It continues on the same paragraph after a single break.<br><br>Second paragraph after a double break, with a <a href=\"http://old.example.com/link\">link</a>.<br />\n<br />\n<div style=\"text-align:center\"><img src=\"http://old.example.com/photo.jpg\" width=\"400\"></div><br>\nThird paragraph after the centered image.<br><br><div>A nested div with enough text to be its own block of content.</div>\nTrailing loose text at the end of the container.</div>\n<div>Short</div>\n<div><span>Text wrapped in spans only, long enough to count as a block.</span><br/><span>Second line.</span></div>\n",
+    "output": "First paragraph of an old Blogger post, written in 2009.It continues on the same paragraph after a single break.Second paragraph after a double break, with a link. Third paragraph after the centered image.A nested div with enough text to be its own block of content. Trailing loose text at the end of the container. Short Text wrapped in spans only, long enough to count as a block.Second line."
+  },
+  {
+    "input": "<h3>Rotary position embeddings</h3>\n<p>Call <code>apply_rope(q, k, pos)</code> before computing attention scores; see the <a href=\"https://arxiv.org/abs/2104.09864\">RoFormer paper</a>.</p>\n<pre><code class=\"language-python\">def apply_rope(q, k, pos):\n    # rotate pairs of dims\n    cos, sin = freqs(pos)\n    return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin\n</code></pre>\n<p>The shape of <code>q</code> is <code>[batch, heads, seq, dim]</code>. Note that <code>&lt;T&gt;</code> generics &amp; entities survive.</p>\n<pre>plain pre block\n  with <b>bold</b> inside and   multiple   spaces</pre>\n<div class=\"highlight\"><pre><span class=\"k\">import</span> torch</pre></div>\n<p>x<sub>i</sub> and e = mc<sup>2</sup> are written with sub and sup tags in this sentence.</p>\n",
+    "output": "Rotary position embeddings Call apply_rope(q, k, pos) before computing attention scores; see the RoFormer paper. def apply_rope(q, k, pos): # rotate pairs of dims cos, sin = freqs(pos) return q * cos + rotate(q) * sin, k * cos + rotate(k) * sin The shape of q is [batch, heads, seq, dim]. Note that <T> generics & entities survive. plain pre block with bold inside and multiple spaces import torch xi and e = mc2 are written with sub and sup tags in this sentence."
+  },
+  {
+    "input": "<p>The benchmark results are summarised in the table below.</p>\n<table>\n<thead><tr><th>Model</th><th>Params</th><th>Score on the reasoning suite</th></tr></thead>\n<tbody>\n<tr><td>Small baseline model</td><td>1.3B</td><td>42.1</td></tr>\n<tr><td><a href=\"https://example.com/m\">Medium model</a> with <em>extra</em> data</td><td>7B</td><td>58.7</td></tr>\n<tr><td>Cell with a paragraph<p>Inner paragraph inside a table cell.</p></td><td>—</td><td>n/a</td></tr>\n</tbody>\n</table>\n<dl><dt>Throughput</dt><dd>Tokens generated per second on a single GPU.</dd><dt>Latency</dt><dd>Time to first token, measured at the client.</dd></dl>\n<figure><img src=\"https://example.com/chart.png\" srcset=\"https://example.com/chart.png 1x, https://example.com/chart@2x.png 2x\"><figcaption>Figure 1: Scores improve with model size, as expected.</figcaption></figure>\n",
+    "output": "The benchmark results are summarised in the table below. ModelParamsScore on the reasoning suite Small baseline model1.3B42.1 Medium model with extra data7B58.7 Cell with a paragraphInner paragraph inside a table cell.—n/a ThroughputTokens generated per second on a single GPU.LatencyTime to first token, measured at the client. Figure 1: Scores improve with model size, as expected."
+  },
+  {
+    "input": "<p>这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。</p>\n<p>This paragraph is English but mentions 北京 and 上海 once.</p>\n<p>混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。</p>\n<h2>日本語の見出し</h2>\n<p>Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.</p>\n<p>2026-12-05 · 12:30 — 14:00</p>\n<p>https://example.com/only-a-url</p>\n<p>www.example.org/path</p>\n",
+    "output": "这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。 This paragraph is English but mentions 北京 and 上海 once. 混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。 日本語の見出し Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line. 2026-12-05 · 12:30 — 14:00 https://example.com/only-a-url www.example.org/path"
+  },
+  {
+    "input": "<p><img src=\"https://example.com/hero.jpg\" alt=\"Hero image\"></p>\n<p><a href=\"https://example.com/full.jpg\"><img src=\"https://example.com/thumb.jpg\"></a></p>\n<figure class=\"wp-block-image\"><img src=\"https://example.com/x.webp\"></figure>\n<picture><source srcset=\"https://example.com/a.avif\" type=\"image/avif\"><img src=\"https://example.com/a.jpg\"></picture>\n<p>A caption-like sentence that sits between two images in the post.</p>\n<p><video src=\"https://example.com/v.mp4\" controls></video></p>\n<iframe src=\"https://www.youtube.com/embed/xyz\" width=\"560\" height=\"315\"></iframe>\n<p><svg width=\"10\" height=\"10\"><circle r=\"5\"></circle></svg> Text after an inline svg icon.</p>\n<script>window.evil = 1</script><style>p { color: red }</style><noscript>Enable JS to see this.</noscript>\n",
+    "output": "A caption-like sentence that sits between two images in the post. Text after an inline svg icon. window.evil = 1p { color: red }Enable JS to see this."
+  },
+  {
+    "input": "<article><header><h1>On the economics of caching</h1><p class=\"byline\">By A. Writer · 12 min read</p></header>\n<section><p>Caches trade memory for time.<sup id=\"fnref:1\"><a href=\"#fn:1\" class=\"footnote-ref\">1</a></sup> The trade is rarely free.<sup id=\"fnref:2\"><a href=\"#fn:2\">2</a></sup></p>\n<p>Consider the <abbr title=\"least recently used\">LRU</abbr> policy, the <mark>default</mark> in most libraries, and its <span class=\"smallcaps\">surprising</span> failure modes.</p>\n<hr>\n<aside><p>Sidebar: an aside paragraph that some themes render in the margin.</p></aside>\n</section>\n<footer><div class=\"footnotes\"><ol><li id=\"fn:1\"><p>See Belady (1966) for the optimal policy.&nbsp;<a href=\"#fnref:1\" class=\"reversefootnote\">&#8617;</a></p></li><li id=\"fn:2\"><p>Memory is cheap; <em>cache misses</em> are not.&nbsp;<a href=\"#fnref:2\">&#8617;</a></p></li></ol></div></footer></article>\n",
+    "output": "On the economics of cachingBy A. Writer · 12 min read Caches trade memory for time.1 The trade is rarely free.2 Consider the LRU policy, the default in most libraries, and its surprising failure modes. Sidebar: an aside paragraph that some themes render in the margin. See Belady (1966) for the optimal policy. ↩Memory is cheap; cache misses are not. ↩"
+  }
+]

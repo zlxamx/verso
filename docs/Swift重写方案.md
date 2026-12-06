@@ -91,7 +91,7 @@ macos/                         与现有 Electron 代码同仓库，切换完成
 | `db/client.ts`、`migrations.ts` | `VersoStorage` | 低 | PRAGMA 完全一致；按 `user_version` 判断，v2 老库直接接管；时间一律毫秒 `Int64` |
 | `services/settings.ts` | `SettingsRepository` + Keychain | 低 | 仍读 `settings` 表 `'app'` 键的 JSON，键名不变，缺省值与 `DEFAULT_SETTINGS` 一致 |
 | `feeds/http.ts` | `URLSessionHTTPClient` | 低 | 15s 超时（发现源 30s）、ETag/304、错误码映射；野生 URL 先做百分号编码容错 |
-| `feeds/html.ts` | `ArticleHTMLProcessor`（SwiftSoup） | 中 | 单次解析完成补路径、摘要（按字符截断不拆 emoji）、词数、首图 |
+| `feeds/html.ts` | `DOMWorker.processArticles`（JavaScriptCore 里跑原版 html.ts） | 中 | 补路径、摘要、词数、首图与 TS 版逐字节相同；不用 SwiftSoup（HTML5 树构建器的序列化与 linkedom 不同） |
 | `feeds/parser.ts` | `FeedParser` | **中高** | RSS 2.0/1.0/Atom/JSON Feed；正文优先级；三级 guid（兜底公式和日期字符串必须与现在一致）；旧 guid 跳过解析；播客只留最新 50 集 |
 | `feeds/discover.ts`、`siteicon.ts` | `FeedDiscoverer`、`SiteIconFinder` | 低 | 直连 → `<link rel=alternate>` → 6 个常见路径 |
 | `feeds/fulltext.ts` | `FullTextService` → `DOMWorker.readability` | 中 | 用最终跳转后的 URL 补路径；新正文比原内容短就判失败；更新封面；已译文章降为 `partial` |
@@ -123,7 +123,7 @@ Swift 用 URLSession 抓网页（走系统代理、统一超时）→ `DOMWorker
 - 数据层沿用 v2：列表查询只读热表、走 `(published_at DESC, id DESC)` 复合索引和游标分页，第 1 页和第 200 页一样快。
 - 用 SwiftUI `List`（macOS 上底层是 NSTableView，有单元格复用和原生方向键选择），不用 `ScrollView + LazyVStack`。
 - 行视图实现 `Equatable`，只接收值类型；阅读页流式更新译文只改 `ReaderStore`，不触发列表重算。缩略图用 NukeUI 后台缩小。
-- 不达标时只把文章列表换成 `NSTableView` 封装，其他不动。
+- 不达标时只把文章列表换成 `NSTableView` 封装，其他不动。（S2 已采用：S0 实测 SwiftUI `List` 换范围 93–135 ms，且刷新插入新文章时要按可见行补偿滚动，NSTableView 更好控制。）
 
 ### 5.4 流式翻译
 `URLSession.bytes` 按行读 SSE → 拼 `delta.content` → 字节级增量扫描器每闭合一个 `{"id","text"}` 就回调 → 标题（id `t`）写 `articles.title_zh`；正文段调 `DOMWorker.restore` 还原链接、校验标签（对不上降级纯文本）→ 写 `translations` → 推给阅读页。停止或切文章时取消 Task，已回调的段落都已落库，「继续翻译」自动跳过。

@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>keep</p><script>var x = \"<b>\"</script><style>p{}</style>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p>keep</p><script>var x = \"<b>\"</script><style>p{}</style>",
+    "plainText": "keepvar x = \"<b>\"p{}",
+    "snippet": "keepvar x = \"<b>\"p{}",
+    "wordCount": 4,
+    "firstImageUrl": null
+  }
+}

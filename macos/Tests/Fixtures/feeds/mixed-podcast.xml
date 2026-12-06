@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+        <channel>
+          <title>Mixed Feed</title>
+          <link>https://mix.example.com/</link>
+          <item>
+            <title>Article with Image</title>
+            <guid>m-1</guid>
+            <pubDate>Tue, 24 Nov 2026 10:00:00 GMT</pubDate>
+            <enclosure url="/cover.jpg" type="image/jpeg" length="100" />
+          </item>
+          <item>
+            <title>Podcast Episode</title>
+            <guid>m-2</guid>
+            <pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate>
+            <enclosure url="/ep.mp3" type="audio/mpeg" length="100" />
+            <itunes:image href="https://mix.example.com/pod-cover.jpg" />
+          </item>
+        </channel>
+      </rss>

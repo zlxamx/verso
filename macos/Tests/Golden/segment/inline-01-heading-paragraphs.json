@@ -1,0 +1,35 @@
+{
+  "input": "<h2>Intro here</h2><p>First paragraph text.</p><p>Second paragraph text.</p>",
+  "output": {
+    "segmentedHtml": "<h2 data-block-id=\"b0\">Intro here</h2><p data-block-id=\"b1\">First paragraph text.</p><p data-block-id=\"b2\">Second paragraph text.</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Intro here",
+        "links": [],
+        "text": "Intro here",
+        "hash": "2484b9e3a9237b7b",
+        "kind": "heading",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "First paragraph text.",
+        "links": [],
+        "text": "First paragraph text.",
+        "hash": "8ccea330b7be19eb",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Second paragraph text.",
+        "links": [],
+        "text": "Second paragraph text.",
+        "hash": "ec585ab023d1b304",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "input": "<p>The benchmark results are summarised in the table below.</p>\n<table>\n<thead><tr><th>Model</th><th>Params</th><th>Score on the reasoning suite</th></tr></thead>\n<tbody>\n<tr><td>Small baseline model</td><td>1.3B</td><td>42.1</td></tr>\n<tr><td><a href=\"https://example.com/m\">Medium model</a> with <em>extra</em> data</td><td>7B</td><td>58.7</td></tr>\n<tr><td>Cell with a paragraph<p>Inner paragraph inside a table cell.</p></td><td>—</td><td>n/a</td></tr>\n</tbody>\n</table>\n<dl><dt>Throughput</dt><dd>Tokens generated per second on a single GPU.</dd><dt>Latency</dt><dd>Time to first token, measured at the client.</dd></dl>\n<figure><img src=\"https://example.com/chart.png\" srcset=\"https://example.com/chart.png 1x, https://example.com/chart@2x.png 2x\"><figcaption>Figure 1: Scores improve with model size, as expected.</figcaption></figure>\n",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">The benchmark results are summarised in the table below.</p>\n<table>\n<thead><tr><th data-block-id=\"b1\">Model</th><th data-block-id=\"b2\">Params</th><th data-block-id=\"b3\">Score on the reasoning suite</th></tr></thead>\n<tbody>\n<tr><td data-block-id=\"b4\">Small baseline model</td><td data-block-id=\"b5\">1.3B</td><td data-block-id=\"b6\">42.1</td></tr>\n<tr><td data-block-id=\"b7\"><a href=\"https://example.com/m\">Medium model</a> with <em>extra</em> data</td><td data-block-id=\"b8\">7B</td><td data-block-id=\"b9\">58.7</td></tr>\n<tr><td><span data-block-id=\"b10\" data-verso-lead=\"\">Cell with a paragraph</span><p data-block-id=\"b11\">Inner paragraph inside a table cell.</p></td><td data-block-id=\"b12\">—</td><td data-block-id=\"b13\">n/a</td></tr>\n</tbody>\n</table>\n<dl><dt data-block-id=\"b14\">Throughput</dt><dd data-block-id=\"b15\">Tokens generated per second on a single GPU.</dd><dt data-block-id=\"b16\">Latency</dt><dd data-block-id=\"b17\">Time to first token, measured at the client.</dd></dl>\n<figure><img src=\"https://example.com/chart.png\" srcset=\"https://example.com/chart.png 1x, https://example.com/chart@2x.png 2x\"><figcaption data-block-id=\"b18\">Figure 1: Scores improve with model size, as expected.</figcaption></figure>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "The benchmark results are summarised in the table below.",
+        "links": [],
+        "text": "The benchmark results are summarised in the table below.",
+        "hash": "b9e4aa7e899a8605",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Model",
+        "links": [],
+        "text": "Model",
+        "hash": "5e2c614c23f02239",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Params",
+        "links": [],
+        "text": "Params",
+        "hash": "7ffdd4b4c44c366a",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "Score on the reasoning suite",
+        "links": [],
+        "text": "Score on the reasoning suite",
+        "hash": "4e0e228a3aabce06",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "Small baseline model",
+        "links": [],
+        "text": "Small baseline model",
+        "hash": "de2dc735ae4377ec",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "1.3B",
+        "links": [],
+        "text": "1.3B",
+        "hash": "fa434d965e628a27",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b6",
+        "source": "42.1",
+        "links": [],
+        "text": "42.1",
+        "hash": "c5be63c9700aab91",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b7",
+        "source": "<a data-i=\"0\">Medium model</a> with <em>extra</em> data",
+        "links": [
+          "https://example.com/m"
+        ],
+        "text": "Medium model with extra data",
+        "hash": "b1b24d00ee2a593a",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b8",
+        "source": "7B",
+        "links": [],
+        "text": "7B",
+        "hash": "e50fc197594dc6c9",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b9",
+        "source": "58.7",
+        "links": [],
+        "text": "58.7",
+        "hash": "b5bf33f5a1baee12",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b10",
+        "source": "Cell with a paragraph",
+        "links": [],
+        "text": "Cell with a paragraph",
+        "hash": "68992aef5fe38753",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b11",
+        "source": "Inner paragraph inside a table cell.",
+        "links": [],
+        "text": "Inner paragraph inside a table cell.",
+        "hash": "2a4b6e4330ba8dd0",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b12",
+        "source": "—",
+        "links": [],
+        "text": "—",
+        "hash": "bda050585a00f0f6",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b13",
+        "source": "n/a",
+        "links": [],
+        "text": "n/a",
+        "hash": "a683c5c5349f6f7f",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b14",
+        "source": "Throughput",
+        "links": [],
+        "text": "Throughput",
+        "hash": "960bcc4e48b929b8",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b15",
+        "source": "Tokens generated per second on a single GPU.",
+        "links": [],
+        "text": "Tokens generated per second on a single GPU.",
+        "hash": "f3a5488f39956dfd",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b16",
+        "source": "Latency",
+        "links": [],
+        "text": "Latency",
+        "hash": "e0e7d293043c8cf6",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b17",
+        "source": "Time to first token, measured at the client.",
+        "links": [],
+        "text": "Time to first token, measured at the client.",
+        "hash": "80230fab6bd87b58",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b18",
+        "source": "Figure 1: Scores improve with model size, as expected.",
+        "links": [],
+        "text": "Figure 1: Scores improve with model size, as expected.",
+        "hash": "893c69f5d8918914",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

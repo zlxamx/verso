@@ -1,0 +1,108 @@
+{
+  "input": {
+    "file": "edge-rss.xml",
+    "feedUrl": "https://edge.example.com/feed",
+    "contentType": "text/xml; charset=iso-8859-1",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Edge Cases",
+    "siteUrl": "http://edge.example.com/",
+    "iconUrl": null,
+    "lastUpdatedAt": 1795529100000,
+    "items": [
+      {
+        "guid": "tag:edge,2026:1",
+        "title": "CDATA title & stuff",
+        "url": "https://edge.example.com/a%20b/%C3%BC?q=1%202#frag",
+        "author": "someone@example.com (Some One)",
+        "snippet": "Text with no tags at all, just words.",
+        "contentHtml": "Text with no tags at all, just words.",
+        "wordCount": 8,
+        "publishedAt": 1795529100000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "5a8f4aeced56ded77b3bd951769dcd96dba47497c6a202381771ade35f1e5104",
+        "title": "No guid, no link",
+        "url": null,
+        "author": null,
+        "snippet": "Neither guid nor link.",
+        "contentHtml": "<p>Neither guid nor link.</p>",
+        "wordCount": 4,
+        "publishedAt": 1795428000000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "c26494202e827ddb4924cbbafd76de654b7bbb0046709b0085a8e7357b537b4f",
+        "title": "No guid, no link, no date",
+        "url": null,
+        "author": null,
+        "snippet": "Uses fallbackNow.",
+        "contentHtml": "<p>Uses fallbackNow.</p>",
+        "wordCount": 2,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "58ddf81cb8d013a361d742cb4cd61be0cb275c1749864d6de2bba09f0e2489aa",
+        "title": "Bad date",
+        "url": null,
+        "author": null,
+        "snippet": "Unparseable date keeps raw string in guid.",
+        "contentHtml": "<p>Unparseable date keeps raw string in guid.</p>",
+        "wordCount": 7,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      },
+      {
+        "guid": "http://edge.example.com/relative/path.html",
+        "title": "(无标题)",
+        "url": "http://edge.example.com/relative/path.html",
+        "author": null,
+        "snippet": "srcsetmailtop",
+        "contentHtml": "<img src=\"data:image/png;base64,AAAA\"><img src=\"http://cdn.example.com/x.jpg?w=1,2\"><p srcset=\"http://edge.example.com/relative/a.jpg 1x, http://edge.example.com/relative/b.jpg 2x\">srcset</p><a href=\"mailto:x@y.z\">mail</a><a href=\"#top\">top</a>",
+        "wordCount": 1,
+        "publishedAt": 1795312800000,
+        "hasPublishedDate": true,
+        "imageUrl": "http://cdn.example.com/x.jpg?w=1,2",
+        "audio": null
+      },
+      {
+        "guid": "media-1",
+        "title": "Media types",
+        "url": null,
+        "author": null,
+        "snippet": "",
+        "contentHtml": "",
+        "wordCount": 0,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": "https://edge.example.com/i2.jpg",
+        "audio": null
+      },
+      {
+        "guid": "emoji-1",
+        "title": "Emoji snippet",
+        "url": null,
+        "author": null,
+        "snippet": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀",
+        "contentHtml": "<p>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀😀 tail</p>",
+        "wordCount": 2,
+        "publishedAt": 1795000000000,
+        "hasPublishedDate": false,
+        "imageUrl": null,
+        "audio": null
+      }
+    ]
+  }
+}

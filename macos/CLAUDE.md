@@ -1,0 +1,87 @@
+# macos/ — Verso 原生版（Swift + SwiftUI）
+
+先读 `../docs/Swift重写方案.md`（为什么）和 `../docs/Swift接口与验收.md`（契约 + 验收条目）。每个阶段的结果追加到 `PROGRESS.md`。
+
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `make build` / `make test [FILTER=…]` | 编译 / 跑测试（不联网、不读真实库，约 4 秒） |
+| `make test-js` | `reader-bridge.js` 的 Vitest（jsdom）；新工作树先 `npm install` |
+| `make dev [DEV_DB=…]` | 组装 `build/debug/Verso.app`、签名、启动，日志打到终端；默认读 `.local/work.db`，给用户点测时用 `DEV_DB=.local/s2.db` 之类的真实库副本 |
+| `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
+| `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
+| `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
+| `make reconcile` / `make compare-db` | 真实库副本上的译文缓存对账 / 整库切段与 TS 版逐篇比对 |
+| `make golden` / `make dom-worker` | 重新生成基准文件 / 重新打包 `dom-worker.js`（需要 Node，平时不用） |
+| `make copy-db` / `make work-db` | 只读备份真实库到 `.local/rss.db` / 生成灌到 2 万篇的工作库 `.local/work.db` |
+| `make setup-cert` | 生成并信任「Verso Local Dev」备用签名证书（只在没有 Apple Development 证书时用） |
+
+## 项目规则
+
+- **依赖方向**：`VersoApp → Feeds/Translation/Player/DOM → Storage → Models`。只有 `VersoApp` 能 `import SwiftUI / AppKit / WebKit`。
+- **单个 View 的 `body` 不超过 50 行**，复杂分支拆子视图；数据映射在 Store 里预先算好（行视图只接收值类型、实现 `Equatable`），避免「编译器无法在合理时间内检查类型」。
+- **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
+- **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
+- **核心服务只抛 `VersoError`**（typed throws），GRDB 等错误包成 `INTERNAL`。
+- **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑原版 TS 代码（`dom-worker.js`）。改 `src/main/services/translation/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make golden && make test && make compare-db`。
+- **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
+- **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
+- **不改 `../src/`**（Electron 版），脚本可以读取或 import 它。
+- 每完成一条验收就提交，提交信息以条目编号开头（如 `S1-06: …`）。
+
+## 踩过的坑（S0）
+
+1. **Electron 版开着时，同 Bundle ID 的原生版启动不了窗口**：直接执行 `Verso.app/Contents/MacOS/Verso`，进程起来了但完不成 LaunchServices 登记（`lsappinfo` 显示 `!signalled`），SwiftUI 一个窗口都不建。所以**开发构建的 Bundle ID 是 `local.verso.reader.dev`**（`assemble-app.sh` 在 debug 时改写），正式包仍是 `local.verso.reader`。两个版本不能同时开。Keychain 的 service 写死为 `local.verso.reader`，不受影响。
+2. **`swift build --show-bin-path` 不编译**，只打印路径。组装脚本必须先 `swift build` 再取路径，否则拿到的是旧二进制（S0 因此误判过一轮）。
+3. **JavaScriptCore 没有 `atob`**，linkedom 依赖的 entities 库在初始化时要用它。`build-dom-worker.mjs` 在 banner 里注入了纯计算的 polyfill。
+4. **`segmenter.ts` 的 hash**：打包时用 esbuild 插件把 `hashOf` 换成原样返回，JS 只给 `hashInput`，Swift 用 CryptoKit 算 `sha256(UTF-8).hex` 前 16 位。插件会校验原句还在，`segmenter.ts` 改了这一行会让打包失败——这是故意的。
+5. **Node 26 能直接跑 `.ts`**（类型擦除），`make-golden.mjs` 直接 import `src/` 下的 TS 源码生成基准，不经过打包，所以基准是真正的「TS 版输出」。
+6. **WKWebView 资源用自定义 scheme `verso-reader://`**（`ReaderSchemeHandler`），不用 `file://`：CSP 的 `'self'` 才能匹配，也不用给 WebView 开目录读权限。
+7. **`callAsyncJavaScript` 只收 plist 类型**：入参统一 JSON 编码成字符串，JS 里 `JSON.parse`。
+8. **`cacheDisplay` 画不出 WKWebView**：`make smoke` 另用 `takeSnapshot` 叠上去；工具栏区域仍是黑条，属截图方式的限制，不是界面问题。
+9. **`webView.pdf()` 输出的是长页**（WebKit 按 14400pt 切成几张），不是 A4 分页。S4 做导出 PDF 时要改用打印操作分页。
+10. **SwiftUI `List` 换范围**：查询只要 2–6 ms，但替换 50 行到下一帧要 50–135 ms（release）；给 List 换 `.id` 强制重建更慢（~200 ms）；去掉缩略图影响不大。S2 若手感不够，按方案把文章列表换成 `NSTableView` 封装。
+11. **SwiftPM 的 `swift test` 不能套 `sandbox-exec`**（它自己用沙盒，不能嵌套）；直接跑测试包又会被 SIP 清掉 `DYLD_*`。测试不联网靠构造保证：HTTP 一律走 `MockURLProtocol`。
+12. **S3 起会话不再调用 Gemini**：要交给 Gemini 的工作写成 `macos/gemini-prompts/S<阶段>-<序号>-<名称>.md`，由用户自己让 Gemini 做，做完后 Claude 审查 diff。（旧做法：）**Gemini CLI（`agy`）**：用户已在设置里允许 `Bash(~/.local/bin/agy:*)`，命令开头必须原样写 `~/.local/bin/agy`。后台模式下它调用 `read_file` 等工具会被自动拒绝、输出为空：提示词开头写明「不要调用任何工具」，把所需内容全部贴进去。所有 Gemini 模型共用一个额度，用完要等几小时。
+13. **签名证书决定钥匙串弹不弹框**：自建证书（Verso Local Dev）没有 Team ID，登录钥匙串按程序哈希分区，每次重编后读 Key 都弹框，把条目设成「允许所有应用」也没用。**用 Apple Development 证书**（有 Team ID）签名，点一次「始终允许」后重编不再弹框。`assemble-app.sh` 默认按证书 SHA-1 自动选 Apple Development 证书（证书名含邮箱，不要写进仓库），可用 `VERSO_SIGN_IDENTITY` 覆盖。用 `Verso --keychain-check` 看耗时判断是否弹了框（几秒以上 = 弹了）。
+14. **用户在 Claude Code 输入框里用 `!` 执行的命令在仓库根目录跑**，要写 `make -C macos …`；给用户的命令里都带上目录。
+15. **别在用户开着原型时重新组装同一个 `build/debug/Verso.app`**：会替换正在运行的程序和签名。
+16. App 目标开了默认主线程隔离：在 App 里写给网络线程回调用的小类型要显式 `nonisolated`（如 `SeenIds`）。
+
+## 踩过的坑（S1）
+
+17. **JavaScriptCore 没有 `URL`**：`dom-worker.js` 开头的垫片用 DOMWorker 注入的 `__versoParseURL`（Swift 的 `WHATWGURL`）实现。改 `WHATWGURL` 要跑 `make test`（`url/whatwg.json` 基准）和 `make compare-db`。
+18. **Node 直接跑 `src/` 下的 TS**：`opml.ts`、`articles.ts` 用了构造函数参数属性，Node 自带的类型擦除不支持；`make-golden*.mjs` 先 `await import('./ts-hooks.mjs')`（esbuild 去类型 + `@shared` 别名 + 补 `.ts` 扩展名），再动态 import `src/` 模块。
+19. **async 测试里直接 `db.writer.read { }` 会选中 GRDB 的异步重载**，要写 `try await`；`#expect(try …)` 放在 GRDB 闭包里会报「errors thrown from here are not handled」，先取值再断言。
+20. **订阅源 XML 不能直接交给 XMLParser**：TS 版的 sax 认 HTML 命名实体、不规范化 `\r`，`XMLObjectTree.prepare` 做了对应的输入处理；body 先按 UTF-8 解码成字符串，再把 XML 声明里的 encoding 改成 UTF-8（与 `Response.text()` 一致）。
+21. **`macos/node_modules` 不在仓库里**：新工作树里 `make dom-worker` / `make golden` 前先 `npm ci`（或从别的工作树拷贝 `macos/node_modules`）。
+
+## 踩过的坑（S2）
+
+22. **App 访问 http 被 ATS 拦下**：http 的订阅源（如 `feeds.feedburner.com`）和图片在 `.app` 里报 `NSURLErrorDomain -1022`；命令行工具 `verso-tool` 没有 Info.plist，不受限制，所以 S1 的真实刷新没暴露。`Config/Info.plist` 已设 `NSAllowsArbitraryLoads`，别删。
+23. **SwiftUI `List` 行加了 `.draggable` 后 `.help()` 不显示**：侧栏出错源的悬停原因改成把原生 `toolTip` 挂到所属 `NSTableCellView`（`SidebarRows.swift` 的 `RowToolTip`）。
+24. **NSTableView 委托回调里不要同步改表格**：否则 AppKit 报「reentrant operation in its NSTableView delegate」（以后会变成断言）。`ArticleTableView` 往外的回调都推迟一拍，回调进行中收到的更新也推迟。
+25. **`Settings` 重名**：SwiftUI 有 `Settings` 场景，App 里用模型要写 `VersoModels.Settings`。
+26. **`make smoke` 的截图**：`cacheDisplay` 画不出 SwiftUI 的列表文字和材质背景，截图里侧栏发黑、列表只有图标是正常的；要看真实界面，用 computer-use 的窗口截图。
+27. **Vitest 不能用 linkedom**：DOMPurify 在 linkedom 下 `isSupported` 为假，`sanitize` 原样返回输入（测试会假通过）。用 jsdom。净化会去掉 `id` 属性，测试里别按 id 找元素。
+28. **`macos/package.json` 的 esbuild 固定 0.25.12**（`dom-worker.js` 打包用，换版本可能改变输出）；vitest 5 要求 esbuild ≥ 0.27，所以用 vitest 3。
+29. **`do { } catch` 在 `Task {}` 里**：闭包推断成 `throws(any Error)`，`catch` 里拿不到 `error.message`，要写 `do throws(VersoError) { … }`。
+
+## 踩过的坑（S3）
+
+30. **WKWebView 所在窗口被完全遮住时，WebKit 暂停 CSS 动画**：新上屏的译文停在淡入第一帧（透明），后台截图看起来像「译文消失、只剩空白」。窗口可见后恢复。判断真假用 `make smoke-translate` 里的 DOM 检查（`Smoke.zhNodes`），不要只看后台截图。
+31. **grouped `Form` 里 `TextField("标题", text:)` 的标题会显示成第二个标签**：要用 `TextField("无障碍名", text:, prompt: Text("占位"))` + `.labelsHidden()`。
+32. **`async let` 遇到 typed throws**：`try await` 一个 `async let` 得到的是 `any Error`，在 `do throws(VersoError)` 里编译不过；改成顺序调用或单独的函数。
+33. **async 测试里从 GRDB 读出 `Row` 返回到闭包外会报「Row 不是 Sendable」**：直接取值（如 `Int64?.fetchAll`）。
+34. **`sqlite3 … ".backup"` 出来的 WAL 库没有 -wal/-shm**，只读打开（`make reconcile`）会报 SQLite error 14；先用 `sqlite3 <库> "select 1"` 打开一次。
+35. **Gemini 报告「已全部完成」不代表能编译**：审查时先 `swift build --build-tests`，再逐条对照 TS 断言有没有被放宽。
+36. 3 批并发流式翻译时，屏幕外的短批次可能先上屏；有视口优先段时其余批次要等第一批（`TranslationCoordinator.Job.holdOthers`）。
+
+## 踩过的坑（S4）
+
+37. **开发版崩溃过一次后，下次启动会弹「是否重新打开窗口」的系统对话框**，主线程卡在 `NSPersistentUIRestorer`，`make smoke*` 看起来像挂住（只到「阅读页 ready」）。杀掉进程、删 `~/Library/Saved Application State/local.verso.reader.dev.savedState`（如果有）再跑。另外**同一个 Bundle ID 的开发版同时开两个会互相卡住**（坑 1 的变种）：跑 smoke 前先 `pgrep -fl Verso` 看看有没有自己留下的进程（别的会话的进程不要杀）。
+38. **`NSPrintOperation.runModal(for:delegate:didRun:)` 的回调在打印线程上**：App 目标默认主线程隔离，回调对象要 `nonisolated`，否则 `_checkExpectedExecutor` 断言崩溃。WKWebView 打印要用 `runModal(for:)`、并给 `op.view` 设 frame（`PDFExport.swift`）。
+39. **不要用 `open --env` 启动正式包做测试**：实测环境变量没有传到 App，而正式包（`local.verso.reader`）没有 `VERSO_DATA_DIR` / `VERSO_DB` 时会打开正在使用的库。S5 的脚本一律直接执行 `Verso.app/Contents/MacOS/Verso` 并带上 `VERSO_DATA_DIR`、`VERSO_NO_KEYCHAIN`。
+40. **smoke 带 `VERSO_MOCK_DEEPSEEK` 时，打开文章后会进入翻译流程并先 `clear` 当前文章的译文**：只想打开文章（如 `VERSO_SMOKE_OPEN_IDS`）的模式要自己 `exit`，否则会把副本里的译文清掉。
+41. **内存里 IOSurface 约 140 MB 是窗口显示缓冲**（2× 屏），去掉 WKWebView 也不变；量内存时看 `footprint -p` 的分类，别把它当泄漏。

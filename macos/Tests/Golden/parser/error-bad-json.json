@@ -1,0 +1,14 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": "application/json",
+    "now": 1795000000000,
+    "options": null
+  },
+  "body": "{\"version\": \"https://jsonfeed.org/version/1.1\", \"items\": [",
+  "error": {
+    "code": "FEED_PARSE",
+    "message": "订阅源 JSON 格式无效，无法解析。"
+  }
+}

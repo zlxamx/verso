@@ -1,0 +1,70 @@
+[
+  {
+    "input": "3930",
+    "output": 3930
+  },
+  {
+    "input": "1:05:30",
+    "output": 3930
+  },
+  {
+    "input": "42:15",
+    "output": 2535
+  },
+  {
+    "input": "360",
+    "output": 360
+  },
+  {
+    "input": "61.6",
+    "output": 62
+  },
+  {
+    "input": " 7 ",
+    "output": 7
+  },
+  {
+    "input": "",
+    "output": null
+  },
+  {
+    "input": "1:",
+    "output": 60
+  },
+  {
+    "input": ":5",
+    "output": 5
+  },
+  {
+    "input": "1:2:3:4",
+    "output": null
+  },
+  {
+    "input": "abc",
+    "output": null
+  },
+  {
+    "input": "-5",
+    "output": null
+  },
+  {
+    "input": "1e2",
+    "output": null
+  },
+  {
+    "input": "0x10",
+    "output": null
+  },
+  {
+    "input": "01:02",
+    "output": 62
+  },
+  {
+    "input": "1.5:30",
+    "output": 120
+  },
+  {
+    "input": null,
+    "output": null
+  }
+]

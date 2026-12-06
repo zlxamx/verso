@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>one<p>two<ul><li>three<li>four</ul><table><tr><td>cell</td></tr></table>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p>one</p><p>two</p><ul><li>three</li><li>four</li></ul><table><tr><td>cell</td></tr></table>",
+    "plainText": "onetwothreefourcell",
+    "snippet": "onetwothreefourcell",
+    "wordCount": 1,
+    "firstImageUrl": null
+  }
+}

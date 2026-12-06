@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p>这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。</p>\n<p>This paragraph is English but mentions 北京 and 上海 once.</p>\n<p>混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。</p>\n<h2>日本語の見出し</h2>\n<p>Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.</p>\n<p>2026-12-05 · 12:30 — 14:00</p>\n<p>https://example.com/only-a-url</p>\n<p>www.example.org/path</p>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<p>这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。</p>\n<p>This paragraph is English but mentions 北京 and 上海 once.</p>\n<p>混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。</p>\n<h2>日本語の見出し</h2>\n<p>Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line.</p>\n<p>2026-12-05 · 12:30 — 14:00</p>\n<p>https://example.com/only-a-url</p>\n<p>www.example.org/path</p>\n",
+    "plainText": "这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。 This paragraph is English but mentions 北京 and 上海 once. 混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。 日本語の見出し Ünïcödé àccents, “smart quotes”, ellipsis… and emoji 👩‍💻🎉 in one line. 2026-12-05 · 12:30 — 14:00 https://example.com/only-a-url www.example.org/path",
+    "snippet": "这一段主要是中文内容，只夹了一个 API 词和 GPU 型号。 This paragraph is English but mentions 北京 and 上海 once. 混合段落：The quick brown fox 跳过了 the lazy dog，然后继续说中文直到结尾为止。 日本語の見出し Ünïcödé àccents, “smart quotes”, ellipsis… and e",
+    "wordCount": 64,
+    "firstImageUrl": null
+  }
+}

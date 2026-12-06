@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p><img src=\"https://example.com/hero.jpg\" alt=\"Hero image\"></p>\n<p><a href=\"https://example.com/full.jpg\"><img src=\"https://example.com/thumb.jpg\"></a></p>\n<figure class=\"wp-block-image\"><img src=\"https://example.com/x.webp\"></figure>\n<picture><source srcset=\"https://example.com/a.avif\" type=\"image/avif\"><img src=\"https://example.com/a.jpg\"></picture>\n<p>A caption-like sentence that sits between two images in the post.</p>\n<p><video src=\"https://example.com/v.mp4\" controls></video></p>\n<iframe src=\"https://www.youtube.com/embed/xyz\" width=\"560\" height=\"315\"></iframe>\n<p><svg width=\"10\" height=\"10\"><circle r=\"5\"></circle></svg> Text after an inline svg icon.</p>\n<script>window.evil = 1</script><style>p { color: red }</style><noscript>Enable JS to see this.</noscript>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<p><img src=\"https://example.com/hero.jpg\" alt=\"Hero image\"></p>\n<p><a href=\"https://example.com/full.jpg\"><img src=\"https://example.com/thumb.jpg\"></a></p>\n<figure class=\"wp-block-image\"><img src=\"https://example.com/x.webp\"></figure>\n<picture><source srcset=\"https://example.com/a.avif\" type=\"image/avif\"><img src=\"https://example.com/a.jpg\"></picture>\n<p>A caption-like sentence that sits between two images in the post.</p>\n<p><video src=\"https://example.com/v.mp4\" controls></video></p>\n<iframe src=\"https://www.youtube.com/embed/xyz\" width=\"560\" height=\"315\"></iframe>\n<p><svg width=\"10\" height=\"10\"><circle r=\"5\" /></svg> Text after an inline svg icon.</p>\n<script>window.evil = 1</script><style>p { color: red }</style><noscript>Enable JS to see this.</noscript>\n",
+    "plainText": "A caption-like sentence that sits between two images in the post. Text after an inline svg icon. window.evil = 1p { color: red }Enable JS to see this.",
+    "snippet": "A caption-like sentence that sits between two images in the post. Text after an inline svg icon. window.evil = 1p { color: red }Enable JS to see this.",
+    "wordCount": 28,
+    "firstImageUrl": "https://example.com/hero.jpg"
+  }
+}

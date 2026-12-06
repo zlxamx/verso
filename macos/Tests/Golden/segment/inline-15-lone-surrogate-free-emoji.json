@@ -1,0 +1,17 @@
+{
+  "input": "<p>Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.</p>",
+  "output": {
+    "segmentedHtml": "<p data-block-id=\"b0\">Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.</p>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.",
+        "links": [],
+        "text": "Family 👨‍👩‍👧 and flags 🇨🇳🇺🇸 in text.",
+        "hash": "9548895f8eadd162",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

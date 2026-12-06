@@ -1,0 +1,48 @@
+{
+  "input": "Lead paragraph about a new project.\n<br/>\n\n<br/>\n<img src=\"a.jpg\" />\n<br/>\nSecond paragraph with a <a href=\"https://x.com/a\">link</a> inside.<br/>\n\n<br/>\n<div class=\"center-wrap\"><blockquote class=\"twitter-tweet\"><a href=\"https://twitter.com/x\"></a></blockquote></div>\n<br/>\n\n<br/>\nThird paragraph after the embed.<br/>\n",
+  "output": {
+    "segmentedHtml": "<span data-block-id=\"b0\" data-verso-lead=\"\">Lead paragraph about a new project.\n</span><br><span data-block-id=\"b1\" data-verso-lead=\"\">\n\n<br>\n<img src=\"a.jpg\">\n<br>\nSecond paragraph with a <a href=\"https://x.com/a\">link</a> inside.</span><br>\n\n<br>\n<div class=\"center-wrap\"><blockquote data-block-id=\"b2\" class=\"twitter-tweet\"><a href=\"https://twitter.com/x\"></a></blockquote></div>\n<br><span data-block-id=\"b3\" data-verso-lead=\"\">\n\n<br>\nThird paragraph after the embed.<br>\n</span>",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Lead paragraph about a new project.",
+        "links": [],
+        "text": "Lead paragraph about a new project.",
+        "hash": "3b0fc200c25bc703",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "Second paragraph with a <a data-i=\"0\">link</a> inside.",
+        "links": [
+          "https://x.com/a"
+        ],
+        "text": "Second paragraph with a link inside.",
+        "hash": "4aa6f9a3080b6705",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "<a data-i=\"0\"></a>",
+        "links": [
+          "https://twitter.com/x"
+        ],
+        "text": "",
+        "hash": "812ded851017099c",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b3",
+        "source": "Third paragraph after the embed.",
+        "links": [],
+        "text": "Third paragraph after the embed.",
+        "hash": "583c0b9941305574",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}

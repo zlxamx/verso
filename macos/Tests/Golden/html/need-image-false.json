@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<img src=\"/real.jpg\"><p>t</p>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<img src=\"https://x.example.com/real.jpg\"><p>t</p>",
+    "plainText": "t",
+    "snippet": "t",
+    "wordCount": 1,
+    "firstImageUrl": null
+  }
+}

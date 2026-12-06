@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+        <channel>
+          <title>Image Priority</title>
+          <link>https://img.example.com/</link>
+          <item>
+            <title>From media:content</title>
+            <guid>img-1</guid>
+            <link>https://img.example.com/posts/1</link>
+            <media:content url="/media/hero.jpg" medium="image" width="800" height="600" />
+            <enclosure url="/enc/fallback.jpg" type="image/jpeg" length="100" />
+            <description><![CDATA[<p><img src="/html/body.png" /></p>]]></description>
+          </item>
+          <item>
+            <title>From media:thumbnail</title>
+            <guid>img-2</guid>
+            <link>https://img.example.com/posts/2</link>
+            <media:thumbnail url="thumb/cover.webp" width="400" height="300" />
+            <enclosure url="/enc/fallback2.jpg" type="image/jpeg" length="100" />
+          </item>
+          <item>
+            <title>From image enclosure</title>
+            <guid>img-3</guid>
+            <link>https://img.example.com/posts/3</link>
+            <enclosure url="/audio/clip.mp3" type="audio/mpeg" length="100" />
+            <enclosure url="/enc/photo.png" type="image/png" length="100" />
+            <description><![CDATA[<p><img src="/html/later.jpg" /></p>]]></description>
+          </item>
+          <item>
+            <title>From HTML img</title>
+            <guid>img-4</guid>
+            <link>https://img.example.com/posts/4</link>
+            <description><![CDATA[<p>Intro <img src="assets/first.jpg" /> and <img src="assets/second.jpg" /></p>]]></description>
+          </item>
+        </channel>
+      </rss>

@@ -1,0 +1,11 @@
+{
+  "input": {
+    "translated": "调用<code>f()</code>，x<sub>i</sub>，e=mc<sup>2</sup>",
+    "source": "Call <code>f()</code>, x<sub>i</sub>, e=mc<sup>2</sup>",
+    "links": []
+  },
+  "output": {
+    "html": "调用<code>f()</code>，x<sub>i</sub>，e=mc<sup>2</sup>",
+    "plainFallback": false
+  }
+}

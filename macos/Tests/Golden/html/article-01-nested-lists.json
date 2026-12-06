@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<h2>Release notes &amp; migration guide</h2>\n<p>This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href=\"https://example.com/issues?q=is%3Aopen&amp;sort=votes\">issue tracker</a>.</p>\n<ul>\n  <li>Faster cold start\n    <ul>\n      <li>Lazy-load the plugin registry (saves ~120&nbsp;ms)</li>\n      <li>Cache compiled templates on disk<ol><li>Cache is keyed by <code>sha256(template)</code></li><li>Stale entries are evicted after 7 days</li></ol></li>\n    </ul>\n  </li>\n  <li><p>Wrapped paragraph inside a list item, which some CMSes emit.</p></li>\n  <li>Item with a trailing image <img src=\"https://example.com/a.png\" alt=\"diagram\"></li>\n  <li>OK</li>\n</ul>\n<ol start=\"3\"><li>Third step continues the numbering from the previous list.</li><li>Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>\n",
+    "baseUrl": "https://blog.example.com/posts/x/",
+    "snippetFallback": null,
+    "needImage": true
+  },
+  "output": {
+    "contentHtml": "<h2>Release notes &amp; migration guide</h2>\n<p>This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href=\"https://example.com/issues?q=is%3Aopen&sort=votes\">issue tracker</a>.</p>\n<ul>\n  <li>Faster cold start\n    <ul>\n      <li>Lazy-load the plugin registry (saves ~120&#160;ms)</li>\n      <li>Cache compiled templates on disk<ol><li>Cache is keyed by <code>sha256(template)</code></li><li>Stale entries are evicted after 7 days</li></ol></li>\n    </ul>\n  </li>\n  <li><p>Wrapped paragraph inside a list item, which some CMSes emit.</p></li>\n  <li>Item with a trailing image <img src=\"https://example.com/a.png\" alt=\"diagram\"></li>\n  <li>OK</li>\n</ul>\n<ol start=\"3\"><li>Third step continues the numbering from the previous list.</li><li>Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>\n",
+    "plainText": "Release notes & migration guide This release focuses on startup time and a handful of long-standing bugs reported on the issue tracker. Faster cold start Lazy-load the plugin registry (saves ~120 ms) Cache compiled templates on diskCache is keyed by sha256(template)Stale entries are evicted after 7 days Wrapped paragraph inside a list item, which some CMSes emit. Item with a trailing image OK Third step continues the numbering from the previous list.Fourth step mentions emphasis, italics and bold text.",
+    "snippet": "Release notes & migration guide This release focuses on startup time and a handful of long-standing bugs reported on the issue tracker. Faster cold start Lazy-load the plugin registry (saves ~120 ms)",
+    "wordCount": 79,
+    "firstImageUrl": "https://example.com/a.png"
+  }
+}

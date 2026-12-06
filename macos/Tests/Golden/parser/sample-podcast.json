@@ -1,0 +1,68 @@
+{
+  "input": {
+    "file": "sample-podcast.xml",
+    "feedUrl": "https://pod.example.com/podcast.xml",
+    "contentType": "application/rss+xml",
+    "now": 1795000000000,
+    "options": null
+  },
+  "output": {
+    "title": "Minimal Podcast Show",
+    "siteUrl": "https://pod.example.com/",
+    "iconUrl": "https://pod.example.com/channel-cover.jpg",
+    "lastUpdatedAt": 1795503600000,
+    "items": [
+      {
+        "guid": "pod-ep-1",
+        "title": "Episode 1 - HH:MM:SS",
+        "url": "https://pod.example.com/ep1",
+        "author": null,
+        "snippet": "Show notes for episode one.",
+        "contentHtml": "<p>Show notes for episode one.</p>",
+        "wordCount": 5,
+        "publishedAt": 1795503600000,
+        "hasPublishedDate": true,
+        "imageUrl": "https://pod.example.com/thumb1.jpg",
+        "audio": {
+          "url": "https://pod.example.com/ep1.mp3",
+          "durationSec": 3930,
+          "coverUrl": "https://pod.example.com/ep1-cover.jpg"
+        }
+      },
+      {
+        "guid": "pod-ep-2",
+        "title": "Episode 2 - MM:SS",
+        "url": "https://pod.example.com/ep2",
+        "author": null,
+        "snippet": "Show notes for episode two.",
+        "contentHtml": "<p>Show notes for episode two.</p>",
+        "wordCount": 5,
+        "publishedAt": 1795417200000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": {
+          "url": "https://pod.example.com/audio/ep2.m4a",
+          "durationSec": 2535,
+          "coverUrl": "https://pod.example.com/channel-cover.jpg"
+        }
+      },
+      {
+        "guid": "pod-ep-3",
+        "title": "Episode 3 - Seconds",
+        "url": "https://pod.example.com/ep3",
+        "author": null,
+        "snippet": "Show notes for episode three.",
+        "contentHtml": "<p>Show notes for episode three.</p>",
+        "wordCount": 5,
+        "publishedAt": 1795330800000,
+        "hasPublishedDate": true,
+        "imageUrl": null,
+        "audio": {
+          "url": "https://pod.example.com/ep3.ogg",
+          "durationSec": 360,
+          "coverUrl": "https://pod.example.com/channel-cover.jpg"
+        }
+      }
+    ]
+  }
+}

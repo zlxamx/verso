@@ -1,0 +1,15 @@
+{
+  "input": {
+    "rawHtml": "<p class=\"a\" data-x='1\"2' hidden>attr</p><input disabled value=\"v\"><br/><hr>",
+    "baseUrl": "https://x.example.com/",
+    "snippetFallback": null,
+    "needImage": false
+  },
+  "output": {
+    "contentHtml": "<p class=\"a\" data-x=\"1&quot;2\" hidden>attr</p><input disabled value=\"v\"><br><hr>",
+    "plainText": "attr",
+    "snippet": "attr",
+    "wordCount": 1,
+    "firstImageUrl": null
+  }
+}

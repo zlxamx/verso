@@ -1,0 +1,205 @@
+// 阅读页桥接（契约 §4）：整个生命周期只有一个 WKWebView，只加载一次本地 reader-shell.html，
+// 换文章时调用 VersoReader.loadArticle，不重新加载页面。
+
+import AppKit
+import VersoModels
+import WebKit
+
+@MainActor
+final class ReaderBridge: NSObject {
+  let webView: WKWebView
+  private(set) var isReady = false
+  private var readyWaiters: [CheckedContinuation<Void, Never>] = []
+  private var lastAppearance: Appearance?
+  var onMessage: ((Message) -> Void)?
+
+  /// JS → Swift（§4.2）
+  enum Message {
+    case openImage(src: String, srcset: String, linkHref: String?)
+    case retryBlock(String)
+    case openFeed(Int64)
+    case fetchFullText
+  }
+
+  override init() {
+    let config = WKWebViewConfiguration()
+    config.setURLSchemeHandler(ReaderSchemeHandler(), forURLScheme: ReaderSchemeHandler.scheme)
+    config.websiteDataStore = .nonPersistent()
+    let controller = WKUserContentController()
+    config.userContentController = controller
+    webView = ReaderWKWebView(frame: .zero, configuration: config)
+    super.init()
+    controller.add(WeakMessageHandler(self), name: "verso")
+    webView.navigationDelegate = self
+    webView.setValue(false, forKey: "drawsBackground")
+    webView.allowsMagnification = false
+    #if DEBUG
+      webView.isInspectable = true
+    #endif
+    webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
+  }
+
+  func waitUntilReady() async {
+    if isReady { return }
+    await withCheckedContinuation { readyWaiters.append($0) }
+  }
+
+  // MARK: - Swift → JS
+
+  @discardableResult
+  func call(_ js: String, _ args: [String: Any] = [:]) async -> Any? {
+    await waitUntilReady()
+    do {
+      return try await webView.callAsyncJavaScript(js, arguments: args, contentWorld: .page)
+    } catch {
+      Log.error("阅读页 JS 出错：\(error.localizedDescription)")
+      return nil
+    }
+  }
+
+  /// 入参都转成 JSON 字符串传进去，JS 里再 JSON.parse（callAsyncJavaScript 只收 plist 类型）
+  static func json(_ value: some Encodable) -> String {
+    (try? String(decoding: JSONEncoder().encode(value), as: UTF8.self)) ?? "null"
+  }
+
+  /// 文章头部（标题、源、作者、时间、阅读时长）：由 reader-bridge.js 用 textContent 生成，不经过 HTML 拼接
+  struct Header: Encodable {
+    var title: String
+    var titleZh: String?
+    var url: String?
+    var feedId: Int64?
+    var feedTitle: String?
+    var feedIcon: String?
+    var author: String?
+    var dateText: String
+    var dateTitle: String
+    var readingText: String
+    var summaryOnly: Bool
+  }
+
+  struct LoadPayload: Encodable {
+    var articleId: Int64
+    var segmentedHtml: String
+    var blocks: [String: BlockView]
+    var running: Bool
+    var mode: String
+    var lang: String
+    var header: Header?
+  }
+
+  struct Appearance: Encodable, Equatable {
+    var font: String
+    var fontSize: Int
+    var lineHeight: String
+    var accent: String
+    var quoteStyle: Bool
+    var scheme: String
+    var reduceMotion: Bool
+  }
+
+  func loadArticle(_ p: LoadPayload) async {
+    await call("return VersoReader.loadArticle(JSON.parse(p))", ["p": Self.json(p)])
+  }
+
+  func applyBlock(_ id: String, _ block: BlockView, running: Bool) async {
+    await call("VersoReader.applyBlock(id, JSON.parse(b), r)", ["id": id, "b": Self.json(block), "r": running])
+  }
+
+  func setRunning(_ running: Bool) async { await call("VersoReader.setRunning(r)", ["r": running]) }
+
+  /// 标题译文到了：只重画文章头部（S3 起）
+  func setTitleZh(_ text: String?) async { await call("VersoReader.setTitleZh(t)", ["t": text ?? ""]) }
+
+  func setMode(_ mode: String) async { await call("VersoReader.setMode(m)", ["m": mode]) }
+
+  func setAppearance(_ a: Appearance) async {
+    guard a != lastAppearance else { return }
+    lastAppearance = a
+    await call("VersoReader.setAppearance(JSON.parse(a))", ["a": Self.json(a)])
+  }
+
+  func visibleBlockIds() async -> [String] {
+    (await call("return VersoReader.visibleBlockIds()") as? [String]) ?? []
+  }
+
+  func scrollPage(up: Bool) async { await call("VersoReader.scrollPage(d)", ["d": up ? "up" : "down"]) }
+
+  func setPrintMode(_ on: Bool) async { await call("VersoReader.setPrintMode(o)", ["o": on]) }
+
+  fileprivate func handle(_ body: Any) {
+    guard let msg = body as? [String: Any], let type = msg["type"] as? String else { return }
+    switch type {
+    case "ready":
+      Log.info("阅读页 ready")
+      isReady = true
+      if let a = lastAppearance {
+        lastAppearance = nil
+        Task { await setAppearance(a) }
+      }
+      readyWaiters.forEach { $0.resume() }
+      readyWaiters.removeAll()
+    case "openLink":
+      if let s = msg["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased()) {
+        NSWorkspace.shared.open(u)
+      }
+    case "retryBlock":
+      if let id = msg["blockId"] as? String { onMessage?(.retryBlock(id)) }
+    case "openImage":
+      if let src = msg["src"] as? String {
+        onMessage?(.openImage(src: src, srcset: msg["srcset"] as? String ?? "", linkHref: msg["linkHref"] as? String))
+      }
+    case "openFeed":
+      if let id = (msg["feedId"] as? NSNumber)?.int64Value { onMessage?(.openFeed(id)) }
+    case "fetchFullText":
+      onMessage?(.fetchFullText)
+    default: break
+    }
+  }
+}
+
+extension ReaderBridge: WKNavigationDelegate {
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { Log.error("阅读页加载失败：\(error)") }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+    Log.error("阅读页加载失败：\(error)")
+  }
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    Log.error("阅读页内容进程退出，重新加载")
+    isReady = false
+    webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
+  }
+
+  /// §4.3：除了 reader-shell.html 本身，所有导航一律取消；http(s) 链接交给系统浏览器
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+    guard let url = action.request.url else { return .cancel }
+    if url == ReaderSchemeHandler.shellURL, action.targetFrame?.isMainFrame == true, action.navigationType == .other { return .allow }
+    if ["http", "https"].contains(url.scheme?.lowercased()), action.navigationType == .linkActivated {
+      NSWorkspace.shared.open(url)
+    }
+    return .cancel
+  }
+}
+
+/// 去掉 WKWebView 自带的「重新载入 / 后退」等右键菜单项，只留复制、查找等
+final class ReaderWKWebView: WKWebView {
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    let banned: Set<String> = ["WKMenuItemIdentifierReload", "WKMenuItemIdentifierGoBack", "WKMenuItemIdentifierGoForward",
+      "WKMenuItemIdentifierOpenLinkInNewWindow", "WKMenuItemIdentifierOpenImageInNewWindow", "WKMenuItemIdentifierDownloadImage",
+      "WKMenuItemIdentifierDownloadLinkedFile", "WKMenuItemIdentifierOpenFrameInNewWindow", "WKMenuItemIdentifierInspectElement"]
+    #if DEBUG
+      let keep: Set<String> = ["WKMenuItemIdentifierInspectElement"]
+    #else
+      let keep: Set<String> = []
+    #endif
+    menu.items.removeAll { banned.subtracting(keep).contains($0.identifier?.rawValue ?? "") }
+    super.willOpenMenu(menu, with: event)
+  }
+}
+
+/// WKUserContentController 会强引用 handler，用弱引用避免循环
+private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+  weak var bridge: ReaderBridge?
+  init(_ bridge: ReaderBridge) { self.bridge = bridge }
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    bridge?.handle(message.body)
+  }
+}

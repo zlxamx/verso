@@ -1,0 +1,11 @@
+{
+  "input": {
+    "translated": "<strong class=\"x\" style=\"color:red\">加粗</strong>",
+    "source": "<strong>bold</strong>",
+    "links": []
+  },
+  "output": {
+    "html": "<strong>加粗</strong>",
+    "plainFallback": false
+  }
+}

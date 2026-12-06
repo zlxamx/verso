@@ -1,0 +1,14 @@
+{
+  "input": {
+    "file": null,
+    "feedUrl": "https://err.example.com/feed",
+    "contentType": null,
+    "now": 1795000000000,
+    "options": null
+  },
+  "body": "<?xml version=\"1.0\"?><foo><bar/></foo>",
+  "error": {
+    "code": "FEED_PARSE",
+    "message": "无法解析该订阅源的 XML 格式。"
+  }
+}

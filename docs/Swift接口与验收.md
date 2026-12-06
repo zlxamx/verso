@@ -128,6 +128,7 @@ public struct AddFeedInput: Sendable { var feedUrl: String; var title: String; v
 public struct FeedPatch: Sendable { var title: String?; var folderId: Int64??; var alwaysFullText: Bool? }   // folderId: .some(nil) = 移出文件夹
 
 public enum RefreshTarget: Sendable { case all, feeds([Int64]) }
+public struct OPMLImportResult: Equatable, Sendable { var feeds: Int; var folders: Int; var skipped: Int }   // OPMLService.importFile 的返回值
 public struct FeedFailure: Sendable { var feedId: Int64; var error: VersoError }
 public struct RefreshSummary: Sendable { var added: Int; var failed: [FeedFailure] }
 
@@ -147,7 +148,7 @@ public struct TranslationView: Sendable {
 }
 
 public struct Estimate: Sendable { var remainingBlocks: Int; var inputTokens: Int; var outputTokens: Int; var needsConfirm: Bool }   // needsConfirm: 剩余正文 > 15000 词
-public enum TranslateMode: Sendable { case `continue`, retryFailed, retranslate }
+public enum TranslateMode: String, Sendable { case `continue`, retryFailed = "retry_failed", retranslate }
 
 // ---------- 设置 ----------
 public struct Price: Codable, Equatable, Sendable {           // 元 / 百万 tokens
@@ -182,7 +183,7 @@ public struct ConnectionTest: Sendable { var latencyMs: Int; var model: String }
 public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; var outputTokens: Int; var estimatedCost: Double? }
 ```
 
-**解码规则**：`Settings` 用 `decodeIfPresent`，缺的键取上面的默认值；写回 `'app'` 时**保留本版本不认识的键**（读成字典合并后再写）。
+**解码规则**：`Settings` 用 `decodeIfPresent`，缺的键取上面的默认值；`price` 里的单价**缺键**取默认价，**显式 `null`** 表示用户清空了、不填（S3 起；TS 版 `settings.ts` 用 `??` 把 null 也换回默认价，清空后永远显示不出「—」，这里不照搬。真实库里两个高峰单价就是 null：迁移后原生版显示为空、费用「—」，Electron 版显示 2 / 8）；写回 `'app'` 时**保留本版本不认识的键**（读成字典合并后再写）。
 
 ---
 
@@ -233,31 +234,34 @@ public struct MonthUsage: Sendable { var articles: Int; var inputTokens: Int; va
 | `stop(_ articleId:)` | → `Void` | 中止未返回的请求，已完成的段落保留 |
 | `clear(_ articleId:)` | → `Void` | 删除该文章全部译文和 `titleZh`，状态回到 `none` |
 | `translateTitles(_ ids:)` | `[Int64]` → `[Int64: String]` | 每次请求最多 30 条；跳过已有 `titleZh`、无标题、本来就是中文的；返回本次新译出的 |
+| `testConnection()` / `listModels()` | 见 §2.6 | S3 起放在 `TranslationService` 上（需要 Key 和 `DeepSeekClient`，`SettingsService` 在 `VersoStorage` 里拿不到），与 TS 版 `translator.ts` 相同 |
 
-同一时间只有一篇文章在翻译。
+同一时间只有一篇文章在翻译。实现是 `VersoTranslation` 的 `TranslationCoordinator`（actor）；SQL 在 `VersoStorage` 的 `TranslationRepository`。
 
 ### 2.6 设置与用量 `SettingsService` / `UsageService`
 
 | 方法 | 说明 |
 |---|---|
-| `get() → (Settings, ApiKeyStatus)` | |
-| `update(_ edit: @Sendable (inout Settings) -> Void) → Settings` | 校验：`readerFontSize` 在 15–18，`refreshIntervalMin ≥ 0`，`baseUrl` 是 http(s)；不合法 → `VALIDATION` |
+| `get() → (Settings, ApiKeyStatus)` | `SettingsService` 实现 `get / update / observe / setApiKey / clearApiKey`；`testConnection / listModels` 在 `TranslationService` 上（S3） |
+| `update(_ edit: @Sendable (inout Settings) -> Void) → Settings` | 校验：`readerFontSize` 在 15–18（文案「正文字号需要在 15 到 18 之间。」，TS 版没有这项校验），`refreshIntervalMin ≥ 0`，`baseUrl` 是 http(s)；不合法 → `VALIDATION` |
 | `observe() → AsyncStream<Settings>` | 外观、刷新间隔等设置改了立即生效 |
 | `setApiKey(_:) → ApiKeyStatus` | 存 Keychain；空串 → `VALIDATION` |
 | `clearApiKey() → ApiKeyStatus` | |
 | `importLegacyApiKey() → ApiKeyStatus` | 可选（S5）。解密 Electron 版的 `apiKeyEncrypted`；钥匙串授权被拒 → `CANCELLED` |
 | `testConnection() → ConnectionTest` | `NO_KEY / AUTH / NETWORK / TIMEOUT` |
 | `listModels() → [String]` | `GET {baseUrl}/models` |
-| `UsageService.month() → MonthUsage` | 按北京时间峰谷分别计价；对应单价没填时 `estimatedCost == nil`，界面显示「—」 |
+| `UsageService.month() → MonthUsage` | 本地时间自然月起点之后的 `usage_log`；按北京时间峰谷分别计价（`Pricing`）；对应单价没填时 `estimatedCost == nil`，界面显示「—」 |
 
 ### 2.7 OPML `OPMLService`
 
 | 方法 | 说明 |
 |---|---|
-| `importFile(_ url: URL) → (feeds: Int, folders: Int, skipped: Int)` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
+| `importFile(_ url: URL) → OPMLImportResult` | 面板由界面弹；进度走 `opmlProgress` 事件；取消 = 取消调用它的 Task（抛 `CANCELLED`，已导入的保留）；导入完成后触发一次全量刷新 |
 | `exportFile(to url: URL) → Void` | 标准 OPML 2.0；只导出有订阅源的文件夹 |
 
-### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）
+### 2.8 播放器 `PlayerController`（`@MainActor @Observable`，在 `VersoPlayer` 里）——**推迟（用户决定，2026-12）**
+
+> 播客播放推迟实现，`VersoPlayer` 保持空壳。S4 的替代：带音频的文章在阅读页顶部显示「用默认播放器打开音频」（`NSWorkspace` 打开音频地址，只放行 http/https）；列表里播客条目照常显示封面和标题，没有播放键和进度条。下面的接口保留作以后实现的参考。
 
 ```swift
 public struct Episode: Codable, Equatable, Sendable {
@@ -280,7 +284,7 @@ func setVolume(_ v: Float); func setMuted(_ m: Bool)
 func close()                         // 停止、收起卡片，记住进度
 ```
 
-- 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。
+- 持久化在 `settings` 表：`playerState`（当前集、进度、倍速、音量、静音）和 `playerPositions`（按文章记进度，最多 200 条）。播放中每 3 秒写一次，暂停、切集、退出时立即写。格式与解析规则见 `PlayerCodec`（S4；宽松解析同 `storage.ts`）：`playerState` = `{"episode": {articleId, audioUrl, title, feedTitle, coverUrl, durationSec} | null, "currentTime", "duration", "rate", "volume", "muted"}`；`playerPositions` = `{"<articleId>": {"time": 秒, "updatedAt": 毫秒}}`（也接受旧的 `{"<articleId>": 秒}`），超过 200 条按 `updatedAt` 淘汰最旧的；播完（距结尾 1.5 秒内）记为 0。
 - 启动时恢复为 `paused`，**不发音频请求**，点播放时才加载并跳到上次位置。
 - 接入 `MPNowPlayingInfoCenter`（标题、播客名、封面、进度）和 `MPRemoteCommandCenter`（播放、暂停、切换、±10 秒、拖动进度）。
 
@@ -295,7 +299,10 @@ public enum VersoEvent: Sendable {
   case translationFatal(articleId: Int64, error: VersoError)   // 只用于 NO_KEY / AUTH / BALANCE
   case opmlProgress(done: Int, total: Int)
 }
-public protocol EventBus: Sendable { func stream() -> AsyncStream<VersoEvent> }   // 每次调用得到一个独立订阅
+public protocol EventBus: Sendable {
+  func stream() -> AsyncStream<VersoEvent>   // 每次调用得到一个独立订阅
+  func emit(_ event: VersoEvent)             // 服务内部发事件用
+}
 ```
 
 ### 2.10 旧接口对照
@@ -332,17 +339,27 @@ public struct SegBlock: Equatable, Sendable {
 public struct Segmented: Sendable { var segmentedHtml: String; var blocks: [SegBlock] }
 public struct Restored: Sendable { var html: String; var plainFallback: Bool }
 public struct Extracted: Sendable { var title: String?; var contentHtml: String }
+// 订阅源 HTML（S1 起，原版 feeds/html.ts、discover.ts、fulltext.ts 的代码）
+public struct HTMLProcessInput: Sendable { … }     // 一条文章的原始正文、摘要、链接、base
+public struct HTMLProcessOutput: Sendable { … }    // 入库 HTML、snippet、词数、首图
+public struct HTMLLinks: Sendable { … }            // <link rel=alternate> 与图标
+public struct FullTextExtraction: Sendable { … }   // 全文 HTML、首图；抽不到 / 变短时带原因
 
 public actor DOMWorker {
   func segment(_ html: String) throws(VersoError) -> Segmented
   func restore(_ translated: String, source: String, links: [String]) throws(VersoError) -> Restored
   func readability(_ html: String, url: String) throws(VersoError) -> Extracted?   // nil = 抽不到
+  func processArticles(_ inputs: [HTMLProcessInput]) throws(VersoError) -> [HTMLProcessOutput]   // 批量，顺序与输入相同
+  func htmlToPlainText(_ html: String) throws(VersoError) -> String
+  func extractFirstHtmlImage(_ html: String, baseUrl: String?) throws(VersoError) -> String?
+  func extractHtmlLinks(_ html: String, pageUrl: String) throws(VersoError) -> HTMLLinks
+  func extractFullText(_ html: String, baseUrl: String, existingHtml: String) throws(VersoError) -> FullTextExtraction
 }
 ```
 
-- JS 侧全局对象 `VersoDOM`，三个函数分别对应上面三个方法，入参出参都是 JSON 字符串。JS 抛异常 → `INTERNAL`，`detail` 带 JS 的错误信息。
-- `JSContext` 只创建一次，串行使用；不注入任何网络、文件、定时器能力。
-- **一致性要求**：对同一输入，`segment` / `restore` / `readability` 的输出必须与 `bcd1ad0` 的 TS 实现逐字节相同（见 §8 的基准文件）。
+- JS 侧全局对象 `VersoDOM`，八个函数分别对应上面八个方法，入参出参都是 JSON 字符串。JS 抛异常 → `INTERNAL`，`detail` 带 JS 的错误信息。
+- `JSContext` 只创建一次，串行使用；不注入任何网络、文件、定时器能力。JavaScriptCore 没有 `URL`，由 Swift 的 `WHATWGURL` 注入垫片（`__versoParseURL`）。
+- **一致性要求**：对同一输入，以上方法的输出必须与 `bcd1ad0` 的 TS 实现逐字节相同（见 §8 的基准文件）。改 `segmenter.ts`、`feeds/html.ts`、`feeds/http.ts`，或升级 linkedom / readability 后，必须 `make dom-worker && make golden && make test && make compare-db`。
 
 ---
 
@@ -354,14 +371,15 @@ public actor DOMWorker {
 
 | 函数 | 入参 | 行为 |
 |---|---|---|
-| `loadArticle(a)` | `{ articleId, segmentedHtml, blocks: {id: BlockView}, running, mode, lang }` | 净化 → 挂载 → 插入已有译文 → 滚回顶部。不重新加载页面 |
+| `loadArticle(a)` | `{ articleId, segmentedHtml, blocks: {id: BlockView}, running, mode, lang, header? }` | 净化 → 挂载 → 插入已有译文 → 滚回顶部。不重新加载页面。`header`（S2 起）= `{ title, titleZh?, url?, feedId?, feedTitle?, feedIcon?, author?, dateText, dateTitle, readingText, summaryOnly }`，由脚本用 `textContent` 生成文章头部，不经过 HTML 拼接；`feedIcon`、`url` 只接受 http(s) |
 | `applyBlock(id, block, running)` | `String, BlockView, Bool` | 幂等更新一段译文：`done` 显示译文；`failed` 显示「此段翻译失败（原因）· 重试」；`pending` 且 `running` 显示骨架；其他情况移除译文节点 |
-| `setRunning(running)` | `Bool` | 停止时清掉所有骨架 |
-| `setMode(mode)` | `'bilingual' \| 'zh' \| 'original'` | 只切 class，并以视口顶部第一个可见段为锚做偏移补偿 |
-| `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量 |
+| `setRunning(running)` | `Bool` | 开始时给所有 pending 段落显示骨架，停止时清掉所有骨架（S3） |
+| `setTitleZh(text)` | `String` | 标题译文到了：只用 `textContent` 重画文章头部的标题译文，空串 = 去掉（S3 起） |
+| `setMode(mode)` | `'bilingual' \| 'zh' \| 'original'` | 只切 class（正文和文章头部都切：只看原文时不显示标题译文，只看译文时标题换成译文），并以视口顶部第一个可见段为锚做偏移补偿 |
+| `setAppearance(a)` | `{ font, fontSize, lineHeight, accent, quoteStyle, scheme, reduceMotion }` | 写 CSS 变量；`accent` 是强调色名（`blue` / `orange` …），写到 `<html data-accent>`，浅色 / 深色色值由 `reader.css` 决定；深浅色跟随 WKWebView 的外观 |
 | `visibleBlockIds()` | → `[String]` | 当前视口内的段落 id，按文档顺序 |
 | `scrollPage(dir)` | `'down' \| 'up'` | 空格 / ⇧空格 翻页 |
-| `setPrintMode(on)` | `Bool` | 导出 PDF 前切成浅色、去掉骨架和失败提示 |
+| `setPrintMode(on)` | `Bool` | 导出 PDF 前切成浅色、去掉骨架和失败提示。S4：`PDFExport` 先调它、并把 WKWebView 的 `appearance` 临时设为浅色，再用 `printOperation(with:)` 按 A4（595.28×841.89pt）分页存文件，结束后恢复 |
 
 ### 4.2 JS → Swift（`webkit.messageHandlers.verso.postMessage`）
 
@@ -369,8 +387,10 @@ public actor DOMWorker {
 |---|---|---|
 | `ready` | — | 页面可用，之后才能调 `loadArticle` |
 | `openLink` | `url` | 只放行 http/https，交给 `NSWorkspace` |
-| `openImage` | `src, srcset, linkHref` | `SrcsetParser` 选最大图，打开原生图片查看层 |
+| `openImage` | `src, srcset, linkHref` | `SrcsetParser` 选最大图，打开原生图片查看层。普通链接里的图片按链接处理（`openLink`），没有链接或链接指向图片文件时才发 `openImage` |
 | `retryBlock` | `blockId` | `TranslationService.retryBlock`；按钮立即变成「正在重新翻译这一段…」并禁用 |
+| `openFeed` | `feedId` | 点文章头部的源名：切到该源（S2 起） |
+| `fetchFullText` | — | 点「这篇只提供了摘要」提示里的「抓取全文」（S2 起） |
 
 ### 4.3 安全规则
 
@@ -380,6 +400,7 @@ public actor DOMWorker {
 - 原文净化规则与现在的 `src/renderer/src/lib/sanitize.ts` 相同（禁 `style / iframe / form / input / button / object / embed`，去掉事件属性）；译文只允许 `a / strong / em / code / sup / sub` 和 http(s) 的 `href`。
 - 译文插入位置与 `BilingualBody.tsx` 相同：`data-verso-lead` 后面；叶子 `li / td / th / dt / dd` 内部末尾；其他块的后面。标题译文加 `verso-zh-heading`。
 - `isInspectable` 只在 Debug 构建打开。
+- `Info.plist` 设 `NSAppTransportSecurity / NSAllowsArbitraryLoads = true`：订阅源、站点图标、正文图片里有 http 地址（如 feeds.feedburner.com），系统默认的 ATS 会拦下（S2 发现）。
 
 ---
 
@@ -389,12 +410,13 @@ public actor DOMWorker {
 
 - `POST {baseUrl}/chat/completions`，`Authorization: Bearer <key>`；body：`model`、`temperature: 0.3`、`response_format: {type: "json_object"}`、`messages: [system, user]`；正文翻译加 `stream: true, stream_options: {include_usage: true}`。
 - 提示词（fluent / literal 两种 system、正文 user、标题 user）**逐字照搬**，保住 DeepSeek 的前缀缓存。
-- 分批：每批 ≤ 2000 字符且 ≤ 8 段；**3 批并发**；有视口优先段落时第一批最多 3 段；每批附标题和该批第一段在原文里的前一段（标注仅供参考）。
+- 分批：每批 ≤ 2000 字符且 ≤ 8 段；**3 批并发**；有视口优先段落时第一批最多 3 段，且其余批次等第一批存下一段（或结束）再发，最多等 1.5 秒（S3 新增：3 批同时流式返回时，较短的后续批次可能抢在屏幕内的段落之前上屏）；每批附标题和该批第一段在原文里的前一段（标注仅供参考）。
 - 流式：按 SSE 逐行读，`[DONE]` 结束；字节级增量扫描 `{"translations":[…]}`，每闭合一个元素就回调一次；同一 id 只回调一次；空文本丢弃。非流式响应同样能处理。
 - 返回校验：先去掉 ```json 围栏再解析；缺的 id 只补发一次；多的 id 丢弃；标签对不上退回纯文本。
 - 错误：401 → `AUTH`、402 → `BALANCE`（整篇停）；429 / 5xx / 超时 / 网络错误退避 2s → 5s 重试 2 次，仍失败则该批段落标失败，其余批继续。单次请求 60 秒超时。
 - 用量：每次调用把 `prompt_tokens`、`completion_tokens` 写进 `usage_log`。
-- **日志不记请求头**，也不记含 `sk-` 的任何字符串。
+- **日志不记请求头**，也不记含 `sk-` 的任何字符串（日志写出前把 `sk-…` 整段替换成 `[key]`）。
+- 请求 body 与 TS 版 `JSON.stringify` 逐字节相同（键顺序 `model, temperature, messages, response_format, stream, stream_options, max_tokens`），由 `Golden/prompts/bodies.json` 锁住。
 
 ---
 
@@ -405,7 +427,7 @@ public actor DOMWorker {
 - 路径：`~/Library/Application Support/Verso/rss.db`（与 Electron 版相同，不开沙盒）。
 - `user_version` 1、2 的 SQL 与 `src/main/db/migrations.ts` **逐字相同**，冻结不改。
 - v3 及以后**只能新增**表、列、索引，不能改名、删除或修改现有列和触发器。Electron 版看到更高的 `user_version` 会跳过迁移，照常读写。
-- PRAGMA 与 `src/main/db/client.ts` 相同。
+- PRAGMA 与 `src/main/db/client.ts` 相同。例外：GRDB `DatabasePool` 的读连接 busy_timeout 固定为 10 秒（写连接 3 秒，与 client.ts 相同）；WAL 下读不会被写挡住，不影响行为。
 
 ### 6.2 `settings` 表的键
 
@@ -413,17 +435,19 @@ public actor DOMWorker {
 |---|---|---|
 | `app` | `Settings` 的 JSON | 两个版本都写（原生版保留不认识的键） |
 | `apiKeyEncrypted` | Electron safeStorage 密文 | 只有 Electron 版写；原生版只读（导入旧 Key 时），**不删除** |
-| `playerState` | 当前集、进度、倍速、音量、静音 | 原生版 |
-| `playerPositions` | `{articleId: 秒}`，最多 200 条 | 原生版 |
+| `playerState` | 当前集、进度、倍速、音量、静音 | 原生版（**暂不使用**：播客推迟） |
+| `playerPositions` | `{articleId: 秒}`，最多 200 条 | 原生版（**暂不使用**：播客推迟） |
 
 ### 6.3 其他文件
 
 | 内容 | 位置 |
 |---|---|
 | API Key | Keychain：service `local.verso.reader`，account `deepseek-api-key` |
-| 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak` |
-| 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，保留 3 个） |
-| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json` |
+| 迁移前备份 | `~/Library/Application Support/Verso/backups/rss.db.pre-swift.bak`（S5：正式包每次打开库之前检查，库存在且备份不存在时用 SQLite 在线备份生成，会合并 WAL；备份失败就不打开库；之后不再覆盖） |
+| 库的位置（S5） | 正式包（Bundle ID `local.verso.reader`）默认 `~/Library/Application Support/Verso/rss.db`；`VERSO_DATA_DIR=<目录>` 改用 `<目录>/rss.db`（同样先备份，用于在副本上演练）；`VERSO_DB=<文件>` 只给开发和 smoke 用，不备份，任何构建都不允许指向正在使用的库；开发版（`local.verso.reader.dev`）两者都没有时报错。`VERSO_NO_KEYCHAIN=1` 不读钥匙串（当作没有 Key） |
+| 日志 | `~/Library/Application Support/Verso/logs/verso.log`（JSONL，单文件 5MB，轮转为 `verso.1.log`、`verso.2.log`，共 3 个）。每行 `{"cat","level","msg","ts"}`；`sk-…` 换成 `[key]`。实现：`VersoStorage.VersoLog` / `JSONLLogFile`，App 和 `VersoTranslation` 共用 |
+| 诊断快照 | `~/Library/Application Support/Verso/logs/last-snapshot.json`（⇧⌘D；当前文章原始 HTML、切段结果、段落状态、逐字段设置、窗口尺寸；整份过一遍 `sk-` 脱敏） |
+| 开发版 | 「数据目录」= `VERSO_DB` 所在目录，日志和快照写在它下面的 `logs/`（不碰正式目录） |
 
 ### 6.4 命令（`macos/Makefile`）
 
@@ -434,7 +458,9 @@ public actor DOMWorker {
 | `make test [FILTER=…]` | `swift test`，不访问真实网络，不读真实数据库 |
 | `make dev` | 组装 `build/dev/Verso.app`、签名、启动，终端输出日志 |
 | `make smoke` | 用样本库启动，截图到 `build/smoke.png` 后退出，退出码 0 |
-| `make dmg` | 产出 `dist/Verso-arm64.dmg` |
+| `make smoke-pdf` | 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观和打印模式恢复（S4） |
+| `make dmg` | 产出 `dist/Verso-arm64.dmg`（release、正式 Bundle ID、strip 后重新签名、dmg 里带「应用程序」替身；不安装、不启动） |
+| `make smoke-system` | S4 系统集成自查（定时 / 唤醒刷新、Dock 角标、登录项测完恢复、快照、日志），在 `.local/s4sys/rss.db` 副本上 |
 | `make golden` | 用 Node 跑 TS 版代码重新生成基准文件（只在改基准时用） |
 
 ---
@@ -549,16 +575,16 @@ public actor DOMWorker {
 | S4-01 | 导入一份含 3 个以上文件夹、10 个以上源的 OPML：结构正确，有进度，能中途取消；导出的 OPML 能被 NetNewsWire 正确导入 | 手动 |
 | S4-02 | 定时刷新：设 30 分钟时 App 开着就按时刷新，电脑睡眠唤醒后补一次；设 0 时只手动刷新；刷新不会触发翻译 | 手动 |
 | S4-03 | 添加 selfh.st 时默认勾选「总是抓取全文」；添加后文章是完整正文，并且能翻译 | 手动 |
-| S4-04 | Nature 付费文章抓全文失败：退回摘要，提示原因和「在浏览器中打开」 | 手动 |
+| S4-04 | 抓全文失败（抽出的纯文本不比原内容长）：保留原内容，提示原因和「在浏览器中打开」。付费墙页面能抽出比原内容长的预览时不算失败，正文换成预览，与 Electron 版相同（2026-12-06 用户决定） | 手动 |
 | S4-05 | 「更多 → 抓取全文」对单篇生效，抓取中有加载状态 | 手动 |
-| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 手动 |
-| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 手动 |
-| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 手动 |
-| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 手动 |
-| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 手动 |
-| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 手动 |
+| S4-06 | 播客：列表封面上点播放就能播；正文顶部播放器和侧栏底部角落播放器进度同步；列表里听过一部分的节目显示进度条 | 推迟（用户决定，2026-12） |
+| S4-07 | 播放时切换文章不中断；点角落播放器的标题回到该节目 | 推迟（用户决定，2026-12） |
+| S4-08 | 键盘媒体键、AirPods 能控制播放；控制中心「正在播放」显示节目名、播客名、封面和进度 | 推迟（用户决定，2026-12） |
+| S4-09 | 后退 / 前进 10 秒、倍速 0.75–2×（变速不变调）、静音、音量都可用；倍速和音量重启后还在 | 推迟（用户决定，2026-12） |
+| S4-10 | 播到一半退出再打开：角落播放器显示「已暂停」和上次进度，启动时没有音频请求；点播放从原位置继续 | 推迟（用户决定，2026-12） |
+| S4-11 | 角落播放器：悬停或键盘聚焦时浮出控制栏，不撑高卡片；「×」停止并收起，记住进度 | 推迟（用户决定，2026-12） |
 | S4-12 | 节目简介能和文章一样双语翻译 | 手动 |
-| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 手动 |
+| S4-13 | 音频加载失败时显示错误状态，不一直转圈 | 推迟（用户决定，2026-12） |
 | S4-14 | 深色模式下「导出 PDF」：弹保存框，生成浅色双语 PDF；取消保存不报错 | 手动 |
 | S4-15 | Dock 角标等于未读数，任何已读变化后自动更新；关掉「显示 Dock 角标」后消失 | 手动 |
 | S4-16 | 「登录时启动」开关与系统设置的登录项一致 | 手动 |
@@ -575,7 +601,7 @@ public actor DOMWorker {
 | S5-03 | 随机打开 10 篇 Electron 版翻过的文章，译文全部直接显示，没有网络请求 | 手动 |
 | S5-04 | 首次启动提示重新填 API Key；或点「从旧版导入」，经一次钥匙串授权后导入成功 | 手动 |
 | S5-05 | 覆盖安装新版本后，数据和 Key 都在，钥匙串不弹框 | 手动 |
-| S5-06 | 冷启动到可操作 < 0.5 秒；读 20 篇文章、播一段播客后内存占用 < 150MB（`footprint` 记录数值） | 手动 |
+| S5-06 | 冷启动到可操作 < 0.5 秒；读 20 篇文章后，App + 全部子进程的 `footprint` 合计不高于同口径下的 Electron 版（2026-12-06 用户决定，替代原 < 150MB） | 手动 |
 | S5-07 | 原生版用满一周后打开 Electron 版：能看到这一周新抓的文章和新翻的译文，没有报错 | 手动 |
 | S5-08 | 并行使用一周，没有「无法继续日常阅读」级别的问题；之后 Electron 版改名为 `Verso-Electron.app` 保留 | 手动 |
 
@@ -594,7 +620,7 @@ public actor DOMWorker {
 | `segment/*.json` | §8.2 的文章样本 + `segmenter.test.ts` 里的内联用例 | S0-04 |
 | `restore/*.json` | 正常、缺标签、多标签、坏链接等译文用例 | S0-04 |
 | `readability/*.json` | `sample-article.html`、`sample-paywall.html` | S0-06 |
-| `prompts/*.json` | 两种风格的正文批次、标题批次的完整请求 body | S3-04 |
+| `prompts/*.json` | `s0-probe.json`：提示词转义样例；`bodies.json`：TS 原版 `chat()` + 假 fetch 捕获的 6 份完整请求 body（两种风格的正文批次、标题批次、测试连接、转义） | S3-04 |
 | `opml/export.opml` | 固定的订阅树 | S1-18 |
 | `cursor.json` | 若干 `(publishedAt, id)` | S1-14 |
 
@@ -606,7 +632,7 @@ public actor DOMWorker {
 
 - **HTTP mock**：`URLProtocol` 子类，可配置固定响应、ETag/304、延迟、错误，并记录并发数和请求内容。订阅抓取和 DeepSeek 都用它。
 - **DeepSeek 场景**：正常、流式、超时、401、402、429、坏 JSON、缺 id、标签不对。自动测试**不调用真实接口**。
-- **假时钟**：撤销过期、峰谷计价、定时刷新都注入时钟。
+- **假时钟**：撤销过期、峰谷计价、定时刷新都注入时钟（定时刷新是 `VersoFeeds.RefreshScheduler`，注入 `sleep`；唤醒补刷由 App 收到 `NSWorkspace.didWakeNotification` 后调 `didWake()`；启动后间隔 > 0 时先等 5 秒刷一次，同 `src/main/index.ts`）。
 - **真实库副本**：`make` 脚本把 `rss.db*` 复制到 `macos/.local/`（已加入 `.gitignore`），只读使用；任何测试都不碰正在用的库。
 
 ### 8.4 测试对照
@@ -621,9 +647,9 @@ public actor DOMWorker {
 | `tests/feeds/srcset.test.ts`、`tests/reader/original-image.test.ts` | `VersoFeedsTests/SrcsetTests` |
 | `tests/settings.test.ts` | `VersoStorageTests/SettingsTests` |
 | `tests/translation/segmenter.test.ts` | `VersoDOMTests/SegmentTests`（基准比对）+ `macos/js` 的 Vitest |
-| `tests/translation/translator.test.ts` | `VersoTranslationTests/CoordinatorTests` |
+| `tests/translation/translator.test.ts` | `VersoTranslationTests/CoordinatorTests`、`CoordinatorCoreTests` |
 | `tests/translation/titles.test.ts` | `VersoTranslationTests/TitleTests` |
 | `tests/translation/pricing.test.ts` | `VersoTranslationTests/PricingTests` |
-| 新增 | `VersoTranslationTests/ScannerTests`（S3-06）、`VersoStorageTests/MigrationTests`（S1-01～03） |
+| 新增 | `VersoTranslationTests/ScannerTests`（S3-06）、`PromptGoldenTests`（S3-04）、`VersoStorageTests/MigrationTests`（S1-01～03） |
 
 S1-21、S3-23 要求这张表在实现时细化到「每个原用例 → 对应的 Swift 测试名」，不能有空行。

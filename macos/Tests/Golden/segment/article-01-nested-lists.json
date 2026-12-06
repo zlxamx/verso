@@ -1,0 +1,118 @@
+{
+  "input": "<h2>Release notes &amp; migration guide</h2>\n<p>This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href=\"https://example.com/issues?q=is%3Aopen&amp;sort=votes\">issue tracker</a>.</p>\n<ul>\n  <li>Faster cold start\n    <ul>\n      <li>Lazy-load the plugin registry (saves ~120&nbsp;ms)</li>\n      <li>Cache compiled templates on disk<ol><li>Cache is keyed by <code>sha256(template)</code></li><li>Stale entries are evicted after 7 days</li></ol></li>\n    </ul>\n  </li>\n  <li><p>Wrapped paragraph inside a list item, which some CMSes emit.</p></li>\n  <li>Item with a trailing image <img src=\"https://example.com/a.png\" alt=\"diagram\"></li>\n  <li>OK</li>\n</ul>\n<ol start=\"3\"><li>Third step continues the numbering from the previous list.</li><li>Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>\n",
+  "output": {
+    "segmentedHtml": "<h2 data-block-id=\"b0\">Release notes &amp; migration guide</h2>\n<p data-block-id=\"b1\">This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a href=\"https://example.com/issues?q=is%3Aopen&sort=votes\">issue tracker</a>.</p>\n<ul>\n  <li><span data-block-id=\"b2\" data-verso-lead=\"\">Faster cold start\n    </span><ul>\n      <li data-block-id=\"b3\">Lazy-load the plugin registry (saves ~120&#160;ms)</li>\n      <li><span data-block-id=\"b4\" data-verso-lead=\"\">Cache compiled templates on disk</span><ol><li data-block-id=\"b5\">Cache is keyed by <code>sha256(template)</code></li><li data-block-id=\"b6\">Stale entries are evicted after 7 days</li></ol></li>\n    </ul>\n  </li>\n  <li><p data-block-id=\"b7\">Wrapped paragraph inside a list item, which some CMSes emit.</p></li>\n  <li data-block-id=\"b8\">Item with a trailing image <img src=\"https://example.com/a.png\" alt=\"diagram\"></li>\n  <li data-block-id=\"b9\">OK</li>\n</ul>\n<ol start=\"3\"><li data-block-id=\"b10\">Third step continues the numbering from the previous list.</li><li data-block-id=\"b11\">Fourth step mentions <em>emphasis</em>, <i>italics</i> and <b>bold</b> text.</li></ol>\n",
+    "blocks": [
+      {
+        "id": "b0",
+        "source": "Release notes &amp; migration guide",
+        "links": [],
+        "text": "Release notes & migration guide",
+        "hash": "c81459e21d9d97da",
+        "kind": "heading",
+        "skipped": false
+      },
+      {
+        "id": "b1",
+        "source": "This release focuses on <strong>startup time</strong> and a handful of long-standing bugs reported on the <a data-i=\"0\">issue tracker</a>.",
+        "links": [
+          "https://example.com/issues?q=is%3Aopen&sort=votes"
+        ],
+        "text": "This release focuses on startup time and a handful of long-standing bugs reported on the issue tracker .",
+        "hash": "dc545f86929487c9",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b2",
+        "source": "Faster cold start",
+        "links": [],
+        "text": "Faster cold start",
+        "hash": "f2f994dbe8071002",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b3",
+        "source": "Lazy-load the plugin registry (saves ~120&#160;ms)",
+        "links": [],
+        "text": "Lazy-load the plugin registry (saves ~120 ms)",
+        "hash": "bdb3594e92f0c768",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b4",
+        "source": "Cache compiled templates on disk",
+        "links": [],
+        "text": "Cache compiled templates on disk",
+        "hash": "a5f9cbc227ba3acb",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b5",
+        "source": "Cache is keyed by <code>sha256(template)</code>",
+        "links": [],
+        "text": "Cache is keyed by sha256(template)",
+        "hash": "016907f9f40e4e03",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b6",
+        "source": "Stale entries are evicted after 7 days",
+        "links": [],
+        "text": "Stale entries are evicted after 7 days",
+        "hash": "13a6dc2f1b1c3400",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b7",
+        "source": "Wrapped paragraph inside a list item, which some CMSes emit.",
+        "links": [],
+        "text": "Wrapped paragraph inside a list item, which some CMSes emit.",
+        "hash": "e039b313a0dbf0ad",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b8",
+        "source": "Item with a trailing image",
+        "links": [],
+        "text": "Item with a trailing image",
+        "hash": "b2e22d1122a31c65",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b9",
+        "source": "OK",
+        "links": [],
+        "text": "OK",
+        "hash": "565339bc4d33d728",
+        "kind": "text",
+        "skipped": true
+      },
+      {
+        "id": "b10",
+        "source": "Third step continues the numbering from the previous list.",
+        "links": [],
+        "text": "Third step continues the numbering from the previous list.",
+        "hash": "702508676154e739",
+        "kind": "text",
+        "skipped": false
+      },
+      {
+        "id": "b11",
+        "source": "Fourth step mentions <em>emphasis</em>, <em>italics</em> and <strong>bold</strong> text.",
+        "links": [],
+        "text": "Fourth step mentions emphasis , italics and bold text.",
+        "hash": "6f0ee29c4369ea1f",
+        "kind": "text",
+        "skipped": false
+      }
+    ]
+  }
+}
