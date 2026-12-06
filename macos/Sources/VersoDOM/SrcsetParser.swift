@@ -109,51 +109,23 @@ public enum SrcsetParser {
       || tail.hasSuffix(".gif")
   }
 
-  /// Mirrors `largestSrcsetCandidate` in originalImage.ts (comma-split + parseFloat).
+  /// 从合法 srcset 里挑出宽度/倍率最大的一张；跳过带逗号截坏的 srcset（如 Substack/Cloudinary）。
   private static func largestSrcsetCandidate(_ srcset: String?) -> String? {
-    guard let srcset, !srcset.isEmpty else { return nil }
+    guard let srcset, !srcset.isEmpty, !isBroken(srcset) else { return nil }
     var best: String?
     var bestSize: Double = -1
-    let scalars = srcset.unicodeScalars
-    var partStart = scalars.startIndex
-
-    while true {
-      let commaIdx = scalars[partStart...].firstIndex(of: ",")
-      let partEnd = commaIdx ?? scalars.endIndex
-      let trimmed = jsTrim(scalars[partStart..<partEnd])
-
-      if !trimmed.isEmpty {
-        var urlEnd = trimmed.startIndex
-        while urlEnd < trimmed.endIndex && !isJSWhitespace(trimmed[urlEnd]) {
-          trimmed.formIndex(after: &urlEnd)
+    for candidate in parse(srcset) {
+      let size: Double =
+        if candidate.descriptor.isEmpty {
+          1.0
+        } else {
+          jsParseFloat(candidate.descriptor[...].unicodeScalars)
         }
-        let urlScalars = trimmed[trimmed.startIndex..<urlEnd]
-        if !urlScalars.isEmpty {
-          let size: Double
-          if urlEnd == trimmed.endIndex {
-            size = 1.0
-          } else {
-            var descStart = urlEnd
-            while descStart < trimmed.endIndex && isJSWhitespace(trimmed[descStart]) {
-              trimmed.formIndex(after: &descStart)
-            }
-            var descEnd = descStart
-            while descEnd < trimmed.endIndex && !isJSWhitespace(trimmed[descEnd]) {
-              trimmed.formIndex(after: &descEnd)
-            }
-            size = jsParseFloat(trimmed[descStart..<descEnd])
-          }
-          if size.isFinite && size > bestSize {
-            best = String(urlScalars)
-            bestSize = size
-          }
-        }
+      if size.isFinite && size > bestSize {
+        best = candidate.url
+        bestSize = size
       }
-
-      guard let commaIdx else { break }
-      partStart = scalars.index(after: commaIdx)
     }
-
     return best
   }
 
