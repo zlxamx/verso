@@ -34,6 +34,13 @@ public struct LibraryDatabase: Sendable {
     do {
       try fm.createDirectory(atPath: (backupPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
       try? fm.removeItem(atPath: tmp)
+      // 没有 -wal：Electron 版已正常退出，数据全在主文件里，直接复制。
+      // （只读连接打开没有 -shm 的 WAL 库会报 SQLITE_CANTOPEN，且不能为了备份去写源目录）
+      if !fm.fileExists(atPath: dbPath + "-wal") {
+        try fm.copyItem(atPath: dbPath, toPath: tmp)
+        try fm.moveItem(atPath: tmp, toPath: backupPath)
+        return true
+      }
       var config = Configuration()
       config.readonly = true
       config.label = "verso.backup.source"

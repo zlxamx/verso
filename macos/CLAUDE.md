@@ -85,3 +85,7 @@
 39. **不要用 `open --env` 启动正式包做测试**：实测环境变量没有传到 App，而正式包（`local.verso.reader`）没有 `VERSO_DATA_DIR` / `VERSO_DB` 时会打开正在使用的库。S5 的脚本一律直接执行 `Verso.app/Contents/MacOS/Verso` 并带上 `VERSO_DATA_DIR`、`VERSO_NO_KEYCHAIN`。
 40. **smoke 带 `VERSO_MOCK_DEEPSEEK` 时，打开文章后会进入翻译流程并先 `clear` 当前文章的译文**：只想打开文章（如 `VERSO_SMOKE_OPEN_IDS`）的模式要自己 `exit`，否则会把副本里的译文清掉。
 41. **内存里 IOSurface 约 140 MB 是窗口显示缓冲**（2× 屏），去掉 WKWebView 也不变；量内存时看 `footprint -p` 的分类，别把它当泄漏。
+
+## 踩过的坑（S5 正式切换）
+
+42. **Electron 版正常退出后，真实库没有 -wal / -shm**：首次启动的备份原来用只读连接做在线备份，打不开（SQLite error 14，同坑 34），于是按设计拒绝打开库。现在没有 -wal 时直接复制主文件；有 -wal 时仍用在线备份。S5 的演练副本恰好带着 -shm，所以没暴露。
