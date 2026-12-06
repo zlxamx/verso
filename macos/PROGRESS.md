@@ -614,7 +614,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 | S5-03 | ✅ | `Scripts/s5-translated-check.sh`：迁移副本上随机打开 10 篇 Electron 版翻过的文章，状态都是 done、页面上的译文段数 = 总段数（9～175 段），DeepSeek 地址指向不存在的端口，翻译请求 / 出错日志 0 条。另：S3 的 `make reconcile` 830/830 命中 |
 | S5-04 | 待用户核对 | 没有 Key 时阅读页蓝色横幅「还没有设置 API Key · 去设置」（S3-03）。「从旧版导入」（`importLegacyApiKey`，契约里是可选）**没有做**：需要读钥匙串里 Electron 的 Safe Storage 密钥，本次不允许读 Key |
 | S5-05 | 自动 ✅ / 待用户核对 | `Scripts/s5-install-check.sh`：装到 `.local/s5/install/`，A 版启动（打开一篇）→ 用 Build 号 +1 的 B 版整个替换 → 启动：文章 / 已读 / 星标 / 订阅 / 译文计数不变，备份没被覆盖，日志显示新 Build 打开了同一个库。钥匙串不弹框待用户核对（Key 的钥匙串条目按 service 名存，签名证书有 Team ID，S0 坑 13） |
-| S5-06 | 启动 ✅（热启动）/ 内存 ❌ / 待用户核对 | `Scripts/s5-perf-check.sh`（正式包、迁移副本、smoke 模式）。启动：进程启动到文章列表上屏，优化前约 **816 ms** → 优化后约 **430 ms**（同一时间、同一条件下两个版本交替测，热启动 5–6 次的中位数）；重新编译后的第一次约 0.9 s（签名校验、磁盘缓存）。内存：读 20 篇后 App 进程约 **255–268 MB**，加上 WebKit 子进程（WebContent 约 40 MB、GPU 约 20 MB、Networking 约 8 MB）合计约 **320–345 MB**；目标 < 150 MB 没达到。分析见下 |
+| S5-06 | 启动 ✅（热启动）/ 内存 ✅（按新口径）/ 启动待屏幕亮着时核对 | `Scripts/s5-perf-check.sh`（正式包、迁移副本、smoke 模式）。启动：进程启动到文章列表上屏，优化前约 **816 ms** → 优化后约 **430 ms**（同一时间、同一条件下两个版本交替测，热启动 5–6 次的中位数）；重新编译后的第一次约 0.9 s（签名校验、磁盘缓存）。内存：读 20 篇后 App 进程约 **255–268 MB**，加上 WebKit 子进程（WebContent 约 40 MB、GPU 约 20 MB、Networking 约 8 MB）合计约 **320–345 MB**；按新口径（不高于 Electron 版）达标。分析见下 |
 | S5-07 | 自动 ✅ / 待用户核对 | 迁移后的库用 Electron 版自己的 `openDb` 读写一次：`user_version=2`、两页文章、标已读再恢复、`integrity_check=ok`。用满一周后打开 Electron 版待用户核对 |
 | S5-08 | 待用户核对 | 并行使用一周、改名 `Verso-Electron.app` 都要用户本人做 |
 
@@ -637,7 +637,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 
 **内存（未达标，口径待定）**。内存不随文章数增长（只开 1 篇也是约 260 MB；主动触发 JS 回收也不变）。App 进程里 **IOSurface 约 139 MB** 是窗口各层的显示缓冲（2× 视网膜屏、1280×820 窗口；去掉 WKWebView 后仍是 139 MB），Malloc 约 60 MB，WebKit 约 14 MB。WKWebView 的网页内容在单独的进程里：App + WebContent + GPU + Networking 合计约 320–345 MB。
 
-**Electron 版对比**：要求只读地量正在运行的 Electron 版 Verso（主进程 + 渲染进程 + GPU 进程），但这一轮它**没有在运行**（`pgrep` 只看到别的 Electron 应用），按要求跳过，没有启动它。用户方便时可以在两个版本都打开同一篇文章后，用 `footprint -p <pid>` 分别量（Electron 版要把 `Verso`、`Verso Helper (Renderer)`、`Verso Helper (GPU)` 几个进程加起来）再定口径。
+**Electron 版对比（2026-12-06）**：用户打开 Electron 版后用 `footprint -p` 量，刚启动 14 秒、还没读文章：主进程 86 MB + Renderer 207 MB + GPU 78 MB + utility 11 MB，合计约 **382 MB**，已高于原生版读 20 篇后的 320–345 MB。**用户决定**：内存目标改为「App + 全部子进程的 footprint 合计不高于同口径的 Electron 版」，替代原 < 150 MB；按此口径达标，内存不再优化。
 
 ### 新增的命令与脚本
 
@@ -647,7 +647,7 @@ Claude 写的：`TranslationRepository`、`TranslationCoordinator`、`DeepSeekCl
 
 - 正式包和 Electron 版 Bundle ID 相同（`local.verso.reader`），**同时开会互相卡住**（S0 坑 1）：切换时先退出 Electron 版。
 - 第一次用正式包打开真实库前，确认 `~/Library/Application Support/Verso/` 下没有旧的 `backups/rss.db.pre-swift.bak`（有就不会再备份）。
-- S5-06 启动已到约 430 ms（热启动）；内存口径（只算 App 进程，还是 App + WebKit 子进程；目标值）需要用户决定，并建议先量一次 Electron 版同口径的数字。
+- S5-06 启动已到约 430 ms（热启动）；内存按用户定的新口径（不高于 Electron 版）已达标。
 - 「从旧版导入 Key」没做；需要的话单独做，并让用户在场授权钥匙串。
 
 ## 待用户核对清单
