@@ -1,7 +1,6 @@
 // 把文章 HTML 切成可翻译的段落（docs/方案.md §4.1、§4.2）。
 // 输出：带 data-block-id 的原文 HTML + 每段要发给模型的精简行内 HTML。
 
-import { createHash } from 'node:crypto'
 import { parseHTML } from 'linkedom'
 
 export interface SegBlock {
@@ -99,8 +98,9 @@ function toSource(nodes: N[], doc: Document): { source: string; links: string[] 
   return { source: normalizeSpace(out.innerHTML), links }
 }
 
+// 实际 sha256 由 Swift 侧用 CryptoKit 计算，这里原样返回待哈希的原始输入（dom-worker-entry.ts 映射为 hashInput）。
 function hashOf(s: string): string {
-  return createHash('sha256').update(s).digest('hex').slice(0, 16)
+  return s
 }
 
 const LOOSE_CONTAINERS = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE'])

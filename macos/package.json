@@ -2,10 +2,12 @@
   "name": "verso-macos-scripts",
   "private": true,
   "type": "module",
-  "description": "只用于打包 dom-worker.js、生成基准文件和跑 reader-bridge.js 的 Vitest；运行时不需要 Node",
+  "description": "只用于打包 dom-worker.js 和跑 reader-bridge.js 的 Vitest；运行时不需要 Node",
   "devDependencies": {
+    "@mozilla/readability": "0.6.0",
     "esbuild": "0.25.12",
     "jsdom": "^27.0.0",
+    "linkedom": "0.18.15",
     "vitest": "^3.2.4"
   },
   "scripts": {

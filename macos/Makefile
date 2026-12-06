@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf smoke-system verify golden dom-worker copy-db work-db reconcile compare-db dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -49,9 +49,6 @@ smoke-system: app      ## S4 系统集成自查（在 .local/s4sys/rss.db 副本
 	mkdir -p .local/s4sys && rm -rf .local/s4sys/* && sqlite3 .local/rss.db ".backup .local/s4sys/rss.db" && sqlite3 .local/s4sys/rss.db "select 1" >/dev/null
 	VERSO_DB="$(CURDIR)/.local/s4sys/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-system.png" VERSO_SMOKE_SYSTEM=1 build/debug/Verso.app/Contents/MacOS/Verso
 
-golden:                ## 用 Node 跑 TS 版代码重新生成 Tests/Golden（只在改基准时用）
-	node Scripts/make-golden.mjs
-
 dom-worker:            ## 重新打包 dom-worker.js（只在改切段逻辑或升级 linkedom/readability 时用）
 	node Scripts/build-dom-worker.mjs
 
@@ -68,11 +65,6 @@ work-db:               ## 原型用的工作库：rss.db 副本灌到 2 万篇
 reconcile:             ## S0-05：缓存对账（只读打开 .local/rss.db）
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh
 	swift run -q -c release verso-tool reconcile .local/rss.db
-
-compare-db:            ## 整库切段结果与 TS 版逐篇比对
-	@[ -f .local/rss.db ] || Scripts/copy-db.sh
-	node Scripts/make-golden.mjs --db .local/rss.db --out .local/golden-db.json
-	swift run -q -c release verso-tool compare-db .local/rss.db .local/golden-db.json
 
 dmg:                   ## S5-01：release 编译、正式 Bundle ID、签名，产出 dist/Verso-arm64.dmg（不安装、不启动）
 	@Scripts/package-dmg.sh

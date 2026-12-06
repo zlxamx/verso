@@ -6,20 +6,13 @@ import VersoModels
 
 @Suite("OPMLCodec")
 struct OPMLCodecTests {
-  private func loadSampleOPML(filePath: StaticString = #filePath) throws -> String {
-    var dir = "\(filePath)"
-    for _ in 0..<4 {
-      if let slash = dir.lastIndex(of: "/") {
-        dir = slash == dir.startIndex ? "/" : String(dir[..<slash])
-      }
-    }
-    let fixturePath = "\(dir)/tests/fixtures/feeds/sample.opml"
-    return try String(contentsOfFile: fixturePath, encoding: .utf8)
+  private func loadSampleOPML() -> String {
+    FeedsFixtures.read("sample.opml")
   }
 
   @Test("解析 sample.opml 保持文档顺序与目录归属")
   func parsesSampleFixture() throws {
-    let xml = try loadSampleOPML()
+    let xml = loadSampleOPML()
     let entries = try OPMLCodec.parse(xml)
     #expect(
       entries == [

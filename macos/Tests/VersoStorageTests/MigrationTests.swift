@@ -1,4 +1,5 @@
-// S1-01 / S1-02：表结构与 Electron 版新建的库完全一致；v1/v2 SQL 与 TS 源文件逐字相同；老库升级不动已有表。
+// S1-01 / S1-02：表结构与基线完全一致；v1/v2 SQL 冻结防篡改；老库升级不动已有表。
+import CryptoKit
 import Foundation
 import GRDB
 import Testing
@@ -7,7 +8,6 @@ import VersoModels
 
 enum StoragePaths {
   static let macos = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-  static let repo = macos.deletingLastPathComponent()
   static let golden = macos.appending(path: "Tests/Golden")
 
   static func tempDB() -> String {
@@ -48,11 +48,16 @@ struct MigrationTests {
     #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
   }
 
-  @Test("v1、v2 迁移 SQL 与 src/main/db/migrations.ts 里的模板字符串逐字节相同")
+  @Test("v1、v2 迁移 SQL 保持冻结，与历史基准逐字节一致")
   func migrationsVerbatim() throws {
-    let ts = try String(contentsOf: StoragePaths.repo.appending(path: "src/main/db/migrations.ts"), encoding: .utf8)
-    let parts = ts.components(separatedBy: "`").enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
-    #expect(parts == Migrations.all)
+    let expected = [
+      "0e9173e46face5a6635d87f673e4813eb02731b24157069544a581cc9edb73bb",
+      "ad8897b76ef2cb8f3658bdee7c97066e106ae261fbda3ba09649d9e01102a43a"
+    ]
+    let actual = Migrations.all.prefix(2).map { sql in
+      SHA256.hash(data: Data(sql.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    #expect(Array(actual) == expected)
   }
 
   @Test("迁移到最新版本，重复打开不重复执行")

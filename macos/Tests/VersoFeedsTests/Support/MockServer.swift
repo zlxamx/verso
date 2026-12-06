@@ -125,14 +125,12 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
 enum FeedsFixtures {
   static let macos = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent()
-  static let repo = macos.deletingLastPathComponent()
   static let golden = macos.appending(path: "Tests/Golden")
 
-  /// tests/fixtures/feeds 或 macos/Tests/Fixtures/feeds 下的样本
+  /// macos/Tests/Fixtures/feeds 下的样本
   static func read(_ name: String) -> String {
-    for dir in [repo.appending(path: "tests/fixtures/feeds"), macos.appending(path: "Tests/Fixtures/feeds")] {
-      if let s = try? String(contentsOf: dir.appending(path: name), encoding: .utf8) { return s }
-    }
+    let url = macos.appending(path: "Tests/Fixtures/feeds").appending(path: name)
+    if let s = try? String(contentsOf: url, encoding: .utf8) { return s }
     fatalError("找不到样本 \(name)")
   }
 }

@@ -12,8 +12,8 @@
 | `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
 | `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
-| `make reconcile` / `make compare-db` | 真实库副本上的译文缓存对账 / 整库切段与 TS 版逐篇比对 |
-| `make golden` / `make dom-worker` | 重新生成基准文件 / 重新打包 `dom-worker.js`（需要 Node，平时不用） |
+| `make reconcile` | 真实库副本上的译文缓存对账 |
+| `make dom-worker` | 重新打包 `dom-worker.js`（需要 Node，改 `js/dom-worker/` 或升级 `linkedom` / `readability` 时用） |
 | `make copy-db` / `make work-db` | 只读备份真实库到 `.local/rss.db` / 生成灌到 2 万篇的工作库 `.local/work.db` |
 | `make setup-cert` | 生成并信任「Verso Local Dev」备用签名证书（只在没有 Apple Development 证书时用） |
 
@@ -24,10 +24,9 @@
 - **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
 - **核心服务只抛 `VersoError`**（typed throws），GRDB 等错误包成 `INTERNAL`。
-- **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑原版 TS 代码（`dom-worker.js`）。改 `src/main/services/translation/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make golden && make test && make compare-db`。
+- **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑 `js/dom-worker/` 打包出的 `dom-worker.js`。改 `js/dom-worker/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make test`。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
 - **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
-- **不改 `../src/`**（Electron 版），脚本可以读取或 import 它。
 - 每完成一条验收就提交，提交信息以条目编号开头（如 `S1-06: …`）。
 
 ## 踩过的坑（S0）

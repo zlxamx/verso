@@ -1,12 +1,24 @@
 // dom-worker.js 的入口：在 JavaScriptCore 里提供全局 VersoDOM（契约 §3）。
-// 入参出参都是 JSON 字符串。hash 不在 JS 里算：segmenter.ts 的 hashOf 在打包时被换成原样返回，
+// 入参出参都是 JSON 字符串。hash 不在 JS 里算：segmenter.ts 的 hashOf 原样返回待哈希字符串，
 // 这里把它改名为 hashInput 交给 Swift 用 CryptoKit 算 sha256。
 
 import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
-import { restoreTranslation, segment } from '../../src/main/services/translation/segmenter'
-import { htmlToPlainText, pickFirstImageFromRoot, processArticleHtml } from '../../src/main/services/feeds/html'
-import { resolveAbsoluteUrl } from '../../src/main/services/feeds/http'
+import { restoreTranslation, segment } from '../js/dom-worker/segmenter'
+import { htmlToPlainText, pickFirstImageFromRoot, processArticleHtml } from '../js/dom-worker/html'
+
+function resolveAbsoluteUrl(raw: string | null | undefined, baseUrl: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  try {
+    const resolved = baseUrl ? new URL(trimmed, baseUrl) : new URL(trimmed)
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return null
+    return resolved.toString()
+  } catch {
+    return null
+  }
+}
 
 // Node 的 createHash().update(string) 按 UTF-8 编码，孤立代理项会变成 U+FFFD；toWellFormed 做同样的替换
 const wellFormed = (s: string): string => (typeof (s as { toWellFormed?: () => string }).toWellFormed === 'function' ? (s as unknown as { toWellFormed(): string }).toWellFormed() : s)

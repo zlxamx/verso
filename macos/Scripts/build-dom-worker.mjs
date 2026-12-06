@@ -1,17 +1,11 @@
-// 用 esbuild 把 linkedom + @mozilla/readability + 现有 segmenter.ts 打包成 JavaScriptCore 能跑的 dom-worker.js。
+// 用 esbuild 把 linkedom + @mozilla/readability + macos/js/dom-worker/ 打包成 JavaScriptCore 能跑的 dom-worker.js。
 // 运行：make dom-worker（需要 Node；产物提交进仓库，平时不用跑）。
 import { build } from 'esbuild'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const repo = path.resolve(here, '../..')
 const out = path.resolve(here, '../Sources/VersoDOM/Resources/dom-worker.js')
-
-// segmenter.ts 里唯一依赖 Node 的地方：hashOf 用 node:crypto 算 sha256。打包时换成原样返回输入，hash 交给 Swift 算。
-const HASH_ORIGINAL = "return createHash('sha256').update(s).digest('hex').slice(0, 16)"
-const IMPORT_ORIGINAL = "import { createHash } from 'node:crypto'\n"
 
 const ATOB_POLYFILL = `if (typeof globalThis.atob !== 'function') {
   globalThis.atob = function (input) {
@@ -29,7 +23,7 @@ const ATOB_POLYFILL = `if (typeof globalThis.atob !== 'function') {
 }`
 
 // JavaScriptCore 没有 URL。用 Swift 的 WHATWGURL（与 Node 的 new URL 逐字节相同）实现：DOMWorker 注入原生函数
-// __versoParseURL(input, base|null) → {href, protocol, …} | null。html.ts、http.ts、Readability 都用到 new URL。
+// __versoParseURL(input, base|null) → {href, protocol, …} | null。html.ts、dom-worker-entry.ts、Readability 都用到 new URL。
 const URL_SHIM = `if (typeof globalThis.URL !== 'function' && typeof globalThis.__versoParseURL === 'function') {
   var __versoNativeParse = globalThis.__versoParseURL;
   globalThis.URL = class URL {
@@ -45,18 +39,10 @@ const URL_SHIM = `if (typeof globalThis.URL !== 'function' && typeof globalThis.
   };
 }`
 
-const segmenterPatch = {
-  name: 'segmenter-hash-input',
+const noNodeBuiltins = {
+  name: 'no-node-builtins',
   setup(b) {
-    b.onLoad({ filter: /translation[\\/]segmenter\.ts$/ }, async (args) => {
-      let src = await readFile(args.path, 'utf8')
-      if (!src.includes(HASH_ORIGINAL) || !src.includes(IMPORT_ORIGINAL)) {
-        throw new Error('segmenter.ts 的 hashOf 或 node:crypto 导入变了，请同步更新 build-dom-worker.mjs')
-      }
-      src = src.replace(IMPORT_ORIGINAL, '').replace(HASH_ORIGINAL, 'return s')
-      return { contents: src, loader: 'ts' }
-    })
-    // 任何其他 node: 内置模块都不允许进包
+    // 任何 node: 内置模块都不允许进包
     b.onResolve({ filter: /^node:/ }, (args) => ({ errors: [{ text: `dom-worker 不能依赖 ${args.path}` }] }))
   }
 }
@@ -72,14 +58,12 @@ const result = await build({
   minify: false,
   legalComments: 'eof',
   charset: 'utf8',
-  nodePaths: [path.join(repo, 'node_modules')],
-  alias: { '@shared': path.join(repo, 'src/shared') },
-  plugins: [segmenterPatch],
+  plugins: [noNodeBuiltins],
   logLevel: 'warning',
   metafile: true,
   banner: {
     js: [
-      '// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：src/main/services/translation/segmenter.ts、feeds/html.ts、feeds/http.ts + linkedom + @mozilla/readability',
+      '// 由 macos/Scripts/build-dom-worker.mjs 生成，不要手改。源码：macos/js/dom-worker/{segmenter,html,srcset}.ts + linkedom + @mozilla/readability',
       // JavaScriptCore 没有 atob；entities 库初始化时要用它解码实体表。纯计算，不引入任何外部能力。
       ATOB_POLYFILL,
       URL_SHIM

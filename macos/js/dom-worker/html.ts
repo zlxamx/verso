@@ -1,5 +1,5 @@
 import { parseHTML } from 'linkedom'
-import { parseSrcset } from '@shared/srcset'
+import { parseSrcset } from './srcset'
 
 const SKIP_PROTOCOL_RE = /^(?:mailto:|tel:|javascript:|data:|blob:|about:|#)/i
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/g

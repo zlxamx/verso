@@ -3,7 +3,6 @@
 # 1. 把 .local/rss.db（Electron 版 v2 库的副本）复制到临时数据目录 .local/s5/data/rss.db
 # 2. 记下各项计数 → 用正式包（build/release/Verso.app，Bundle ID local.verso.reader）以 VERSO_DATA_DIR 首次启动，列表上屏后退出
 # 3. 检查生成了 backups/rss.db.pre-swift.bak，迁移后的库和备份的计数都与迁移前完全相同
-# 4. 再用 Electron 版自己的 openDb 打开迁移后的库读写一次（S5-07 的自动部分）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP=build/release/Verso.app
@@ -51,8 +50,4 @@ FAIL=0
 SUM1=$(shasum "$BAK" | cut -d' ' -f1)
 VERSO_DATA_DIR="$DIR" VERSO_NO_KEYCHAIN=1 VERSO_SMOKE="$PWD/build/s5-migrate.png" VERSO_SMOKE_IDLE=1 "$APP/Contents/MacOS/Verso" > /dev/null 2>&1
 [ "$SUM1" = "$(shasum "$BAK" | cut -d' ' -f1)" ] && echo "✓ 第二次启动没有覆盖备份" || { echo "✗ 备份被覆盖"; FAIL=1; }
-
-echo "--- Electron 版打开迁移后的库（S5-07 自动部分）"
-cp "$DIR/rss.db" .local/s5/electron-check.db
-node Scripts/electron-open-check.mjs .local/s5/electron-check.db | tail -1
 exit $FAIL

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="build/icon.png" alt="Verso 图标" width="96">
+  <img src="docs/assets/icon.png" alt="Verso 图标" width="96">
 </p>
 
 ## 特点
@@ -62,7 +62,7 @@ make dmg       # 打包正式 dmg
 
 技术栈：Swift 6、SwiftUI + AppKit（`NSTableView` 列表、`WKWebView` 正文）、GRDB.swift（SQLite WAL）、Nuke、JavaScriptCore（复用 `linkedom` + `@mozilla/readability` + 切段脚本）、DOMPurify、Swift Testing。
 
-架构方案和接口验收见 [`docs/Swift重写方案.md`](docs/Swift重写方案.md) 与 [`docs/Swift接口与验收.md`](docs/Swift接口与验收.md)。仓库根目录下的 `src/` 保留了旧版 Electron 实现（`macos/` 中的 `dom-worker.js` 复用其中的切段与全文提取逻辑，保证译文缓存一致）。
+架构方案和接口验收见 [`docs/Swift重写方案.md`](docs/Swift重写方案.md) 与 [`docs/Swift接口与验收.md`](docs/Swift接口与验收.md)。`dom-worker.js` 的切段与全文提取源码位于 [`macos/js/dom-worker/`](macos/js/dom-worker/)。
 
 ## 许可证
 
