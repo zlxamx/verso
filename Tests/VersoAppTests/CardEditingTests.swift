@@ -249,11 +249,11 @@ struct CardLinkSyntaxTests {
     #expect(CardLinkSyntax.openLink(in: "abc", caret: 3) == nil)
   }
 
-  @Test func completionEditSwallowsClosingBrackets() {
-    let e = CardLinkSyntax.completionEdit("输出倒逼输入", in: "x [[输]] y", start: 2, caret: 5)
+  @Test func completionEditSwallowsClosingBrackets() throws {
+    let e = try #require(CardLinkSyntax.completionEdit("输出倒逼输入", in: "x [[输]] y", start: 2, caret: 5))
     #expect(e.range == NSRange(location: 2, length: 5))
     #expect(e.text == "[[输出倒逼输入]]")
-    let plain = CardLinkSyntax.completionEdit("T", in: "[[t", start: 0, caret: 3)
+    let plain = try #require(CardLinkSyntax.completionEdit("T", in: "[[t", start: 0, caret: 3))
     #expect(plain.range == NSRange(location: 0, length: 3))
   }
 

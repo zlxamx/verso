@@ -44,20 +44,23 @@ final class KeyboardShortcuts {
     return dispatch(e, app)
   }
 
-  /// ⇧⌘N 新建卡片；笔记页卡片上 ⌘S 立即保存、⌘E 切换编辑 / 预览（§4.4）
+  /// ⇧⌘N 新建卡片；笔记页卡片上 ⌘S 立即保存、⌘E 切换编辑 / 预览（§4.4）。按住不放时的自动重复只吞掉、不再执行
+  /// （否则会连建空白卡片、并发切换模式）
   private func noteCommand(_ e: NSEvent, _ app: AppStore, in window: NSWindow) -> Bool {
     guard (window.firstResponder as? any NSTextInputClient)?.hasMarkedText() != true else { return false }
     let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    let run: () -> Void
     switch (mods, e.charactersIgnoringModifiers?.lowercased()) {
     case ([.command, .shift], "n"):
-      app.newCard()
+      run = { app.newCard() }
     case ([.command], "s") where app.selection == .notes && app.notes.isEditingCard:
-      Task { await app.notes.saveCardNow() }
+      run = { Task { await app.notes.saveCardNow() } }
     case ([.command], "e") where app.selection == .notes && app.notes.hasOpenCard:
-      Task { await app.notes.toggleCardMode() }
+      run = { Task { await app.notes.toggleCardMode() } }
     default:
       return false
     }
+    if !e.isARepeat { run() }
     return true
   }
 

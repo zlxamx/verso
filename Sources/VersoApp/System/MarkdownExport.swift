@@ -13,13 +13,14 @@ extension AppStore {
     guard let svc = noteService, !exportingMarkdown else { return }
     exportingMarkdown = true
     defer { exportingMarkdown = false }
-    // 正在编辑的正文、标题先存掉，导出的是最新的
-    await notes.flushCardEdits()
+    // 正在编辑的正文、标题，各处防抖中的摘录想法先存掉，并等已经发出的保存写完：导出的是最新的
+    await flushBeforeQuit()
     do throws(VersoError) {
       let name = try await NoteExporter.suggestedFileName(cardId: cardId, service: svc)
       var url = preset
       if url == nil { url = await Self.askMarkdownFile(name) }
       guard let url else { return }
+      if url == Self.unconfirmedOverwrite { return show("已有同名的 .md 文件，没有覆盖。请换个文件名再导出。") }
       try await NoteExporter.exportCard(cardId, to: url, service: svc)
       Log.info("导出卡片 Markdown：\(url.lastPathComponent)", "notes")
       show("已导出 Markdown", action: "在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -33,7 +34,9 @@ extension AppStore {
     guard let svc = noteService, !exportingMarkdown else { return }
     exportingMarkdown = true
     defer { exportingMarkdown = false }
-    await notes.flushCardEdits()
+    await flushBeforeQuit()
+    // 没有卡片：不弹面板、不建空文件夹
+    if (try? await svc.totals().cards) == 0 { return show("还没有卡片") }
     let day = Date().formatted(.iso8601.year().month().day())
     var folder = preset
     if folder == nil { folder = await Self.askMarkdownFolder("Verso 卡片 \(day)") }
@@ -53,9 +56,16 @@ extension AppStore {
     panel.nameFieldStringValue = name
     panel.canCreateDirectories = true
     guard await run(panel) == .OK, var url = panel.url else { return nil }
-    if url.pathExtension.lowercased() != "md" { url.appendPathExtension("md") }
+    if url.pathExtension.lowercased() != "md" {
+      // 面板只对它返回的名字问过要不要替换：补上 .md 后撞上已有文件就不写（没问过用户）
+      url.appendPathExtension("md")
+      if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { return unconfirmedOverwrite }
+    }
     return url
   }
+
+  /// askMarkdownFile 的特殊返回值：补扩展名后会覆盖一个没确认过的文件
+  private static let unconfirmedOverwrite = URL(fileURLWithPath: "/dev/null/verso-unconfirmed-overwrite")
 
   /// 给一个新文件夹的名字：卡片都写进这个文件夹（已存在时面板会先问要不要替换；同名文件覆盖，别的文件不动）
   private static func askMarkdownFolder(_ name: String) async -> URL? {

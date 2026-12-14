@@ -16,6 +16,9 @@ actor FakeNoteService: NoteService {
   var writeDelay: Duration?
 
   func setWriteDelay(_ d: Duration?) { writeDelay = d }
+  /// 删卡片时报错（模拟底层存储出错）
+  var failDeletes = false
+  func setFailDeletes(_ on: Bool) { failDeletes = on }
 
   private func slowWrite() async {
     if let writeDelay { try? await Task.sleep(for: writeDelay) }
@@ -135,6 +138,7 @@ actor FakeNoteService: NoteService {
 
   func deleteCard(_ id: Int64) async throws(VersoError) {
     calls.append("deleteCard")
+    if failDeletes { throw VersoError(.internal, "删不掉") }
     cardsById[id] = nil
     links[id] = nil
   }

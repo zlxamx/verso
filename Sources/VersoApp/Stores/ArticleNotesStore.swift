@@ -116,8 +116,9 @@ final class ArticleNotesStore {
 
   private func sorted(_ list: [Excerpt]) -> [Excerpt] {
     let order = blockOrder
-    func key(_ e: Excerpt) -> (Int, Int, EpochMillis, Int64) {
-      (order(e.anchor.startBlockHash) ?? .max, e.anchor.startOffset ?? 0, e.createdAt, e.id)
+    // 找不到原句的一律排最后（段落 hash 可能还对得上、或重复段落拿到了靠前的序号）
+    func key(_ e: Excerpt) -> (Int, Int, Int, EpochMillis, Int64) {
+      (missingIds.contains(e.id) ? 1 : 0, order(e.anchor.startBlockHash) ?? .max, e.anchor.startOffset ?? 0, e.createdAt, e.id)
     }
     return list.sorted { key($0) < key($1) }
   }
@@ -158,11 +159,12 @@ final class ArticleNotesStore {
     }
   }
 
-  /// 想法改了：停顿 500ms 自动保存；删回已保存的内容就丢掉排队的保存
+  /// 想法改了：停顿 500ms 自动保存；删回已保存的内容就丢掉排队的保存。
+  /// 有保存正在写时不算「删回」：库里马上就是那次写的内容，改回原值也要再存一次
   func noteEdited(_ text: String) {
     guard let id = noteDraftId, text != noteDraft else { return }
     noteDraft = text
-    if text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
+    if noteSavesInFlight == 0, text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
     noteSaver.schedule { [weak self] in await self?.saveNote(id, text) }
   }
 
@@ -172,7 +174,9 @@ final class ArticleNotesStore {
     guard await perform({ (s: any NoteService) async throws(VersoError) in _ = try await s.updateExcerpt(id, ExcerptPatch(note: text)) }) else {
       return
     }
-    if let i = excerpts.firstIndex(where: { $0.id == id }) { excerpts[i].note = text }
+    // 已经换了文章（这条不在当前列表里）：不去重画别的文章的高亮
+    guard let i = excerpts.firstIndex(where: { $0.id == id }) else { return }
+    excerpts[i].note = text
     rebuildRows()
     await app?.reader.refreshHighlights()
   }

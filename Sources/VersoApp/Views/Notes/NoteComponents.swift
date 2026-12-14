@@ -211,6 +211,8 @@ final class Debouncer {
   var hasPending: Bool { pending != nil }
   /// 有排队的或正在执行的保存
   var isBusy: Bool { pending != nil || running > 0 }
+  /// 有正在执行的保存
+  var isRunning: Bool { running > 0 }
 
   func schedule(_ delay: Duration = .milliseconds(500), _ work: @escaping () async -> Void) {
     task?.cancel()

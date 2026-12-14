@@ -30,11 +30,14 @@ public enum CardMarkdown {
         s.append(ch)
       }
     }
-    s = s.trimmingCharacters(in: .whitespaces)
-    if s.hasPrefix(".") { s = "．" + s.dropFirst() }
-    if s.hasSuffix(".") { s = s.dropLast() + "．" }
+    // 先截断再处理首尾的点：截断后新的结尾可能正好是 .（换成 3 字节的全角点后再确认没超长）
     while s.utf8.count > maxNameBytes { s.removeLast() }
     s = s.trimmingCharacters(in: .whitespaces)
+    if s.hasPrefix(".") { s = "．" + s.dropFirst() }
+    while s.hasSuffix(".") || s.utf8.count > maxNameBytes {
+      if s.hasSuffix(".") { s = s.dropLast() + "．" } else { s.removeLast() }
+      s = s.trimmingCharacters(in: .whitespaces)
+    }
     return s.isEmpty ? "未命名卡片" : s
   }
 
@@ -56,39 +59,63 @@ public enum CardMarkdown {
     return out
   }
 
-  /// 正文里的 [[T]]：T 是已有卡片且文件名与标题不同 → [[文件名|T]]；悬空的按同样规则换文件名。代码里的不动
+  /// 正文里的 [[T]]：T 是已有卡片且文件名与标题不同 → [[文件名|T]]；悬空的按同样规则换文件名。代码里的不动。
+  /// 围栏代码块按 CommonMark：开头最多 3 个空格，≥3 个 ` 或 ~（` 围栏的 info 里不能有 `）；只有同一种字符、不少于开头长度、
+  /// 后面只有空白的行才收尾。其余的行按段落（空行分隔）交给 CardLinkSyntax，行内代码可以跨行
   public static func rewriteLinks(_ body: String, names: [String: String]) -> String {
     var out: [String] = []
-    var fence: String?
-    for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
-      let trimmed = line.drop { $0 == " " }
-      if let f = fence {
-        if trimmed.hasPrefix(f) { fence = nil }
-        out.append(String(line))
-        continue
-      }
-      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-        fence = String(trimmed.prefix(3))
-        out.append(String(line))
-        continue
-      }
-      out.append(rewriteInline(String(line), names: names))
+    var para: [String] = []
+    var fence: (char: Character, count: Int)?
+    func flushPara() {
+      guard !para.isEmpty else { return }
+      out.append(rewriteInline(para.joined(separator: "\n"), names: names))
+      para = []
     }
+    // 按 UTF-16 的 \n 切（Swift 里 "\r\n" 是一个字符，split 切不开 CRLF 的正文），行尾留着 \r，拼回去不变
+    for line in body.components(separatedBy: "\n") {
+      if let f = fence {
+        if let close = fenceRun(line), close.char == f.char, close.count >= f.count,
+          close.rest.allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" })
+        {
+          fence = nil
+        }
+        out.append(line)
+        continue
+      }
+      if let open = fenceRun(line), !(open.char == "`" && open.rest.contains("`")) {
+        flushPara()
+        fence = (open.char, open.count)
+        out.append(line)
+        continue
+      }
+      if line.allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" }) {
+        flushPara()
+        out.append(line)
+        continue
+      }
+      para.append(line)
+    }
+    flushPara()
     return out.joined(separator: "\n")
   }
 
-  /// 一行里反引号之外的部分改写
-  static func rewriteInline(_ line: String, names: [String: String]) -> String {
-    guard line.contains("[[") else { return line }
-    let parts = line.split(separator: "`", omittingEmptySubsequences: false)
-    return parts.enumerated().map { i, part in
-      i % 2 == 1 ? String(part) : String(part).replacing(#/\[\[([^\[\]]+)\]\]/#) { m in
-        let t = m.1.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return String(m.0) }
-        let name = names[CardLinkSyntax.key(t)] ?? baseName(t)
-        return name == t ? "[[\(t)]]" : "[[\(name)|\(t.replacingOccurrences(of: "|", with: "｜"))]]"
-      }
-    }.joined(separator: "`")
+  /// 围栏行：最多 3 个空格缩进，然后 ≥3 个相同的 ` 或 ~；返回字符、个数和其后的文字
+  static func fenceRun(_ line: String) -> (char: Character, count: Int, rest: Substring)? {
+    let indent = line.prefix { $0 == " " }
+    guard indent.count <= 3 else { return nil }
+    let s = line.dropFirst(indent.count)
+    guard let c = s.first, c == "`" || c == "~" else { return nil }
+    let run = s.prefix { $0 == c }
+    guard run.count >= 3 else { return nil }
+    return (c, run.count, s.dropFirst(run.count))
+  }
+
+  /// 段落里行内代码之外的 [[T]] 改写
+  static func rewriteInline(_ text: String, names: [String: String]) -> String {
+    CardLinkSyntax.replacingLinks(in: text) { t, _ in
+      let name = names[CardLinkSyntax.key(t)] ?? baseName(t)
+      return name == t ? "[[\(t)]]" : "[[\(name)|\(t.replacingOccurrences(of: "|", with: "｜"))]]"
+    }
   }
 
   /// 一张卡片的 Markdown：YAML frontmatter（标题、创建 / 更新时间、别名、摘录数）+ 正文 + 「摘录」一节（原文、译文、想法、出处链接）
@@ -142,7 +169,9 @@ public enum CardMarkdown {
 
   /// 出处：[文章标题](原文链接) · 订阅源 · 摘录日期；没有链接时只写标题
   static func sourceLine(_ e: Excerpt, _ tz: TimeZone) -> String {
-    let title = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
+    // 标题里的换行会折断 [标题](链接)：折成空格；全是空白时当没有标题
+    let folded = e.sourceTitle.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    let title = folded.isEmpty ? "未命名文章" : folded
     var parts: [String] = []
     if let u = e.sourceUrl, let url = URL(string: u), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
       let dest = u.replacingOccurrences(of: " ", with: "%20").replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
@@ -164,16 +193,19 @@ public enum CardMarkdown {
     return out
   }
 
-  /// YAML 双引号字符串
+  /// YAML 双引号字符串（换行、控制字符、U+2028 / U+2029 都转义）
   static func yaml(_ s: String) -> String {
     var out = "\""
-    for ch in s {
-      switch ch {
+    for u in s.unicodeScalars {
+      switch u {
       case "\"": out += "\\\""
       case "\\": out += "\\\\"
-      case "\n", "\r\n": out += "\\n"
+      case "\n": out += "\\n"
+      case "\r": out += "\\r"
       case "\t": out += "\\t"
-      default: out.append(ch)
+      case _ where u.value < 0x20 || u.value == 0x7F || u.value == 0x2028 || u.value == 0x2029:
+        out += String(format: "\\u%04X", u.value)
+      default: out.unicodeScalars.append(u)
       }
     }
     return out + "\""

@@ -61,6 +61,12 @@ final class NotesStore {
   @ObservationIgnored var cardSaveGen = 0
   /// 离开卡片时发出、还没写完的保存数（退出前要等它们写完）
   @ObservationIgnored var leavingSaves = 0
+  /// 最后一次离开卡片时发出的保存（多次离开串成一条链）：读下一张卡片前先等它
+  @ObservationIgnored var leavingTask: Task<Void, Never>?
+  /// 卡片写入队列的队尾（persistCard 按顺序一次写一个）
+  @ObservationIgnored var cardWriteTail: Task<Void, Never>?
+  /// 正在提交的改名（同一标题重复提交时等它）
+  @ObservationIgnored var titleCommit: (cardId: Int64, title: String, task: Task<Void, Never>)?
   /// 点双链、反链跳过来之前的卡片（返回按钮只在这里不空时出现）
   var backStack: [Int64] = []
   /// 等视图接住的焦点请求（新建卡片进标题、写成卡片进正文末尾）
@@ -268,11 +274,16 @@ final class NotesStore {
   func loadCardDetail() async {
     detailSeq += 1
     let seq = detailSeq
-    let gen = cardSaveGen
     guard segment == .cards, let id = selectedId, let service else {
       cardDetail = nil
       return
     }
+    // 刚离开的卡片还在存（改名会同步改写这张里的 [[旧标题]]）：等它写完再读，免得读到旧正文、之后又存回去
+    if leavingSaves > 0, let leaving = leavingTask {
+      await leaving.value
+      guard seq == detailSeq else { return }
+    }
+    let gen = cardSaveGen
     let d = try? await service.card(id)
     guard seq == detailSeq, segment == .cards, selectedId == id else { return }
     cardDetail = d
@@ -298,7 +309,8 @@ final class NotesStore {
   func noteEdited(_ text: String) {
     guard let id = noteDraftId, text != noteDraft else { return }
     noteDraft = text
-    if text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
+    // 有保存正在写时不算「删回」（库里马上就是那次写的内容）
+    if noteSavesInFlight == 0, text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
     noteSaver.schedule { [weak self] in _ = await self?.saveNote(id, text) }
   }
 
@@ -473,10 +485,16 @@ final class NotesStore {
     confirmingTarget = nil
     switch level {
     case .confirmCard:
-      // 要删的卡片还有排队的保存：作废，不用再存
-      if editingCardId == id { dropCardEdits() }
-      backStack.removeAll { $0 == id }
-      if await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteCard(id) }) { app?.show("已删除卡片") }
+      // 要删的卡片还有排队的保存：先作废；删成功了才不再编辑它，删失败时编辑照常、没存的正文重新排上
+      let editing = editingCardId == id
+      if editing { cardSaver.cancel() }
+      if await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteCard(id) }) {
+        if editingCardId == id { dropCardEdits() }
+        backStack.removeAll { $0 == id }
+        app?.show("已删除卡片")
+      } else if editing, editingCardId == id, bodyDraft != savedBody {
+        scheduleBodySave(id, bodyDraft)
+      }
       await reload()
     default:
       var target = excerpts.first { $0.id == id }
