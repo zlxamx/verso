@@ -13,6 +13,8 @@ final class AppEnvironment {
   let settings: LiveSettingsService?
   let translation: TranslationCoordinator?
   let usage: LiveUsageService?
+  /// 笔记与卡片库（N1-01）；界面在 N1-03 / N1-04 接入
+  let notes: LiveNoteService?
   let events = LocalEventBus()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
   let readerWorker: DOMWorker?
@@ -38,6 +40,7 @@ final class AppEnvironment {
       problems.append("dom-worker：\(error.message) \(error.detail ?? "")")
     }
     let db = location.flatMap { Self.openDatabase($0, &problems) }
+    notes = db.map { LiveNoteService($0) }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
       // make smoke-translate：指向本地模拟 DeepSeek，用假 Key，不读钥匙串

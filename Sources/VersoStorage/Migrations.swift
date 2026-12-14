@@ -2,7 +2,7 @@
 // MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2, v3]
+  static let all: [String] = [v1, v2, v3, v4]
 
   static let v1 = #"""
 
@@ -134,5 +134,57 @@ enum Migrations {
   SELECT article_id, MAX(created_at) FROM translations GROUP BY article_id;
   INSERT OR IGNORE INTO article_opens (article_id, opened_at)
   SELECT id, fetched_at FROM articles WHERE is_starred = 1;
+"""#
+
+  /// v4：笔记与卡片库（设计方案 §2.2）。只新增表和索引；摘录对文章 ON DELETE SET NULL，删文章、删源后摘录靠快照字段保留出处。
+  static let v4 = #"""
+  CREATE TABLE excerpts (
+    id               INTEGER PRIMARY KEY,
+    article_id       INTEGER REFERENCES articles(id) ON DELETE SET NULL,
+    source_title     TEXT NOT NULL,
+    source_url       TEXT,
+    feed_title       TEXT NOT NULL DEFAULT '',
+    quote_text       TEXT NOT NULL DEFAULT '',
+    quote_translated TEXT,
+    note             TEXT NOT NULL DEFAULT '',
+    color            TEXT NOT NULL DEFAULT 'yellow',
+    status           TEXT NOT NULL DEFAULT 'inbox',
+    prefix_text      TEXT NOT NULL DEFAULT '',
+    suffix_text      TEXT NOT NULL DEFAULT '',
+    start_block_hash TEXT,
+    start_offset     INTEGER,
+    end_block_hash   TEXT,
+    end_offset       INTEGER,
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL,
+    CHECK (quote_text != '' OR COALESCE(quote_translated, '') != '')
+  );
+  CREATE INDEX idx_excerpts_article ON excerpts (article_id, created_at ASC);
+  CREATE INDEX idx_excerpts_status ON excerpts (status, updated_at DESC, id DESC);
+  CREATE INDEX idx_excerpts_updated ON excerpts (updated_at DESC, id DESC);
+
+  CREATE TABLE cards (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    body        TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+  CREATE INDEX idx_cards_updated ON cards (updated_at DESC, id DESC);
+
+  CREATE TABLE card_excerpts (
+    card_id     INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    excerpt_id  INTEGER NOT NULL REFERENCES excerpts(id) ON DELETE CASCADE,
+    linked_at   INTEGER NOT NULL,
+    PRIMARY KEY (card_id, excerpt_id)
+  );
+  CREATE INDEX idx_card_excerpts_excerpt ON card_excerpts (excerpt_id);
+
+  CREATE TABLE card_links (
+    source_card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    target_card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    PRIMARY KEY (source_card_id, target_card_id)
+  );
+  CREATE INDEX idx_card_links_target ON card_links (target_card_id);
 """#
 }

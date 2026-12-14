@@ -132,3 +132,48 @@ public protocol UsageService: Sendable {
   /// 本月（本地时间自然月）用量；按北京时间峰谷分别计价
   func month() async throws(VersoError) -> MonthUsage
 }
+
+/// 笔记与卡片库（设计方案 §2、§5）。卡片标题去首尾空白后保存，比较不区分大小写（只折叠 ASCII，与 SQLite NOCASE 相同）。
+public protocol NoteService: Sendable {
+  // 摘录
+  /// 来源快照（文章标题、URL、订阅源名）从库里读；文章不存在 → VALIDATION
+  func createExcerpt(_ input: NewExcerpt) async throws(VersoError) -> Excerpt
+  func updateExcerpt(_ id: Int64, _ patch: ExcerptPatch) async throws(VersoError) -> Excerpt
+  /// 卡片里的关联一起去掉，卡片本身不动
+  func deleteExcerpt(_ id: Int64) async throws(VersoError)
+  func excerpt(_ id: Int64) async throws(VersoError) -> Excerpt
+  /// 本文全部摘录，按创建时间先后（阅读页画高亮用）
+  func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt]
+  /// .inbox 只列待整理；.excerpts 列全部；.cards 返回空。按更新时间倒序
+  func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt]
+
+  // 卡片
+  /// 新建卡片；带 excerptId 时同一事务里挂上这条摘录（摘录变 archived）。撞名 → DUPLICATE
+  func createCard(title: String, body: String, excerptId: Int64?) async throws(VersoError) -> Card
+  /// 「写成卡片」：新摘录 + 新卡片 + 关联，一个事务
+  func writeCard(from excerpt: NewExcerpt, title: String, body: String) async throws(VersoError) -> CardDetail
+  /// 保存标题与正文：重写本卡双链；改名时把引用处的 [[旧标题]] 换成新标题；让别处悬空的 [[新标题]] 生效
+  func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card
+  /// 摘录保留；别的卡片正文不动（指向它的 [[链接]] 变成悬空）
+  func deleteCard(_ id: Int64) async throws(VersoError)
+  func card(_ id: Int64) async throws(VersoError) -> CardDetail
+  /// 全部卡片，按更新时间倒序
+  func cards() async throws(VersoError) -> [CardSummary]
+  /// 按标题找卡片（不区分大小写，去首尾空白）：撞名时「打开它」、关联选择器判断是否已有同名卡片
+  func cardId(titled title: String) async throws(VersoError) -> Int64?
+  /// 随机重温；没有卡片（或只有被排除的那张）时为 nil
+  func randomCardId(excluding: Int64?) async throws(VersoError) -> Int64?
+
+  // 关联
+  /// 摘录挂进卡片，摘录变 archived；已关联时只更新状态
+  func link(excerptId: Int64, cardId: Int64) async throws(VersoError)
+  /// 解除关联，摘录本身和它的状态不变
+  func unlink(excerptId: Int64, cardId: Int64) async throws(VersoError)
+
+  // 搜索与计数
+  /// 只搜当前分段；空格分隔的词都要包含；空查询返回该分段全部。按更新时间倒序
+  func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit]
+  func totals() async throws(VersoError) -> NoteTotals
+  /// 摘录、卡片、关联、双链任何写入提交后推送一次当前总数（不去重，界面收到后重读当前列表）
+  func observe() -> AsyncStream<NoteTotals>
+}

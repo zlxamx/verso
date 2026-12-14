@@ -31,6 +31,13 @@ func schema(_ db: LibraryDatabase) throws -> [SchemaObject] {
 
 @Suite("数据库迁移")
 struct MigrationTests {
+  static let v3Objects: Set<String> = ["article_opens", "idx_article_opens_at"]
+  /// N1-01 笔记与卡片库
+  static let v4Objects: Set<String> = [
+    "excerpts", "idx_excerpts_article", "idx_excerpts_status", "idx_excerpts_updated", "cards", "idx_cards_updated",
+    "card_excerpts", "idx_card_excerpts_excerpt", "card_links", "idx_card_links_target"
+  ]
+
   struct SchemaGolden: Decodable {
     var userVersion: Int
     var objects: [SchemaObject]
@@ -46,7 +53,7 @@ struct MigrationTests {
     #expect(try db.userVersion() == Migrations.all.count)
     let objects = try schema(db)
     #expect(objects.filter { golden.objects.map(\.name).contains($0.name) } == golden.objects)
-    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == ["article_opens", "idx_article_opens_at"])
+    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == Self.v3Objects.union(Self.v4Objects))
     // 不能有 GRDB 自己的迁移表
     #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
   }
@@ -70,7 +77,11 @@ struct MigrationTests {
     let db = try LibraryDatabase.open(path: path)
     #expect(try db.userVersion() == Migrations.all.count)
     let tables = try db.writer.read { try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") }
-    #expect(tables == ["article_bodies", "article_opens", "articles", "feeds", "folders", "settings", "translations", "usage_log"])
+    #expect(
+      tables == [
+        "article_bodies", "article_opens", "articles", "card_excerpts", "card_links", "cards", "excerpts", "feeds", "folders", "settings",
+        "translations", "usage_log"
+      ])
     try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name) VALUES ('x')") }
     // 再打开一次：不重跑迁移（重跑 v1 会因为表已存在而失败），数据还在
     let again = try LibraryDatabase.open(path: path)
