@@ -49,8 +49,12 @@ final class KeyboardShortcuts {
     guard (window.firstResponder as? any NSTextInputClient)?.hasMarkedText() != true else { return false }
     let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
     switch (mods, e.charactersIgnoringModifiers?.lowercased()) {
+    case ([.command, .shift], "n"):
+      app.newCard()
     case ([.command], "s") where app.selection == .notes && app.notes.isEditingCard:
       Task { await app.notes.saveCardNow() }
+    case ([.command], "e") where app.selection == .notes && app.notes.hasOpenCard:
+      Task { await app.notes.toggleCardMode() }
     default:
       return false
     }

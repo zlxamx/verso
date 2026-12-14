@@ -14,6 +14,7 @@ enum SmokeCards {
     await n201(app, svc)
     await n202(app, svc, articleId: articleId)
     await n203(app, svc)
+    await n204(app, svc)
     await cleanup(svc, articleId: articleId)
   }
 
@@ -225,6 +226,41 @@ enum SmokeCards {
       CardLinkSyntax.previewInline(after.card.body, links: after.links).contains("verso-card-new:")
     else { return fail("删卡后引用处变了或没有变成悬空") }
     pass("删卡后引用它的正文不变，预览里显示为悬空链接")
+  }
+
+  // MARK: - N2-04 快捷键与随机重温
+
+  private static func n204(_ app: AppStore, _ svc: any NoteService) async {
+    let notes = app.notes
+    // ⌘N、⇧⌘E 仍是原来的功能；⌘E 只有一个菜单项
+    guard menuItem("n", [.command])?.title == "添加订阅…", menuItem("e", [.command, .shift])?.title == "导出 PDF…" else {
+      return fail("⌘N / ⇧⌘E 被改了")
+    }
+    let cmdE = menuItems("e", [.command])
+    guard cmdE.count == 1 else { return fail("⌘E 有 \(cmdE.count) 个菜单项：\(cmdE.map(\.title))") }
+    // ⇧⌘N：在阅读页按，切到笔记页并进新卡片的编辑态
+    app.select(app.lastArticleScope)
+    guard await menuKey("n", [.command, .shift]) else { return fail("⇧⌘N 没有对应的菜单项") }
+    await Smoke.waitUntil { app.selection == .notes && notes.cardMode == .edit && notes.titleDraft.hasPrefix(NotesStore.untitledTitle) }
+    await Smoke.waitUntil { titleEditor(app) != nil }
+    guard app.selection == .notes, notes.cardMode == .edit, titleEditor(app) != nil else { return fail("⇧⌘N 没有切到笔记页新建卡片") }
+    notes.titleEdited(prefix + "快捷新建")
+    await notes.commitTitle()
+    pass("⇧⌘N 在阅读页新建卡片：切到笔记页、编辑态、标题全选；⌘N / ⇧⌘E 不变")
+
+    // ⌘E 来回切换
+    guard await menuKey("e") else { return fail("⌘E 不可用") }
+    await Smoke.waitUntil { notes.cardMode == .preview }
+    guard await menuKey("e") else { return fail("⌘E 不可用") }
+    await Smoke.waitUntil { notes.cardMode == .edit }
+    if notes.cardMode != .edit { return fail("⌘E 没有切回编辑") }
+    pass("⌘E 在笔记页切换编辑 / 预览")
+
+    // 随机重温：打开另一张
+    let current = notes.selectedId
+    await notes.randomCard()
+    guard let picked = notes.selectedId, picked != current, notes.cardDetail?.id == picked else { return fail("随机重温没有打开另一张") }
+    pass("随机重温：打开了另一张卡片（\(picked)）")
   }
 
   // MARK: - 辅助

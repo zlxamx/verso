@@ -47,6 +47,7 @@ struct NotesListColumn: View {
       }
       if withSegments { segmentControl }
       Spacer(minLength: 8)
+      VersoIconButton(systemImage: "shuffle", helpText: "随机重温") { Task { await notes.randomCard() } }
       VersoIconButton(systemImage: "plus", helpText: "新建卡片（⇧⌘N）") { Task { await notes.newCard() } }
     }
     .padding(.leading, app.sidebarCollapsed ? 82 : 16)

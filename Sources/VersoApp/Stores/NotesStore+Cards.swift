@@ -108,7 +108,7 @@ extension NotesStore {
     }
   }
 
-  // MARK: - 新建
+  // MARK: - 新建、随机重温（N2-04）
 
   /// 新建空白卡片（中栏「+」、⇧⌘N、卡片列表为空时的按钮）：默认标题「未命名卡片」（撞名加序号），进编辑态、标题全选
   func newCard() async {
@@ -127,6 +127,24 @@ extension NotesStore {
         }
       }
     }
+  }
+
+  /// 随机重温：随机打开一张（不是当前这张）
+  func randomCard() async {
+    guard let service = noteService else { return }
+    let current = segment == .cards ? selectedId : nil
+    let id: Int64?
+    do throws(VersoError) {
+      id = try await service.randomCardId(excluding: current)
+    } catch {
+      app?.show(error.message)
+      return
+    }
+    guard let id else {
+      app?.show(current == nil ? "还没有卡片" : "只有这一张卡片")
+      return
+    }
+    await showCard(id)
   }
 
   // MARK: - 编辑 / 预览（⌘E）

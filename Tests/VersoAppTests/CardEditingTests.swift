@@ -207,6 +207,23 @@ struct CardEditingTests {
     #expect(store.selectedId == a)
     #expect(store.linkSuggestions("新").map(\.title) == ["新想法"])
   }
+
+  // MARK: - N2-04
+
+  @Test func randomReviewOpensAnotherCard() async throws {
+    let (store, svc) = makeStore()
+    await store.randomCard()
+    #expect(store.selectedId == nil)
+    let a = await svc.seedCard("A")
+    await store.randomCard()
+    #expect(store.selectedId == a)
+    await store.randomCard()
+    #expect(store.selectedId == a, "只有这一张：不动")
+    let b = await svc.seedCard("B")
+    await store.randomCard()
+    #expect(store.selectedId == b)
+    #expect(store.segment == .cards)
+  }
 }
 
 struct CardLinkSyntaxTests {
