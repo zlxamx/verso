@@ -8,6 +8,9 @@ extension AppStore {
 
   /// 阅读页的高亮来源：本文全部摘录映射成 hash 版锚点
   func wireNotes() {
+    articleNotes.blockOrder = { [weak reader] hash in
+      reader?.blockHashMap.firstBlockId(ofHash: hash).flatMap { Int($0.dropFirst()) }
+    }
     guard let svc = env.notes else { return }
     reader.highlightSource = { articleId in
       let list = (try? await svc.excerpts(forArticle: articleId)) ?? []
@@ -48,11 +51,12 @@ extension AppStore {
   }
 
   /// 退出前：笔记页和阅读页高亮面板里还在 500ms 防抖中的保存都存掉，并等它们写完（AppDelegate.applicationShouldTerminate）
-  var hasPendingSaves: Bool { notes.hasPendingSaves || readerNotes.hasPendingSaves }
+  var hasPendingSaves: Bool { notes.hasPendingSaves || readerNotes.hasPendingSaves || articleNotes.hasPendingSaves }
 
   func flushBeforeQuit() async {
     await notes.flushBeforeQuit()
     await readerNotes.flushBeforeQuit()
+    await articleNotes.flushBeforeQuit()
   }
 
   /// ⇧⌘N 新建卡片：任何页面都可用，切到笔记页并进入编辑态（§4.4）

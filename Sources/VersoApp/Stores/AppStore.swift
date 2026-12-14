@@ -15,6 +15,8 @@ final class AppStore {
   let reader: ReaderStore
   let notes: NotesStore
   let readerNotes: ReaderNotesStore
+  /// 阅读页「本文笔记」抽屉（N3-01）
+  let articleNotes: ArticleNotesStore
   let updater = AppUpdater()
 
   // MARK: - 数据（只由观察流写入）
@@ -81,10 +83,12 @@ final class AppStore {
     scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
     notes = NotesStore(service: env.notes)
     readerNotes = ReaderNotesStore(service: env.notes)
+    articleNotes = ArticleNotesStore(service: env.notes)
     list.app = self
     reader.app = self
     notes.app = self
     readerNotes.app = self
+    articleNotes.app = self
     wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
     Task { await self.observeAll() }
