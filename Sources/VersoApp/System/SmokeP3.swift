@@ -1,6 +1,8 @@
 // make smoke-p3（笔记 Phase 3 的真实界面自查，在 .local/work.db 副本上打开文章 113）：
 // N3-01 本文笔记抽屉——用 JS 造选区存两条摘录 + 一条找不到原句的，打开抽屉核对条目、排序、「找不到原句」，
 // 点一条正文滚过去、点找不到的提示，抽屉里改想法 / 换色落库并重画，换文章时内容跟着换，抽屉真的占了正文栏右侧。
+// N3-02 双语摘录——往两段里塞假译文（只改页面，不写库），划原文带上译文、划译文带上整段原文，存库后两侧都在；
+// 只看译文模式下译文侧的高亮上色，对照模式下不上色。
 // 任何一项不过退出码 1。开始和结束时删掉这篇文章上的摘录。
 
 import AppKit
@@ -13,6 +15,8 @@ enum SmokeP3 {
     guard let svc = app.env.notes, let articleId = app.reader.article?.id else { return fail("没有打开文章或没有笔记服务") }
     await cleanup(app, svc, articleId)
     await n301(app, svc, articleId: articleId)
+    await cleanup(app, svc, articleId)
+    await n302(app, svc, articleId: articleId)
     await cleanup(app, svc, articleId)
   }
 
@@ -101,6 +105,86 @@ enum SmokeP3 {
     guard drawer.rows.count == 3 else { return fail("换回来后抽屉没恢复") }
     pass("换文章：抽屉换成那篇的 \(otherCount) 条，换回来恢复 3 条")
     drawer.close()
+  }
+
+  // MARK: - N3-02 双语摘录联动
+
+  private static func n302(_ app: AppStore, _ svc: any NoteService, articleId: Int64) async {
+    let rn = app.readerNotes
+    let bridge = app.reader.bridge
+    // 与 SmokeNotes.select 同一套「够长的段落」，第 7、8 段塞上假译文
+    let inject = """
+      function longest(b) {
+        var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), t = null, x;
+        while ((x = w.nextNode())) { if (!x.parentElement.closest('[data-verso-for], a, mark') && (!t || x.data.length > t.data.length)) t = x }
+        return t && t.data.length >= 40 ? t : null;
+      }
+      var blocks = Array.from(document.querySelectorAll('#verso-article [data-block-id]'))
+        .filter(function (b) { return !b.closest('[data-verso-for]') && longest(b) });
+      var ids = [blocks[7], blocks[8]].map(function (b) { return b.getAttribute('data-block-id') });
+      VersoReader.applyBlock(ids[0], { status: 'done', html: 'SP3 第一段译文，用来核对划原文时带上译文。' }, false);
+      VersoReader.applyBlock(ids[1], { status: 'done', html: 'SP3 第二段译文，<strong>选中这一句</strong>看原文。' }, false);
+      return ids.join(',');
+      """
+    guard let ids = (await bridge.call(inject) as? String)?.split(separator: ",").map(String.init), ids.count == 2 else {
+      return fail("塞不进假译文")
+    }
+    // 划原文：带上那一段的整段译文
+    guard let q1 = await SmokeNotes.select(app, block: 7), rn.selection != nil else { return fail("造不出原文选区") }
+    guard rn.selection?.quoteTranslated == "SP3 第一段译文，用来核对划原文时带上译文。" else {
+      return fail("划原文没有带上译文：\(rn.selection?.quoteTranslated ?? "nil")")
+    }
+    await rn.highlightSelection()
+    try? await Task.sleep(for: .milliseconds(300))
+    // 划译文：带上整段原文
+    let selZh = """
+      var zh = document.querySelector('[data-verso-for="\(ids[1])"] strong'); var t = zh.firstChild;
+      zh.scrollIntoView({ block: 'center' });
+      var r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.data.length);
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      return document.querySelector('[data-block-id="\(ids[1])"]').textContent.replace(/\\s+/g, ' ').trim().slice(0, 20);
+      """
+    let before = rn.selection
+    guard let origHead = await bridge.call(selZh) as? String else { return fail("造不出译文选区") }
+    await Smoke.waitUntil { rn.selection != nil && rn.selection != before }
+    try? await Task.sleep(for: .milliseconds(450))
+    await Smoke.waitUntil { rn.selection != nil }
+    guard let s2 = rn.selection, s2.quoteTranslated == "选中这一句", s2.quoteText.hasPrefix(origHead), s2.startOffset == 0 else {
+      return fail("划译文没有带上整段原文：\(rn.selection.map { "\($0.quoteText.prefix(30)) / \($0.quoteTranslated ?? "nil")" } ?? "nil")（原文开头 \(origHead)）")
+    }
+    await rn.highlightSelection()
+    let saved = ((try? await svc.excerpts(forArticle: articleId)) ?? [])
+    guard saved.count == 2, saved[0].anchor.quoteText == q1, saved[0].quoteTranslated?.hasPrefix("SP3 第一段译文") == true,
+      saved[1].quoteTranslated == "选中这一句", saved[1].anchor.quoteText.hasPrefix(origHead)
+    else { return fail("存库的两侧不对：\(saved.map { "\($0.anchor.quoteText.prefix(16)) / \($0.quoteTranslated ?? "nil")" })") }
+    pass("划原文带上整段译文、划译文带上整段原文，存库两侧都在")
+
+    // 译文侧高亮：只看译文模式下上色，对照模式下透明
+    await app.reader.refreshHighlights()
+    let probe = """
+      var m = document.querySelector('[data-verso-for] mark.verso-hl[data-excerpt-id="\(saved[1].id)"]');
+      return m ? getComputedStyle(m).backgroundColor : 'none';
+      """
+    let bilingualBg = await bridge.call(probe) as? String ?? "none"
+    await bridge.call("VersoReader.setMode('zh')")
+    let zhBg = await bridge.call(probe) as? String ?? "none"
+    await bridge.call("VersoReader.setMode('bilingual')")
+    let transparent = ["rgba(0, 0, 0, 0)", "transparent"]
+    guard zhBg != "none", !transparent.contains(zhBg), transparent.contains(bilingualBg) else {
+      return fail("译文侧高亮不对：对照模式 \(bilingualBg)，只看译文 \(zhBg)")
+    }
+    pass("译文侧高亮：只看译文模式下上色（\(zhBg)），对照模式下透明")
+    // 抽屉里两侧都显示
+    await app.articleNotes.open()
+    await Smoke.waitUntil { app.articleNotes.rows.count == 2 }
+    guard app.articleNotes.rows.allSatisfy({ $0.translation != nil && !$0.translatedOnly }) else { return fail("抽屉没有显示译文") }
+    await snapshot(app, "bilingual")
+    app.articleNotes.close()
+    pass("本文笔记抽屉里原文、译文都显示")
+    // 重开文章去掉假译文
+    app.list.select(nil)
+    app.list.select(articleId)
+    await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
   }
 
   // MARK: - 辅助

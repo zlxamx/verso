@@ -67,6 +67,8 @@ final class ReaderBridge: NSObject {
     var startOffset: Int?
     var endBlockId: String?
     var endOffset: Int?
+    /// 对应的译文：在对应段落的译文里找到就画译文侧的高亮（N3-02）
+    var quoteTranslated: String? = nil
   }
 
   override init() {

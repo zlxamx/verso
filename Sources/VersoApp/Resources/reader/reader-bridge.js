@@ -111,6 +111,8 @@
   var mermaidLoader = null
   var mermaidRenderChain = Promise.resolve()
   var hlItems = new Map() // String(excerptId) -> setHighlights 传入的项（scrollToHighlight 找段落用）
+  var zhPlans = [] // N3-02：译文侧高亮 [{ it, ids: 覆盖的段落 id（文中先后）}]，译文重画后按它补画
+  var zhPlanIds = new Set()
   var selTimer = 0
   var selScrollTimer = 0
   var selScrolling = false
@@ -550,6 +552,7 @@
     if (key === 'none') {
       if (prev) prev.node.remove()
       inserted.delete(id)
+      if (prev && zhPlanIds.has(id)) repaintTranslations()
       return
     }
     var node = prev ? prev.node : document.createElement('div')
@@ -561,6 +564,8 @@
       else el.insertAdjacentElement('afterend', node)
     }
     inserted.set(id, { node: node, key: key })
+    // 译文整段重写（流式、重试、重新翻译）会冲掉译文侧的高亮：涉及的段落补画
+    if (zhPlanIds.has(id)) repaintTranslations()
   }
 
   // ---------- 滚动锚点 ----------
@@ -1087,6 +1092,28 @@
     return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, button')
   }
 
+  /** 译文节点里的文字（range 给出时只取选中的部分）；跳过 KaTeX、按钮 */
+  function zhTextOf(zh, range) {
+    var piece = ''
+    var walker = document.createTreeWalker(zh, 4)
+    for (var tn = walker.nextNode(); tn; tn = walker.nextNode()) {
+      var pe = tn.parentElement
+      if (pe && pe !== zh && pe.closest('.katex, button')) continue
+      if (range && !range.intersectsNode(tn)) continue
+      var s = tn.nodeValue || ''
+      var from = range && tn === range.startContainer ? range.startOffset : 0
+      var to = range && tn === range.endContainer ? range.endOffset : s.length
+      piece += s.slice(from, to)
+    }
+    return piece
+  }
+
+  /** 已译好的译文节点 */
+  function doneZh(id) {
+    var rec = inserted.get(id)
+    return rec && rec.key.indexOf('done:') === 0 ? rec.node : null
+  }
+
   /** 选区里的译文文字（只看原文模式下译文隐藏，不算） */
   function translatedInRange(range) {
     if (root.classList.contains('verso-hide-zh')) return null
@@ -1096,17 +1123,7 @@
     for (var i = 0; i < zhs.length; i++) {
       var zh = zhs[i]
       if (!range.intersectsNode(zh)) continue
-      var piece = ''
-      var walker = document.createTreeWalker(zh, 4)
-      for (var tn = walker.nextNode(); tn; tn = walker.nextNode()) {
-        var pe = tn.parentElement
-        if (pe && pe !== zh && pe.closest('.katex, button')) continue
-        if (!range.intersectsNode(tn)) continue
-        var s = tn.nodeValue || ''
-        var from = tn === range.startContainer ? range.startOffset : 0
-        var to = tn === range.endContainer ? range.endOffset : s.length
-        piece += s.slice(from, to)
-      }
+      var piece = zhTextOf(zh, range)
       if (normText(piece)) {
         parts.push(piece)
         ids.push(zh.getAttribute('data-verso-for'))
@@ -1114,6 +1131,41 @@
     }
     var text = normText(parts.join(' '))
     return text ? { text: text, startBlockId: ids[0], endBlockId: ids[ids.length - 1] } : null
+  }
+
+  /** 全文 [s, e) 覆盖的段落（文中先后；外层段落里还有被覆盖的内层段落时只留内层） */
+  function blocksIn(m, s, e) {
+    var hit = m.blockList.filter(function (b) { return b.start < e && b.end > s && b.end > b.start })
+    return hit.filter(function (b) {
+      return !hit.some(function (c) { return c !== b && b.el.contains(c.el) })
+    })
+  }
+
+  /** N3-02：划选原文时对应的译文 = 覆盖到的各段整段译文（没有逐句对齐）；只看原文模式下不带 */
+  function translationOfBlocks(list) {
+    if (root.classList.contains('verso-hide-zh')) return null
+    var parts = []
+    list.forEach(function (b) {
+      var zh = doneZh(b.id)
+      var t = zh ? normText(zhTextOf(zh, null)) : ''
+      if (t) parts.push(t)
+    })
+    return parts.length ? parts.join(' ') : null
+  }
+
+  /** N3-02：划选译文时对应的原文 = 起止段落的整段原文；段落没有原文字时为 null */
+  function originalOfBlocks(m, startId, endId) {
+    var sb = startId != null ? m.blocks[startId] : null
+    var eb = endId != null ? m.blocks[endId] : sb
+    if (!sb || !eb) return null
+    var s = sb.start
+    var e = Math.max(eb.end, sb.end)
+    while (s < e && m.text.charAt(s) === ' ') s++
+    while (e > s && m.text.charAt(e - 1) === ' ') e--
+    if (e <= s) return null
+    var b0 = blockAt(m, s)
+    var b1 = blockAt(m, e - 1)
+    return { s: s, e: e, sb: b0 || sb, eb: b1 || eb }
   }
 
   /** 选区最后一行的矩形（视口 CSS 像素），浮层贴着它放 */
@@ -1157,10 +1209,15 @@
     if (e > s) {
       var sb = blockAt(m, s)
       var eb = blockAt(m, e - 1)
+      // N3-02：自动带上译文——选区拖过了这几段的译文就用选中的那部分，否则用覆盖到的段落的整段译文
+      var covered = blocksIn(m, s, e)
+      var coveredIds = covered.map(function (b) { return b.id })
+      var picked = translatedInRange(range)
+      if (picked && (coveredIds.indexOf(picked.startBlockId) < 0 || coveredIds.indexOf(picked.endBlockId) < 0)) picked = null
       return {
         rect: lastLineRect(range),
         quoteText: m.text.slice(s, e),
-        quoteTranslated: null,
+        quoteTranslated: picked ? picked.text : translationOfBlocks(covered),
         startBlockId: sb ? sb.id : null,
         startOffset: sb ? s - sb.start : null,
         endBlockId: eb ? eb.id : null,
@@ -1171,6 +1228,21 @@
     }
     var zh = translatedInRange(range)
     if (!zh) return null
+    // N3-02：只划在译文上——自动带上起止段落的整段原文（只看译文模式下原文看不见也带上）
+    var orig = originalOfBlocks(m, zh.startBlockId, zh.endBlockId)
+    if (orig) {
+      return {
+        rect: lastLineRect(range),
+        quoteText: m.text.slice(orig.s, orig.e),
+        quoteTranslated: zh.text,
+        startBlockId: orig.sb.id,
+        startOffset: orig.s - orig.sb.start,
+        endBlockId: orig.eb.id,
+        endOffset: orig.e - orig.eb.start,
+        prefixText: contextBefore(m.text, orig.s),
+        suffixText: contextAfter(m.text, orig.e)
+      }
+    }
     return {
       rect: lastLineRect(range),
       quoteText: '',
@@ -1290,6 +1362,8 @@
   function makeMark(it) {
     var mk = document.createElement('mark')
     mk.className = 'verso-hl verso-hl-' + (HL_COLORS[it.color] ? it.color : 'yellow')
+    // 译文侧的高亮（N3-02）：原文显示时不上色、不可点（CSS），摘录只有译文时（solo）照常显示
+    if (it.zhSide) mk.className += ' verso-hl-zh' + (it.zhSolo ? ' verso-hl-solo' : '')
     mk.setAttribute('data-excerpt-id', String(it.excerptId))
     return mk
   }
@@ -1367,7 +1441,9 @@
     for (var y = 0; y < located.length; y++) {
       var it = located[y].it
       if (!it.hasNote) continue
-      var marks = root.querySelectorAll(hlSelector(it.excerptId))
+      var marks = Array.prototype.filter.call(root.querySelectorAll(hlSelector(it.excerptId)), function (mk) {
+        return mk.classList.contains('verso-hl-zh') === !!it.zhSide
+      })
       if (!marks.length) continue
       var note = el('span', 'verso-hl-note')
       note.setAttribute('data-excerpt-id', String(it.excerptId))
@@ -1379,6 +1455,8 @@
   function setHighlights(items) {
     clearHighlightMarks()
     hlItems.clear()
+    zhPlans = []
+    zhPlanIds = new Set()
     var missing = []
     if (!root) return missing
     var m = buildText(root)
@@ -1387,16 +1465,82 @@
       if (!it || it.excerptId == null) return
       hlItems.set(String(it.excerptId), it)
       if (!normText(it.quoteText)) {
-        // 只划在译文上的摘录（§3.1 第 4 条）：不画行内高亮，段落还在就能跳过去
-        if (!(it.startBlockId != null && m.blocks[it.startBlockId])) missing.push(it.excerptId)
+        // 只划在译文上的摘录（§3.1 第 4 条）：原文侧不画，段落还在就能跳过去；译文侧照常画
+        var sb = it.startBlockId != null ? m.blocks[it.startBlockId] : null
+        if (!sb) missing.push(it.excerptId)
+        else planTranslation(m, it, sb, (it.endBlockId != null && m.blocks[it.endBlockId]) || sb, true)
         return
       }
       var hit = locateQuote(m, it)
-      if (hit) located.push({ s: hit.s, e: hit.e, it: it })
-      else missing.push(it.excerptId)
+      if (!hit) return missing.push(it.excerptId)
+      located.push({ s: hit.s, e: hit.e, it: it })
+      var list = blocksIn(m, hit.s, hit.e)
+      if (list.length) planTranslation(m, it, list[0], list[list.length - 1], false)
     })
     paintHighlights(m, located)
+    paintTranslations()
     return missing
+  }
+
+  /** 记下一条摘录在译文侧要画的段落（起止段落之间、文中先后） */
+  function planTranslation(m, it, sb, eb, solo) {
+    if (!normText(it.quoteTranslated)) return
+    var i0 = m.blockList.indexOf(sb)
+    var i1 = Math.max(i0, m.blockList.indexOf(eb))
+    var ids = m.blockList.slice(i0, i1 + 1).map(function (b) { return b.id })
+    ids.forEach(function (id) { zhPlanIds.add(id) })
+    zhPlans.push({ it: Object.assign({}, it, { zhSide: true, zhSolo: solo }), ids: ids })
+  }
+
+  /** 几个译文节点的文字映射首尾相接（中间补一个空格），供 paintHighlights 用 */
+  function joinMaps(maps) {
+    var out = { text: '', nodes: [], mapNode: [], mapOff: [] }
+    maps.forEach(function (mp) {
+      if (!mp.text) return
+      if (out.text) {
+        out.text += ' '
+        out.mapNode.push(-1)
+        out.mapOff.push(-1)
+      }
+      var base = out.nodes.length
+      out.text += mp.text
+      out.nodes = out.nodes.concat(mp.nodes)
+      for (var i = 0; i < mp.mapNode.length; i++) {
+        out.mapNode.push(mp.mapNode[i] < 0 ? -1 : mp.mapNode[i] + base)
+        out.mapOff.push(mp.mapOff[i])
+      }
+    })
+    return out
+  }
+
+  /** N3-02：译文侧的行内高亮——在对应段落的已译节点里找 quoteTranslated（找不到就不画，不算「找不到原句」） */
+  function paintTranslations() {
+    zhPlans.forEach(function (p) {
+      var q = normText(p.it.quoteTranslated)
+      var nodes = p.ids.map(doneZh).filter(Boolean)
+      if (!q || !nodes.length) return
+      // 每条单独建映射：前一条画完后文本节点已被拆开
+      var m = joinMaps(nodes.map(buildText))
+      var i = m.text.indexOf(q)
+      if (i >= 0) paintHighlights(m, [{ s: i, e: i + q.length, it: p.it }])
+    })
+  }
+
+  /** 去掉译文侧的高亮再按 zhPlans 重画（译文节点重写之后） */
+  function repaintTranslations() {
+    if (!root || !zhPlans.length) return
+    var zhMarks = root.querySelectorAll('[data-verso-for] mark.verso-hl, [data-verso-for] .verso-hl-note')
+    var parents = []
+    for (var j = 0; j < zhMarks.length; j++) {
+      var mk = zhMarks[j]
+      var p = mk.parentNode
+      if (!p) continue
+      if (mk.tagName === 'MARK') while (mk.firstChild) p.insertBefore(mk.firstChild, mk)
+      p.removeChild(mk)
+      parents.push(p)
+    }
+    for (var k = 0; k < parents.length; k++) if (parents[k].isConnected) parents[k].normalize()
+    paintTranslations()
   }
 
   function pulse(targets, cls) {
@@ -1411,7 +1555,13 @@
   function scrollToHighlight(excerptId) {
     if (!root) return false
     var key = String(excerptId)
-    var targets = Array.prototype.filter.call(root.querySelectorAll(hlSelector(key)), displayed)
+    var all = Array.prototype.filter.call(root.querySelectorAll(hlSelector(key)), displayed)
+    // 只看译文模式下优先译文侧的高亮；原文显示时译文侧的只作对照（不上色），不算
+    var onlyZh = root.classList.contains('verso-only-zh')
+    var zhSide = all.filter(function (mk) { return mk.classList.contains('verso-hl-zh') })
+    var targets = onlyZh && zhSide.length ? zhSide : all.filter(function (mk) {
+      return !mk.classList.contains('verso-hl-zh') || mk.classList.contains('verso-hl-solo') || onlyZh
+    })
     var cls = 'verso-hl-pulse'
     if (!targets.length) {
       // 只有段落锚点（划在译文上、或原文模式下高亮看不见）：滚到该段
@@ -1475,7 +1625,10 @@
         var cur = window.getSelection ? window.getSelection() : null
         if (!cur || cur.isCollapsed) {
           var hid = hl.getAttribute('data-excerpt-id')
-          var parts = root.querySelectorAll(hlSelector(hid))
+          var side = hl.classList.contains('verso-hl-zh')
+          var parts = Array.prototype.filter.call(root.querySelectorAll(hlSelector(hid)), function (mk) {
+            return mk.classList.contains('verso-hl-zh') === side
+          })
           var last = parts[parts.length - 1] || hl
           var rects = last.getClientRects ? last.getClientRects() : []
           post({ type: 'highlightClicked', excerptId: Number(hid), rect: rectOf(rects.length ? rects[rects.length - 1] : last.getBoundingClientRect()) })
@@ -1511,6 +1664,8 @@
       inserted.clear()
       mermaidItems = []
       hlItems.clear()
+      zhPlans = []
+      zhPlanIds = new Set()
       clearTimeout(selTimer)
       selTimer = 0
       clearSelScroll()
