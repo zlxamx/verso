@@ -63,6 +63,8 @@ final class AppStore {
   @ObservationIgnored var opmlTask: Task<Void, Never>?
   var importingOPML: Bool { opmlProgress != nil }
   var exportingPDF = false
+  /// 正在导出 Markdown（N3-03）
+  var exportingMarkdown = false
   @ObservationIgnored let scheduler: RefreshScheduler?
   @ObservationIgnored var systemStarted = false
   @ObservationIgnored var scheduleStarted = false

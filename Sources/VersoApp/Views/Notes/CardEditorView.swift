@@ -67,7 +67,7 @@ struct CardEditorView: View {
   }
 }
 
-/// 顶栏：返回（只在有跳转历史时）· 编辑 / 预览 · 删除
+/// 顶栏：返回（只在有跳转历史时）· 编辑 / 预览 · 导出 Markdown · 删除
 private struct CardTopBar: View {
   let app: AppStore
   let detail: CardDetail
@@ -84,6 +84,10 @@ private struct CardTopBar: View {
       }
       .help("⌘E 切换编辑 / 预览")
       Spacer()
+      VersoIconButton(systemImage: "square.and.arrow.up", helpText: "导出 Markdown…") {
+        Task { await app.exportCardMarkdown(detail.id) }
+      }
+      .disabled(app.exportingMarkdown)
       VersoIconButton(systemImage: "trash", helpText: "删除卡片") { notes.requestDelete(detail) }
     }
     .padding(.leading, 20)

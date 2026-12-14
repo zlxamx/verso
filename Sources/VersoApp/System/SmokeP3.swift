@@ -3,7 +3,9 @@
 // 点一条正文滚过去、点找不到的提示，抽屉里改想法 / 换色落库并重画，换文章时内容跟着换，抽屉真的占了正文栏右侧。
 // N3-02 双语摘录——往两段里塞假译文（只改页面，不写库），划原文带上译文、划译文带上整段原文，存库后两侧都在；
 // 只看译文模式下译文侧的高亮上色，对照模式下不上色。
-// 任何一项不过退出码 1。开始和结束时删掉这篇文章上的摘录。
+// N3-03 Markdown 导出——不弹保存面板（VERSO_SMOKE_MD_DIR），单张导出带上还没存的正文，全库导出文件名、frontmatter、
+// 双链都能在导出文件夹里找到对应文件；截图看卡片顶栏的「导出 Markdown」。
+// 任何一项不过退出码 1。开始和结束时删掉这篇文章上的摘录（和「SP3·」开头的卡片）。
 
 import AppKit
 import VersoModels
@@ -17,6 +19,8 @@ enum SmokeP3 {
     await n301(app, svc, articleId: articleId)
     await cleanup(app, svc, articleId)
     await n302(app, svc, articleId: articleId)
+    await cleanup(app, svc, articleId)
+    await n303(app, svc, articleId: articleId)
     await cleanup(app, svc, articleId)
   }
 
@@ -187,6 +191,55 @@ enum SmokeP3 {
     await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
   }
 
+  // MARK: - N3-03 Markdown 导出
+
+  private static func n303(_ app: AppStore, _ svc: any NoteService, articleId: Int64) async {
+    guard let dirPath = ProcessInfo.processInfo.environment["VERSO_SMOKE_MD_DIR"] else { return fail("没有 VERSO_SMOKE_MD_DIR") }
+    let dir = URL(filePath: dirPath)
+    try? FileManager.default.removeItem(at: dir)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let t1 = cardPrefix + "复述", t2 = cardPrefix + "问/答"
+    guard let e = try? await svc.createExcerpt(NewExcerpt(
+      articleId: articleId, anchor: ExcerptAnchor(quoteText: "SP3 导出用的原句"), quoteTranslated: "导出用的译文", note: "导出用的想法")),
+      let c1 = try? await svc.createCard(title: t1, body: "链到 [[\(t2)]]", excerptId: e.id),
+      let c2 = try? await svc.createCard(title: t2, body: "回到 [[\(t1)]]", excerptId: nil)
+    else { return fail("建卡片失败") }
+
+    // 单张导出：正在编辑、还没存的正文一起导出
+    app.select(.notes)
+    await app.notes.showCard(c1.id, editing: true, focus: .bodyEnd)
+    await Smoke.waitUntil { SmokeCards.bodyEditor(app) != nil && app.notes.editingCardId == c1.id }
+    guard let tv = SmokeCards.bodyEditor(app) else { return fail("卡片正文编辑器没出来") }
+    tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+    tv.insertText("\n还没存的一句", replacementRange: tv.selectedRange())
+    guard app.notes.cardSaver.hasPending else { return fail("正文没有进防抖队列") }
+    await snapshot(app, "card-export")
+    let single = dir.appending(path: "single.md")
+    await app.exportCardMarkdown(c1.id, to: single)
+    guard let text = try? String(contentsOf: single, encoding: .utf8) else { return fail("单张导出没有写出文件") }
+    let expect = ["---\ntitle: \"\(t1)\"\n", "excerpts: 1\n", "链到 [[SP3·问／答|\(t2)]]\n还没存的一句", "> SP3 导出用的原句\n>\n> 导出用的译文", "导出用的想法", "— ["]
+    guard expect.allSatisfy(text.contains) else { return fail("单张导出内容不对：\n\(text)") }
+    pass("单张导出（顶栏按钮见 smoke-p3-card-export.png）：frontmatter、带别名的双链、摘录与出处，还没存的正文先存再导")
+
+    // 全库导出：文件名就是标题（不合法字符换全角），每个双链都有对应文件
+    let all = dir.appending(path: "all")
+    await app.exportAllCardsMarkdown(to: all)
+    let files = Set((try? FileManager.default.contentsOfDirectory(atPath: all.path(percentEncoded: false))) ?? [])
+    guard files.contains("\(t1).md"), files.contains("SP3·问／答.md") else { return fail("全库导出的文件名不对：\(files.filter { $0.hasPrefix(cardPrefix) })") }
+    for f in ["\(t1).md", "SP3·问／答.md"] {
+      let body = (try? String(contentsOf: all.appending(path: f), encoding: .utf8)) ?? ""
+      for m in body.matches(of: #/\[\[([^\[\]|]+)(?:\|[^\[\]]+)?\]\]/#) where !files.contains(String(m.1) + ".md") {
+        return fail("\(f) 里的 [[\(m.1)]] 在导出文件夹里找不到")
+      }
+    }
+    let totalCards = ((try? await svc.cards()) ?? []).count
+    guard files.filter({ $0.hasSuffix(".md") }).count == totalCards else { return fail("全库导出 \(files.count) 个文件，库里 \(totalCards) 张卡片") }
+    pass("全库导出：\(totalCards) 张卡片各一个文件，文件名即标题，双链都能找到文件")
+    _ = c2
+  }
+
+  static let cardPrefix = "SP3·"
+
   // MARK: - 辅助
 
   private static func layout() {
@@ -204,6 +257,7 @@ enum SmokeP3 {
   }
 
   private static func cleanup(_ app: AppStore, _ svc: any NoteService, _ articleId: Int64) async {
+    for c in (try? await svc.cards()) ?? [] where c.title.hasPrefix(cardPrefix) { try? await svc.deleteCard(c.id) }
     for e in (try? await svc.excerpts(forArticle: articleId)) ?? [] { try? await svc.deleteExcerpt(e.id) }
     await app.reader.refreshHighlights()
   }

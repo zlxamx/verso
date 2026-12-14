@@ -64,6 +64,8 @@ struct AppCommands: Commands {
       Button("导出 PDF…") { app.exportPDF() }
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .disabled(app.reader.article == nil || app.exportingPDF)
+      Button("导出全部卡片为 Markdown…") { Task { await app.exportAllCardsMarkdown() } }
+        .disabled(app.noteService == nil || app.exportingMarkdown)
     }
     CommandGroup(replacing: .saveItem) {
       Button("保存卡片") { Task { await app.notes.saveCardNow() } }

@@ -305,7 +305,7 @@ enum SmokeCards {
   }
 
   /// 先走一遍布局和绘制：窗口被别的窗口完全挡住时 AppKit 会跳过绘制，SwiftUI 跟着不建新视图（同坑 30）
-  private static func bodyEditor(_ app: AppStore) -> CardTextView? {
+  static func bodyEditor(_ app: AppStore) -> CardTextView? {
     window?.contentView?.layoutSubtreeIfNeeded()
     window?.displayIfNeeded()
     return window?.contentView.flatMap { find($0) }

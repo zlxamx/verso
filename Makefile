@@ -47,7 +47,7 @@ smoke-cards: app work-db ## N2-01~N2-04 自查：新建 / 编辑 / 预览卡片�
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-cards.png" VERSO_SMOKE_CARDS=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-p3: app work-db  ## 笔记 Phase 3 自查：本文笔记抽屉、双语摘录联动、Markdown 导出（不弹保存框，改 .local/work.db）
-	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-p3.png" VERSO_SMOKE_P3=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-p3.png" VERSO_SMOKE_P3=1 VERSO_SMOKE_MD_DIR="$(CURDIR)/build/smoke-md" VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-quit: app work-db ## N2-01 遗留：卡片正文输入后不等 500ms 停顿就退出，退出后查库确认已存（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-quit.png" VERSO_SMOKE_QUIT=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
