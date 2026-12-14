@@ -11,7 +11,7 @@ struct ReadingScoresTests {
     try db.writer.read { try Int64.fetchAll($0, sql: "SELECT id FROM articles WHERE feed_id = ? ORDER BY id", arguments: [feed]) }
   }
 
-  @Test("v2 老库升级到 v3：已有表不变；翻译过、加过星标的文章回填进 article_opens")
+  @Test("v2 老库升级到最新：已有表不变；翻译过、加过星标的文章回填进 article_opens")
   func upgradeBackfills() throws {
     let path = StoragePaths.tempDB()
     defer { try? FileManager.default.removeItem(atPath: path) }
@@ -33,8 +33,8 @@ struct ReadingScoresTests {
     }
     let before = try schema(try LibraryDatabase.openReadOnly(path: path)).filter { $0.name != "article_opens" }
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == 3)
-    #expect(try schema(db).filter { !["article_opens", "idx_article_opens_at"].contains($0.name) } == before)
+    #expect(try db.userVersion() == Migrations.all.count)
+    #expect(try schema(db).filter { !MigrationTests.v3Objects.union(MigrationTests.v4Objects).contains($0.name) } == before)
     let rows = try db.writer.read { db in
       try Row.fetchAll(db, sql: "SELECT article_id, opened_at FROM article_opens ORDER BY article_id").map { [$0[0] as Int64, $0[1] as Int64] }
     }
