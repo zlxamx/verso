@@ -19,13 +19,15 @@ final class LinkCompletion {
   var caret: CGRect = .zero
   /// Esc 关掉的那个 [[：光标还在它后面时不再弹出
   @ObservationIgnored var dismissedStart: Int?
+  /// 输入法正在组字（正文里有还没上屏的拼音）：这时不同步草稿，占位文字也不显示
+  var composing = false
   /// 点列表里的一行（协调器设置）
   @ObservationIgnored var pick: (Int) -> Void = { _ in }
 
-  /// 没有同名卡片时多一行「新建卡片并链接」
-  static func showsCreate(_ query: String, _ items: [CardRef]) -> Bool {
+  /// 没有同名卡片（exists 按全部卡片判断，含当前这张）时多一行「新建卡片并链接」
+  static func showsCreate(_ query: String, exists: Bool) -> Bool {
     let key = CardLinkSyntax.key(query)
-    return !key.isEmpty && !query.contains(where: { $0 == "[" || $0 == "]" }) && !items.contains { CardLinkSyntax.key($0.title) == key }
+    return !key.isEmpty && !query.contains(where: { $0 == "[" || $0 == "]" }) && !exists
   }
 }
 
@@ -37,6 +39,8 @@ struct CardBodyEditor: NSViewRepresentable {
   let onFocusHandled: () -> Void
   let completion: LinkCompletion
   let suggest: (String) -> [CardRef]
+  /// 已有这个标题的卡片（决定要不要「新建卡片并链接」）
+  let titleExists: (String) -> Bool
   let onChange: (String) -> Void
   let onFocusChange: (Bool) -> Void
   /// 补全刚弹出（读一次卡片标题）
@@ -64,7 +68,13 @@ struct CardBodyEditor: NSViewRepresentable {
     tv.identifier = NSUserInterfaceItemIdentifier("verso.cardBody")
     tv.setAccessibilityLabel("正文")
     tv.delegate = context.coordinator
-    tv.onFocusChange = { focused in context.coordinator.parent.onFocusChange(focused) }
+    tv.onFocusChange = { [weak tv, completion] focused in
+      // 焦点去了别的输入框（标题、搜索框）：补全收起。点补全列表本身不算（那时第一响应者不是文本输入）
+      if !focused, let w = tv?.window, w.firstResponder !== tv, w.firstResponder is NSText || w.firstResponder is NSTextField {
+        completion.active = false
+      }
+      context.coordinator.parent.onFocusChange(focused)
+    }
     tv.string = text
     context.coordinator.applyStyle(tv, ink: NSColor(ink))
     context.coordinator.handleFocusRequest(tv)
@@ -83,6 +93,8 @@ struct CardBodyEditor: NSViewRepresentable {
       tv.string = text
       tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
       tv.invalidateIntrinsicContentSize()
+      // 整段换掉的文字不一定带着正文样式：重刷一遍
+      c.applyStyle(tv, ink: NSColor(ink), force: true)
     }
     c.applyStyle(tv, ink: NSColor(ink))
     c.handleFocusRequest(tv)
@@ -112,14 +124,16 @@ struct CardBodyEditor: NSViewRepresentable {
       }
     }
 
-    func applyStyle(_ tv: NSTextView, ink: NSColor) {
-      guard styledInk != ink else { return }
+    func applyStyle(_ tv: NSTextView, ink: NSColor, force: Bool = false) {
+      guard force || styledInk != ink else { return }
       styledInk = ink
       let para = NSMutableParagraphStyle()
       para.lineSpacing = 8
       let attrs: [NSAttributedString.Key: Any] = [
         .font: NSFont.systemFont(ofSize: CardBodyEditor.fontSize), .foregroundColor: ink, .paragraphStyle: para,
       ]
+      tv.font = NSFont.systemFont(ofSize: CardBodyEditor.fontSize)
+      tv.textColor = ink
       tv.typingAttributes = attrs
       tv.defaultParagraphStyle = para
       tv.insertionPointColor = ink
@@ -128,6 +142,13 @@ struct CardBodyEditor: NSViewRepresentable {
 
     func textDidChange(_ notification: Notification) {
       guard let tv = notification.object as? NSTextView else { return }
+      // 输入法组字中：正文里是还没上屏的拼音，不当草稿存（上屏或取消组字时还会再来一次）
+      let composing = tv.hasMarkedText()
+      if parent.completion.composing != composing { parent.completion.composing = composing }
+      if composing {
+        tv.invalidateIntrinsicContentSize()
+        return
+      }
       parent.onChange(tv.string)
       tv.invalidateIntrinsicContentSize()
       updateCompletion(tv)
@@ -163,11 +184,15 @@ struct CardBodyEditor: NSViewRepresentable {
     }
 
     func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+      // 输入法组字时按键属于候选词，一个也不拦
+      guard !tv.hasMarkedText() else { return false }
       let c = parent.completion
       // Esc 默认会弹出系统的拼写补全：没有我们的补全时也吞掉
       guard c.active else { return sel == #selector(NSResponder.cancelOperation(_:)) }
       let items = parent.suggest(c.query)
-      let rows = items.count + (LinkCompletion.showsCreate(c.query, items) ? 1 : 0)
+      let rows = items.count + (LinkCompletion.showsCreate(c.query, exists: parent.titleExists(c.query)) ? 1 : 0)
+      // 候选在补全期间重读过、变少了：选中行收回到范围内
+      if c.highlighted >= rows { c.highlighted = max(0, rows - 1) }
       switch sel {
       case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
         guard rows > 0 else { return false }
@@ -193,22 +218,26 @@ struct CardBodyEditor: NSViewRepresentable {
       guard c.active else { return }
       let items = parent.suggest(c.query)
       if i < items.count {
-        insert(items[i].title, in: tv)
-      } else if LinkCompletion.showsCreate(c.query, items) {
+        insert(items[i].title, start: c.start, in: tv)
+      } else if i == items.count, LinkCompletion.showsCreate(c.query, exists: parent.titleExists(c.query)) {
         let query = c.query
+        let start = c.start
         c.active = false
-        Task {
+        Task { [weak tv] in
           guard let title = await parent.onCreateLinked(query) else { return }
-          insert(title, in: tv)
+          // 建卡期间编辑器拆掉了、光标移走了或 [[词 被改了（继续打字、换了卡片）：不替换，免得写错位置
+          guard let tv, tv.window != nil, !tv.hasMarkedText(), tv.selectedRange().length == 0,
+            let open = CardLinkSyntax.openLink(in: tv.string, caret: tv.selectedRange().location), open.start == start, open.query == query
+          else { return }
+          insert(title, start: start, in: tv)
         }
       }
     }
 
-    private func insert(_ title: String, in tv: NSTextView) {
+    private func insert(_ title: String, start: Int, in tv: NSTextView) {
       let c = parent.completion
-      let edit = CardLinkSyntax.completionEdit(title, in: tv.string, start: c.start, caret: tv.selectedRange().location)
       c.active = false
-      guard edit.range.location + edit.range.length <= (tv.string as NSString).length,
+      guard let edit = CardLinkSyntax.completionEdit(title, in: tv.string, start: start, caret: tv.selectedRange().location),
         tv.shouldChangeText(in: edit.range, replacementString: edit.text)
       else { return }
       tv.replaceCharacters(in: edit.range, with: edit.text)
@@ -280,12 +309,13 @@ final class CardTextView: NSTextView {
 struct LinkCompletionList: View {
   let completion: LinkCompletion
   let items: [CardRef]
+  let titleExists: Bool
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoAccent) private var accent
 
   var body: some View {
     let dark = scheme == .dark
-    let create = LinkCompletion.showsCreate(completion.query, items)
+    let create = LinkCompletion.showsCreate(completion.query, exists: titleExists)
     VStack(alignment: .leading, spacing: 0) {
       Text("链接到卡片").font(.system(size: 11)).foregroundStyle(VersoPalette.faint(dark)).padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 6)
       if items.isEmpty && !create {

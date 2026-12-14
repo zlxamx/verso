@@ -294,15 +294,14 @@ private struct MarkdownTableView: View, Equatable {
   }
 }
 
-private struct MarkdownInlineText: View, Equatable {
+/// 不声明 Equatable：结果还取决于环境里的 markdownStyle（双链列表、配色），只比 source 会漏掉刷新
+private struct MarkdownInlineText: View {
   let source: String
   @Environment(\.markdownStyle) private var style
 
   init(_ source: String) {
     self.source = source
   }
-
-  static func == (a: Self, b: Self) -> Bool { a.source == b.source }
 
   var body: some View {
     Text(Self.parseInline(source, style: style))

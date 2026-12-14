@@ -14,9 +14,12 @@ public enum CardLinkSyntax {
     fold(raw.trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
-  /// 正文里的 [[标题]]：正则 \[\[([^\[\]]+)\]\]，去首尾空白，空的不算
+  /// [[标题]] 的正则：中间不能有 [ ] 和换行（\v：\n、\r\n、\r、U+2028 等），与补全的 openLink 一致——跨行的不算双链
+  public static func linkRegex() -> Regex<(Substring, Substring)> { #/\[\[([^\[\]\v]+)\]\]/# }
+
+  /// 正文里的 [[标题]]：去首尾空白，空的不算
   public static func titles(in body: String) -> [String] {
-    body.matches(of: #/\[\[([^\[\]]+)\]\]/#).compactMap { m in
+    body.matches(of: linkRegex()).compactMap { m in
       let t = m.1.trimmingCharacters(in: .whitespacesAndNewlines)
       return t.isEmpty ? nil : t
     }
@@ -51,16 +54,81 @@ public enum CardLinkSyntax {
     }
   }
 
-  /// 预览用的 Markdown 行内文字：能解析到卡片的 [[T]] 换成 [T](verso-card://id)，解析不到的换成 [T](verso-card-new:T)
+  /// 预览用的 Markdown 行内文字：能解析到卡片的 [[T]] 换成 [T](verso-card://id)，解析不到的换成 [T](verso-card-new:T)。
+  /// 行内代码（`…`、``…``）里的不动
   public static func previewInline(_ text: String, links: [CardRef]) -> String {
     guard text.contains("[[") else { return text }
     let ids = Dictionary(links.map { (key($0.title), $0.id) }, uniquingKeysWith: { a, _ in a })
-    return text.replacing(#/\[\[([^\[\]]+)\]\]/#) { m in
-      let t = m.1.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !t.isEmpty else { return String(m.0) }
+    return replacingLinks(in: text) { t, _ in
       let target: Target = ids[fold(t)].map(Target.card) ?? .newCard(t)
       return "[\(escapeMarkdown(t))](\(url(target).absoluteString))"
     }
+  }
+
+  /// 把行内代码之外的每个 [[T]] 换成 transform(T 去首尾空白, 原文)；T 为空的原样保留
+  public static func replacingLinks(in text: String, _ transform: (String, Substring) -> String) -> String {
+    guard text.contains("[[") else { return text }
+    var out = ""
+    var cursor = text.startIndex
+    func rewrite(_ part: Substring) -> String {
+      String(part).replacing(linkRegex()) { m in
+        let t = m.1.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? String(m.0) : transform(t, m.0)
+      }
+    }
+    for code in codeSpans(in: text) {
+      out += rewrite(text[cursor..<code.lowerBound])
+      out += text[code]
+      cursor = code.upperBound
+    }
+    out += rewrite(text[cursor...])
+    return out
+  }
+
+  /// 行内代码的范围（CommonMark：k 个反引号开头，到下一处恰好 k 个反引号结束；配不上的反引号按普通文字算；\` 不算开头）
+  public static func codeSpans(in text: String) -> [Range<String.Index>] {
+    var spans: [Range<String.Index>] = []
+    var i = text.startIndex
+    func run(at j: String.Index) -> String.Index {
+      var k = j
+      while k < text.endIndex, text[k] == "`" { k = text.index(after: k) }
+      return k
+    }
+    while i < text.endIndex {
+      let ch = text[i]
+      if ch == "\\" {
+        i = text.index(after: i)
+        if i < text.endIndex { i = text.index(after: i) }
+        continue
+      }
+      guard ch == "`" else {
+        i = text.index(after: i)
+        continue
+      }
+      let openEnd = run(at: i)
+      let n = text.distance(from: i, to: openEnd)
+      var j = openEnd
+      var close: String.Index?
+      while j < text.endIndex {
+        guard text[j] == "`" else {
+          j = text.index(after: j)
+          continue
+        }
+        let e = run(at: j)
+        if text.distance(from: j, to: e) == n {
+          close = e
+          break
+        }
+        j = e
+      }
+      if let close {
+        spans.append(i..<close)
+        i = close
+      } else {
+        i = openEnd
+      }
+    }
+    return spans
   }
 
   /// 链接 URL 只留 ASCII 字母数字，其余一律百分号编码（Markdown 链接地址里不能有括号、空格）
@@ -90,22 +158,31 @@ public enum CardLinkSyntax {
     return (r.location, query)
   }
 
-  /// 补全选中后要做的替换：把 [[词 换成 [[标题]]（光标后已有 ]] 时一起吞掉）。范围是 UTF-16，与 NSTextView 一致
-  public static func completionEdit(_ title: String, in text: String, start: Int, caret: Int) -> (range: NSRange, text: String) {
+  /// 补全选中后要做的替换：把 [[词 换成 [[标题]]（光标后已有 ]] 时一起吞掉）。范围是 UTF-16，与 NSTextView 一致。
+  /// 光标不在 [[ 之后、或超出正文时返回 nil（异步建卡期间光标可能被移走）
+  public static func completionEdit(_ title: String, in text: String, start: Int, caret: Int) -> (range: NSRange, text: String)? {
     let ns = text as NSString
+    guard start >= 0, caret >= start + 2, caret <= ns.length else { return nil }
     var end = caret
     if ns.length >= caret + 2, ns.substring(with: NSRange(location: caret, length: 2)) == "]]" { end += 2 }
     return (NSRange(location: start, length: end - start), "[[\(title)]]")
   }
 
-  /// 补全候选：标题以词开头的排前面，其次是包含这个词的；不区分大小写；排除当前卡片
+  /// 补全候选：与词同名的排最前，其次标题以词开头的，再其次包含这个词的；不区分大小写；排除当前卡片
   public static func suggestions(_ query: String, in cards: [CardRef], excluding id: Int64?, limit: Int = 6) -> [CardRef] {
     let q = key(query)
     let pool = cards.filter { $0.id != id }
     guard !q.isEmpty else { return Array(pool.prefix(limit)) }
-    let keyed = pool.map { ($0, fold($0.title)) }
-    let prefix = keyed.filter { $0.1.hasPrefix(q) }.map(\.0)
+    let keyed = pool.map { ($0, key($0.title)) }
+    let exact = keyed.filter { $0.1 == q }.map(\.0)
+    let prefix = keyed.filter { $0.1 != q && $0.1.hasPrefix(q) }.map(\.0)
     let contains = keyed.filter { !$0.1.hasPrefix(q) && $0.1.contains(q) }.map(\.0)
-    return Array((prefix + contains).prefix(limit))
+    return Array((exact + prefix + contains).prefix(limit))
+  }
+
+  /// 有没有与词同名的卡片（含当前卡片、不受候选条数限制）：有就不给「新建卡片并链接」
+  public static func hasExactTitle(_ query: String, in cards: [CardRef]) -> Bool {
+    let q = key(query)
+    return cards.contains { key($0.title) == q }
   }
 }

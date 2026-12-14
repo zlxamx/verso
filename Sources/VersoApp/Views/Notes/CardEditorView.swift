@@ -113,8 +113,11 @@ private struct CardTitleField: View {
       .foregroundStyle(VersoPalette.ink(scheme == .dark))
       .focused($focused)
       .onSubmit {
-        Task { await notes.commitTitle() }
-        onSubmit()
+        // 提交完再进正文：撞名 / 不合规时焦点留在标题上（失焦又会触发一次提交，commitTitle 会等同一次的结果）
+        Task {
+          await notes.commitTitle()
+          if notes.titleProblem == nil { onSubmit() }
+        }
       }
       .onChange(of: focused) { _, now in if !now { Task { await notes.commitTitle() } } }
       .onChange(of: focusPending) { _, _ in takeFocus() }
@@ -198,7 +201,7 @@ private struct CardBodyArea: View {
     let dark = scheme == .dark
     CardBodyEditor(
       text: notes.bodyDraft, ink: VersoPalette.ink(dark), focusRequest: focusPending, onFocusHandled: { focusPending = false },
-      completion: completion, suggest: notes.linkSuggestions,
+      completion: completion, suggest: notes.linkSuggestions, titleExists: notes.linkTitleExists,
       onChange: notes.bodyEdited,
       onFocusChange: { now in
         focused = now
@@ -208,7 +211,7 @@ private struct CardBodyArea: View {
       onCreateLinked: notes.createCardForLink
     )
     .overlay(alignment: .topLeading) {
-      if notes.bodyDraft.isEmpty {
+      if notes.bodyDraft.isEmpty && !completion.composing {
         Text("用自己的话写下这个想法。输入 [[ 链接到其他卡片。")
           .font(.system(size: CardBodyEditor.fontSize))
           .foregroundStyle(VersoPalette.faint(dark))
@@ -220,8 +223,13 @@ private struct CardBodyArea: View {
     .noteField(focused: focused, radius: 10)
     .overlay(alignment: .topLeading) {
       if completion.active {
-        LinkCompletionList(completion: completion, items: notes.linkSuggestions(completion.query))
-          .offset(x: max(0, completion.caret.minX - 8), y: completion.caret.maxY + 6)
+        // 行尾输入 [[ 时不超出编辑器右边（列表宽 300）
+        GeometryReader { g in
+          LinkCompletionList(
+            completion: completion, items: notes.linkSuggestions(completion.query), titleExists: notes.linkTitleExists(completion.query)
+          )
+          .offset(x: min(max(0, completion.caret.minX - 8), max(0, g.size.width - 300)), y: completion.caret.maxY + 6)
+        }
       }
     }
   }

@@ -62,18 +62,28 @@ extension NotesStore {
     return f.target
   }
 
-  /// 预览里点双链 / 卡片里点反链：当前这张进返回栈
+  /// 预览里点双链 / 卡片里点反链：当前这张进返回栈。目标已经删了（预览还没刷新）：提示并重读当前卡片，链接变成悬空
   func followLink(to id: Int64) async {
+    guard await cardExists(id) else {
+      app?.show("这张卡片已经删除了")
+      await loadCardDetail()
+      return
+    }
     if segment == .cards, let current = selectedId, current != id { backStack.append(current) }
     await showCard(id, keepHistory: true)
   }
 
-  /// 返回上一张（跳过已经删掉的）
+  /// 问库（列表可能还没刷新，不能只看 cards）
+  private func cardExists(_ id: Int64) async -> Bool {
+    guard let service = noteService else { return cards.contains { $0.id == id } }
+    return (try? await service.card(id)) != nil
+  }
+
+  /// 返回上一张（跳过已经删掉的、和当前这张相同的：A → B → A 后删掉 B 时不原地空转）
   func goBack() async {
     while let id = backStack.popLast() {
-      var exists = cards.contains { $0.id == id }
-      if !exists, let service = noteService { exists = (try? await service.card(id)) != nil }
-      if exists {
+      if id == selectedId, segment == .cards { continue }
+      if await cardExists(id) {
         await showCard(id, keepHistory: true)
         return
       }
@@ -153,19 +163,22 @@ extension NotesStore {
     await setCardMode(cardMode == .edit ? .preview : .edit)
   }
 
-  /// 手动切换会记成偏好。切到预览前先提交标题（撞名就留在编辑态，标题下面有提示）、存掉正文，再重读详情让双链按最新正文解析
+  /// 手动切换会记成偏好（切换成功才记）。切到预览前先提交标题（撞名就留在编辑态，标题下面有提示）、存掉正文，
+  /// 再重读详情让双链按最新正文解析；这期间换了卡片就不再切（不把新卡片切成预览）
   func setCardMode(_ mode: CardMode) async {
     guard mode != cardMode, let id = editingCardId else { return }
-    defaults.set(mode.rawValue, forKey: Self.cardModeKey)
     if mode == .preview {
       if titleIsDirty {
         await commitTitle()
         if titleProblem != nil { return }
       }
       await cardSaver.flush()
+      guard editingCardId == id, segment == .cards, cardMode != .preview else { return }
+      defaults.set(mode.rawValue, forKey: Self.cardModeKey)
       cardMode = .preview
       await loadCardDetail()
     } else {
+      defaults.set(mode.rawValue, forKey: Self.cardModeKey)
       cardMode = .edit
       pendingFocus = PendingFocus(cardId: id, target: .bodyEnd)
       await loadCardRefs()
@@ -202,6 +215,8 @@ extension NotesStore {
     guard text != titleDraft else { return }
     titleDraft = text
     titleProblem = nil
+    // 有没提交的改名：不再显示「已自动保存」
+    if titleIsDirty { cardSaved = false }
   }
 
   /// 正文改了：停顿 500ms 自动保存；删回已保存的内容就丢掉排队的保存
@@ -209,16 +224,20 @@ extension NotesStore {
     guard let id = editingCardId, text != bodyDraft else { return }
     bodyDraft = text
     if text == savedBody { return cardSaver.cancel() }
+    cardSaved = false
     scheduleBodySave(id, text)
   }
 
-  private func scheduleBodySave(_ id: Int64, _ body: String) {
+  func scheduleBodySave(_ id: Int64, _ body: String) {
     let fallbackTitle = savedTitle
     cardSaver.schedule { [weak self] in
       guard let self else { return }
-      // 用存的那一刻已确认的标题（中途提交过改名就用新标题，不会把它改回去）
-      let title = self.editingCardId == id ? self.savedTitle : fallbackTitle
-      if let error = await self.persistCard(id, title: title, body: body) { self.app?.show(error.message) }
+      // 用真正写库那一刻已确认的标题（前面排着的改名先写完；中途提交过改名就用新标题，不会把它改回去）
+      let error = await self.persistCard(id, body: body) { [weak self] in
+        guard let self, self.editingCardId == id else { return fallbackTitle }
+        return self.savedTitle
+      }
+      if let error { self.app?.show(error.message) }
     }
   }
 
@@ -227,7 +246,8 @@ extension NotesStore {
     cardSaver.flushSoon()
   }
 
-  /// 提交标题（失焦、回车、⌘S、切到预览）：连同当前正文一起存；撞名或不合规时在标题下面提示
+  /// 提交标题（失焦、回车、⌘S、切到预览）：连同当前正文一起存；撞名或不合规时在标题下面提示。
+  /// 同一个标题正在提交（回车提交后焦点移走又触发一次）时不再存一遍，等那次的结果
   func commitTitle() async {
     guard let id = editingCardId else { return }
     let t = trimmedTitleDraft
@@ -236,15 +256,25 @@ extension NotesStore {
       titleProblem = nil
       return
     }
+    if let c = titleCommit, c.cardId == id, c.title == t { return await c.task.value }
+    let task = Task { await self.performTitleCommit(id, t) }
+    titleCommit = (id, t, task)
+    await task.value
+    if titleCommit?.task == task { titleCommit = nil }
+  }
+
+  private func performTitleCommit(_ id: Int64, _ t: String) async {
     cardSaver.cancel()
     let body = bodyDraft
     if let error = await persistCard(id, title: t, body: body) {
+      // 等结果期间已经换了卡片：提示不挂到别的卡片上
+      guard editingCardId == id else { return }
       titleProblem = error.code == .duplicate ? .duplicate(t) : .invalid(error.message)
       // 整次保存没成功：正文的改动照常自动保存
-      if editingCardId == id, bodyDraft != savedBody { scheduleBodySave(id, bodyDraft) }
+      if bodyDraft != savedBody { scheduleBodySave(id, bodyDraft) }
       return
     }
-    titleProblem = nil
+    if editingCardId == id { titleProblem = nil }
     await reload()
   }
 
@@ -259,9 +289,26 @@ extension NotesStore {
 
   /// 存一次；成功后更新「已存」的标题和正文（服务可能改写正文：改名时本卡里的 [[旧标题]] 也会同步）
   func persistCard(_ id: Int64, title: String, body: String) async -> VersoError? {
-    guard let service = noteService else { return nil }
+    await persistCard(id, body: body) { title }
+  }
+
+  /// 所有卡片写入排成一队，一次写完再写下一次：晚到的旧结果不会把「已存」的标题、正文改回去，
+  /// 自动保存也不会抢在前面的改名之前用旧标题写库。title 在轮到它写库时才取
+  func persistCard(_ id: Int64, body: String, title: @escaping () -> String) async -> VersoError? {
+    guard noteService != nil else { return nil }
     cardSavesInFlight += 1
     defer { cardSavesInFlight -= 1 }
+    let prev = cardWriteTail
+    let write = Task { () -> VersoError? in
+      await prev?.value
+      return await self.writeCard(id, title: title(), body: body)
+    }
+    cardWriteTail = Task { _ = await write.value }
+    return await write.value
+  }
+
+  private func writeCard(_ id: Int64, title: String, body: String) async -> VersoError? {
+    guard let service = noteService else { return nil }
     let card: Card
     do throws(VersoError) { card = try await service.saveCard(id, title: title, body: body) } catch { return error }
     cardSaveGen += 1
@@ -275,32 +322,43 @@ extension NotesStore {
     return nil
   }
 
-  /// 存掉排队的正文和已改的标题（离开笔记页、新建卡片前），不换卡片
+  /// 存掉已改的标题和排队的正文（离开笔记页、新建卡片、导出前），不换卡片。标题和正文都改了时合成一次保存
   func flushCardEdits() async {
-    await cardSaver.flush()
     if editingCardId != nil, titleIsDirty, titleProblem == nil { await commitTitle() }
+    await cardSaver.flush()
   }
 
-  /// 离开这张卡片（换卡片、换分段）：排队的正文照存；改了的标题试着提交，之前就没成功的（撞名、不合规）丢掉
+  /// 离开这张卡片（换卡片、换分段）：没存的正文照存；改了的标题连同正文一次提交（改名没成功时正文仍用原标题存），
+  /// 之前就没成功的改名（撞名、不合规）丢掉。排队的保存当场从共用的 cardSaver 里取走，下一张卡片的编辑不会顶掉它。
+  /// 读下一张卡片前先等这里写完（loadCardDetail）：改名会同步改写别的卡片里的 [[旧标题]]
   func leaveCard() {
     guard let id = editingCardId else { return }
     let title = trimmedTitleDraft
     let renamed = titleIsDirty && titleProblem == nil ? title : nil
     let body = bodyDraft
+    let oldTitle = savedTitle
+    let bodyDirty = cardSaver.hasPending || body != savedBody
+    cardSaver.cancel()
     editingCardId = nil
     titleProblem = nil
     // 只作废给这张卡片的焦点请求（要打开的那张的请求可能已经排上了）
     if pendingFocus?.cardId == id { pendingFocus = nil }
+    guard renamed != nil || bodyDirty else { return }
     leavingSaves += 1
-    Task {
+    let prev = leavingTask
+    leavingTask = Task {
       defer { leavingSaves -= 1 }
-      await cardSaver.flush()
-      guard let renamed else { return }
-      if let error = await persistCard(id, title: renamed, body: body) { app?.show("标题没有改成「\(renamed)」：\(error.message)") }
+      await prev?.value
+      if let renamed {
+        guard let error = await persistCard(id, title: renamed, body: body) else { return }
+        app?.show("标题没有改成「\(renamed)」：\(error.message)")
+        guard bodyDirty else { return }
+      }
+      if let error = await persistCard(id, title: oldTitle, body: body) { app?.show(error.message) }
     }
   }
 
-  /// 要删的卡片：排队的保存作废
+  /// 卡片已删掉：不再编辑它（删除失败时不调用，编辑和保存照常）
   func dropCardEdits() {
     cardSaver.cancel()
     editingCardId = nil
@@ -316,6 +374,11 @@ extension NotesStore {
 
   func linkSuggestions(_ query: String) -> [CardRef] {
     CardLinkSyntax.suggestions(query, in: cardRefs, excluding: editingCardId)
+  }
+
+  /// 已有同名卡片（含这张本身、不只看前 6 个候选）：补全不给「新建卡片并链接」
+  func linkTitleExists(_ query: String) -> Bool {
+    CardLinkSyntax.hasExactTitle(query, in: cardRefs)
   }
 
   /// 补全里的「+ 以「词」新建卡片并链接」：建一张空白卡片（不跳过去），返回它的标题

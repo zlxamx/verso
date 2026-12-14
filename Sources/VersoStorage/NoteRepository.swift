@@ -271,13 +271,13 @@ enum NoteRepository {
 
   // MARK: - 文本规则
 
-  /// 正文里的 [[标题]]：正则 \[\[([^\[\]]+)\]\]，去首尾空白，空的不算
+  /// 正文里的 [[标题]]：规则见 CardLinkSyntax.linkRegex（不跨行），去首尾空白，空的不算
   static func linkTitles(in body: String) -> [String] { CardLinkSyntax.titles(in: body) }
 
   /// 把指向 old 的 [[…]]（去空白后不区分大小写相同）换成 [[new]]，其他链接原样保留
   static func renameLinks(in body: String, from old: String, to new: String) -> String {
     let key = foldASCII(old)
-    return body.replacing(#/\[\[([^\[\]]+)\]\]/#) { m in
+    return body.replacing(CardLinkSyntax.linkRegex()) { m in
       foldASCII(m.1.trimmingCharacters(in: .whitespacesAndNewlines)) == key ? "[[\(new)]]" : String(m.0)
     }
   }
@@ -286,7 +286,7 @@ enum NoteRepository {
   static func snippet(in body: String, linkingTo title: String) -> String {
     let key = foldASCII(title)
     guard
-      let m = body.matches(of: #/\[\[([^\[\]]+)\]\]/#).first(where: {
+      let m = body.matches(of: CardLinkSyntax.linkRegex()).first(where: {
         foldASCII($0.1.trimmingCharacters(in: .whitespacesAndNewlines)) == key
       })
     else { return "" }
