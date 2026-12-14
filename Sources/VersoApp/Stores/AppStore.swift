@@ -243,7 +243,7 @@ final class AppStore {
       reader.translationStatus(id, status, counts)
       if status != .running { list.patchTranslation(id, titleZh: nil, counts: counts) }
     case .titleTranslated(let id, let titleZh):
-      list.patchTranslation(id, titleZh: .some(titleZh), counts: nil)
+      list.titleTranslated(id, titleZh)
       reader.titleTranslated(id, titleZh)
     case .translationFatal(let id, let error):
       reader.translationFatal(id, error)

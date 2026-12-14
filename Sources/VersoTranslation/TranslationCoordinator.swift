@@ -36,7 +36,8 @@ public actor TranslationCoordinator: TranslationService {
   static let fatalCodes: Set<ErrorCode> = [.auth, .balance, .noKey]
   static let backoffMs = [2000, 5000]
   static let confirmWords = 15000
-  static let titlesPerRequest = 30
+  /// 标题很短，一页 50 条一次带上；更多时（滚动加载）按顺序再发
+  static let titlesPerRequest = 100
 
   let repo: TranslationRepository
   let worker: DOMWorker
@@ -392,77 +393,81 @@ public actor TranslationCoordinator: TranslationService {
 
   // MARK: - 列表标题
 
+  /// 一次流式请求带上全部标题（每次最多 titlesPerRequest 条，超出的按顺序再发），模型每吐出一条就存库并发
+  /// `.titleTranslated`，列表据此从上往下逐条显示。可重试的错误按退避只重发还没译出的条目；模型漏掉的不写入。
   public func translateTitles(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: String] {
     guard let key = try apiKey() else { throw Self.noKey }
     var seen = Set<Int64>()
     let ids = articleIds.filter { seen.insert($0).inserted && !titlesInFlight.contains($0) }
     guard !ids.isEmpty else { return [:] }
-    let todo = try repo.untranslatedTitles(ids).filter { !TitleFilter.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
+    // untranslatedTitles 不保证顺序，按入参（列表从上到下）排回来
+    let pending = Dictionary(
+      try repo.untranslatedTitles(ids).filter { !TitleFilter.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
+        .map { ($0.id, $0.title) },
+      uniquingKeysWith: { a, _ in a })
+    let todo = ids.compactMap { id in pending[id].map { (id: id, title: $0) } }
     guard !todo.isEmpty else { return [:] }
     for r in todo { titlesInFlight.insert(r.id) }
     defer { for r in todo { titlesInFlight.remove(r.id) } }
 
     let s = (try? settings()) ?? Settings()
-    let chunks = stride(from: 0, to: todo.count, by: Self.titlesPerRequest).map { Array(todo[$0..<min($0 + Self.titlesPerRequest, todo.count)]) }
     var out: [Int64: String] = [:]
-    var fatal: VersoError?
-    typealias Chunk = [(id: Int64, title: String)]
-    await withTaskGroup(of: (Chunk, Result<[String: String], VersoError>).self) { group in
-      var next = 0
-      func add() {
-        guard next < chunks.count else { return }
-        let chunk = chunks[next]
-        next += 1
-        let messages = Prompt.titleMessages(style: s.translationStyle, items: chunk.map { PromptItem(id: String($0.id), text: $0.title) })
-        group.addTask {
-          do throws(VersoError) {
-            return (chunk, .success(try await self.requestWithRetry(messages, key: key, baseUrl: s.baseUrl, model: s.model)))
-          } catch {
-            return (chunk, .failure(error))
-          }
-        }
-      }
-      for _ in 0..<opts.concurrency { add() }
-      while let (chunk, r) = await group.next() {
-        switch r {
-        case .success(let map):
-          for row in chunk {
-            guard let zh = map[String(row.id)] else { continue }
-            do throws(VersoError) {
-              let html = try await worker.restore(zh, source: row.title, links: []).html
-              try repo.saveTitleZh(articleId: row.id, html: html)
-              events.emit(.titleTranslated(articleId: row.id, titleZh: html))
-              out[row.id] = html
-            } catch {
-              TranslationLog.error("保存标题译文失败：\(error.message)")
-            }
-          }
-        case .failure(let e) where Self.fatalCodes.contains(e.code):
-          fatal = e
-        case .failure(let e):
-          TranslationLog.error("标题批量翻译失败：\(e.message) \(e.detail ?? "")")
-        }
-        if fatal == nil { add() }
-      }
+    for start in stride(from: 0, to: todo.count, by: Self.titlesPerRequest) {
+      if Task.isCancelled { break }
+      let chunk = Array(todo[start..<min(start + Self.titlesPerRequest, todo.count)])
+      try await streamTitles(chunk, key: key, settings: s, into: &out)
     }
-    if let fatal { throw fatal }
     return out
   }
 
-  /// 非流式请求，可重试的错误按退避重试；记用量（标题批量不挂文章）
-  private nonisolated func requestWithRetry(_ messages: [ChatMessage], key: String, baseUrl: String, model: String) async throws(VersoError) -> [String: String] {
-    var attempt = 0
-    while true {
-      do throws(VersoError) {
-        let res = try await client.chat(
-          ChatRequest(baseUrl: baseUrl, apiKey: key, model: model, messages: messages, json: true, timeout: opts.requestTimeout))
-        try repo.logUsage(articleId: nil, model: model, promptTokens: res.usage.promptTokens, completionTokens: res.usage.completionTokens, at: clock.now())
-        return try parseTranslations(res.content)
+  private func streamTitles(
+    _ chunk: [(id: Int64, title: String)], key: String, settings s: Settings, into out: inout [Int64: String]
+  ) async throws(VersoError) {
+    let byId = Dictionary(chunk.map { (String($0.id), $0) }, uniquingKeysWith: { a, _ in a })
+    for attempt in 0...Self.backoffMs.count {
+      if Task.isCancelled { return }
+      let remaining = chunk.filter { out[$0.id] == nil }
+      if remaining.isEmpty { return }
+      let req = ChatRequest(
+        baseUrl: s.baseUrl, apiKey: key, model: s.model,
+        messages: Prompt.titleMessages(style: s.translationStyle, items: remaining.map { PromptItem(id: String($0.id), text: $0.title) }),
+        json: true, stream: true, timeout: opts.requestTimeout)
+      do {
+        var response: ChatResponse?
+        for try await ev in client.events(req) {
+          switch ev {
+          case .item(let id, let text): await saveTitle(byId[id], text, &out)
+          case .done(let r): response = r
+          }
+        }
+        guard let response else { return }  // 迭代被取消
+        try repo.logUsage(
+          articleId: nil, model: s.model, promptTokens: response.usage.promptTokens, completionTokens: response.usage.completionTokens,
+          at: clock.now())
+        // 非流式回复（或扫描没认出来的条目）：从完整内容补存；坏 JSON → UPSTREAM，可重试
+        let map = try parseTranslations(response.content)
+        for row in remaining { if let text = map[String(row.id)] { await saveTitle(row, text, &out) } }
+        return
       } catch {
-        guard Self.retryable.contains(error.code), attempt < Self.backoffMs.count else { throw error }
+        let e = (error as? VersoError) ?? DeepSeekClient.wrap(error)
+        if e.code == .cancelled || Task.isCancelled { return }
+        if Self.fatalCodes.contains(e.code) { throw e }
+        TranslationLog.error("标题批量翻译失败：\(e.message) \(e.detail ?? "")")
+        if !Self.retryable.contains(e.code) || attempt == Self.backoffMs.count { return }
         await opts.sleep(Self.backoffMs[attempt])
-        attempt += 1
       }
+    }
+  }
+
+  private func saveTitle(_ row: (id: Int64, title: String)?, _ zh: String, _ out: inout [Int64: String]) async {
+    guard let row, out[row.id] == nil, !Task.isCancelled else { return }
+    do throws(VersoError) {
+      let html = try await worker.restore(zh, source: row.title, links: []).html
+      try repo.saveTitleZh(articleId: row.id, html: html)
+      out[row.id] = html
+      events.emit(.titleTranslated(articleId: row.id, titleZh: html))
+    } catch {
+      TranslationLog.error("保存标题译文失败：\(error.message)")
     }
   }
 

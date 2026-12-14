@@ -50,14 +50,24 @@ struct TitleTranslationTests {
     #expect(c.ds.calls.isEmpty)
   }
 
-  @Test("超过 30 条分多次请求")
-  func splitsOver30() async throws {
-    let titles = (0..<45).map { "Title \($0)" }
+  @Test("一页标题一次请求；超过 100 条按顺序再发一次")
+  func splitsOver100() async throws {
+    let titles = (0..<130).map { "Title \($0)" }
     let c = try makeTitlesEnv(titles, timeout: 5)
-    let ids = (1...45).map(Int64.init)
+    let ids = (1...130).map(Int64.init)
     let res = try await c.t.translateTitles(ids)
-    #expect(c.ds.calls.map(\.count) == [30, 15])
-    #expect(res.count == 45)
+    #expect(c.ds.calls.map(\.count) == [100, 30])
+    #expect(res.count == 130)
+  }
+
+  @Test("按入参顺序（列表从上到下）请求，逐条发 titleTranslated")
+  func keepsListOrder() async throws {
+    let c = try makeTitlesEnv(["One", "Two", "Three", "Four"])
+    let res = try await c.t.translateTitles([3, 1, 4, 2])
+    #expect(c.ds.calls == [["3", "1", "4", "2"]])
+    #expect(res.count == 4)
+    let order = c.bus.events.compactMap { if case .titleTranslated(let id, _) = $0 { id } else { nil } }
+    #expect(order == [3, 1, 4, 2])
   }
 
   @Test("可重试的错误会重试；模型漏掉的条目不写入")

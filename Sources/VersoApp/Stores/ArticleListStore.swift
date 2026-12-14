@@ -28,17 +28,22 @@ final class ArticleListStore {
   private var requestSeq = 0
   private var feeds: [Int64: Feed] = [:]
 
-  // MARK: 列表标题翻译（从头到尾小批流水线，2 路并发、严格按从上到下顺序上屏）
+  // MARK: 列表标题翻译（一次流式请求，严格按从上到下顺序上屏）
   /// 工具栏「翻译列表标题」开关（非速览模式下手动开关）
   private(set) var titlesOn = false
   /// 速览模式下用户手动暂停标志（退出再进入速览会重置为 false）
   private(set) var skimTitlesPaused = false
-  /// 正在翻译中的批次数量（> 0 时顶部按钮与速览表头显示进度转圈）
+  /// 正在翻译时为 1（> 0 时顶部按钮与速览表头显示进度转圈）
   private(set) var titlesPending = 0
   /// 发生致命错误（没 Key、Key 无效、余额不足）后停止自动翻译，直到切换范围或手动再点
   private var titlesBlocked = false
   @ObservationIgnored private var titlesRunId = 0
   @ObservationIgnored private var titlesTask: Task<Void, Never>?
+  /// 按序显示：这一轮的顺序、已显示到第几条、还没显示的、已到但前面还空着的
+  @ObservationIgnored private var revealOrder: [Int64] = []
+  @ObservationIgnored private var revealIndex = 0
+  @ObservationIgnored private var revealWaiting: Set<Int64> = []
+  @ObservationIgnored private var revealBuffer: [Int64: String] = [:]
 
   init(articles: (any ArticleService)?, translation: (any TranslationService)?) {
     self.articles = articles
@@ -253,15 +258,16 @@ final class ArticleListStore {
   }
 
   func stopTitleQueue() {
+    flushTitles()
     titlesRunId += 1
     titlesTask?.cancel()
     titlesTask = nil
     titlesPending = 0
   }
 
-  /// 从头到尾小批流水线：首批 4 条快速首屏，后续每批 6 条、最多 2 路并发。
-  /// 这里只负责发请求；译文存库后 TranslationCoordinator 发 `.titleTranslated`，AppStore 收到后更新行（存库即显示），
-  /// 所以不论哪一轮、哪条路径译出的标题都会上屏。两批并发时下面一批偶尔先出来，最多差一批。
+  /// 当前列表所有没译的标题放进一次流式请求（TranslationService.translateTitles）。模型每译出一条，
+  /// TranslationCoordinator 存库并发 `.titleTranslated` → `titleTranslated(_:_:)` 先放进缓冲，
+  /// 只显示「从顶上开始连续已到」的部分，保证从上往下逐条出现。请求结束后漏掉的放回队列再试一次。
   private func startTitleQueue() {
     guard titlesActive, let translation else { return }
     let todoIds = items
@@ -272,20 +278,44 @@ final class ArticleListStore {
     stopTitleQueue()
     let runId = titlesRunId
     let attempted = Set(todoIds)
-    let batches = Self.makeTitleBatches(todoIds)
+    titlesPending = 1
 
     titlesTask = Task {
       defer {
         if titlesRunId == runId {
+          flushTitles()
           titlesPending = 0
           titlesTask = nil
         }
       }
-      await runTitleBatches(batches, runId: runId, using: translation)
+      var ids = todoIds
+      for pass in 0..<2 {
+        beginRevealing(ids)
+        do throws(VersoError) {
+          let got = try await translation.translateTitles(ids)
+          guard titlesRunId == runId, !Task.isCancelled else { return }
+          flushTitles()
+          ids = ids.filter { got[$0] == nil && item($0)?.titleZh == nil }
+          if ids.isEmpty { break }
+          if pass == 0 { Log.info("列表标题：\(todoIds.count) 条里 \(ids.count) 条没译出，放回队列重试一次") }
+        } catch {
+          guard titlesRunId == runId else { return }
+          Log.error("列表标题翻译失败：\(error.code) \(error.message)")
+          // cancelled（如钥匙串拒绝）静默停下；没 Key、Key 无效、余额不足提示并停止自动翻译
+          if error.code != .cancelled {
+            titlesOn = false
+            skimTitlesPaused = true
+            titlesBlocked = true
+            app?.show("翻译标题失败：\(error.message)")
+          }
+          return
+        }
+      }
       // 跑完期间如果 loadMore / mergeNewArticles 新增了未尝试过的新文章，自动接续翻完
       if titlesRunId == runId, !Task.isCancelled, titlesActive {
         let hasNew = items.contains { !attempted.contains($0.id) && $0.titleZh == nil && !Self.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
         if hasNew {
+          flushTitles()
           titlesTask = nil
           startTitleQueue()
         }
@@ -293,68 +323,35 @@ final class ArticleListStore {
     }
   }
 
-  private func runTitleBatches(_ batches: [[Int64]], runId: Int, using translation: any TranslationService) async {
-    let maxConcurrency = 2
-    var nextLaunch = 0
-    var stopped = false
-    var fatalError: VersoError?
-
-    await withTaskGroup(of: (Int, VersoError?).self) { group in
-      @MainActor func launchNext() {
-        guard !stopped, !Task.isCancelled, nextLaunch < batches.count else { return }
-        let idx = nextLaunch
-        let batch = batches[idx]
-        nextLaunch += 1
-        titlesPending += 1
-        group.addTask {
-          do throws(VersoError) {
-            _ = try await translation.translateTitles(batch)
-            return (idx, nil)
-          } catch {
-            return (idx, error)
-          }
-        }
-      }
-
-      for _ in 0..<min(maxConcurrency, batches.count) { launchNext() }
-
-      while let (idx, error) = await group.next() {
-        if titlesRunId == runId { titlesPending = max(0, titlesPending - 1) }
-        guard titlesRunId == runId, !Task.isCancelled else {
-          group.cancelAll()
-          return
-        }
-        guard let error else {
-          launchNext()
-          continue
-        }
-        // 任何失败都停下这一轮，不再发后面的批次（cancelled 如钥匙串拒绝时静默停下，其余弹提示）
-        Log.error("列表标题第 \(idx + 1)/\(batches.count) 批失败：\(error.code) \(error.message)")
-        stopped = true
-        if error.code != .cancelled { fatalError = error }
-        group.cancelAll()
-      }
+  /// AppStore 转来的 `.titleTranslated`：属于正在按序显示的这一轮就先缓冲，否则（别处译出、旧一轮迟到的）直接显示
+  func titleTranslated(_ id: Int64, _ zh: String) {
+    guard revealWaiting.contains(id) else {
+      patchTranslation(id, titleZh: .some(zh), counts: nil)
+      return
     }
-
-    if let error = fatalError, titlesRunId == runId {
-      titlesOn = false
-      skimTitlesPaused = true
-      titlesBlocked = true
-      app?.show("翻译标题失败：\(error.message)")
+    revealBuffer[id] = zh
+    while revealIndex < revealOrder.count, let next = revealBuffer.removeValue(forKey: revealOrder[revealIndex]) {
+      revealWaiting.remove(revealOrder[revealIndex])
+      patchTranslation(revealOrder[revealIndex], titleZh: .some(next), counts: nil)
+      revealIndex += 1
     }
   }
 
-  /// 首批 4 条追求秒级首屏，后续每批 6 条兼顾节奏与吞吐
-  private static func makeTitleBatches(_ ids: [Int64]) -> [[Int64]] {
-    var out: [[Int64]] = []
-    var i = 0
-    while i < ids.count {
-      let size = out.isEmpty ? 4 : 6
-      let end = min(ids.count, i + size)
-      out.append(Array(ids[i..<end]))
-      i = end
+  private func beginRevealing(_ ids: [Int64]) {
+    flushTitles()
+    revealOrder = ids
+    revealWaiting = Set(ids)
+  }
+
+  /// 结束按序显示：缓冲里已到的全部显示（前面有漏掉的也不再等）
+  private func flushTitles() {
+    for id in revealOrder[revealIndex...] {
+      if let zh = revealBuffer[id] { patchTranslation(id, titleZh: .some(zh), counts: nil) }
     }
-    return out
+    revealOrder = []
+    revealIndex = 0
+    revealWaiting = []
+    revealBuffer = [:]
   }
 
   // MARK: - 选中与导航

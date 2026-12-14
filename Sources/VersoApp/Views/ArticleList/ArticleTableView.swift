@@ -108,7 +108,7 @@ struct ArticleTableView: NSViewRepresentable {
         DispatchQueue.main.async { p.onRendered(gen) }
       } else if old.map(\.id) == rows.map(\.id) {
         let changed = IndexSet(rows.indices.filter { rows[$0] != old[$0] })
-        if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
+        for idx in changed { refreshCell(idx) }
       } else if rows.count > old.count, Array(rows.prefix(old.count)).map(\.id) == old.map(\.id) {
         table.insertRows(at: IndexSet(old.count..<rows.count), withAnimation: [])
       } else {
@@ -147,13 +147,30 @@ struct ArticleTableView: NSViewRepresentable {
       let inserted = IndexSet(rows.indices.filter { !oldIds.contains(rows[$0].id) })
       if !inserted.isEmpty { table.insertRows(at: inserted, withAnimation: []) }
       table.endUpdates()
-      let changed = IndexSet(rows.indices.filter { i in old.first { $0.id == rows[i].id }.map { $0 != rows[i] } ?? false })
-      if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
+      let changed = rows.indices.filter { i in old.first { $0.id == rows[i].id }.map { $0 != rows[i] } ?? false }
+      for idx in changed { refreshCell(idx) }
       if let anchor, let offset = anchorOffset, let i = rows.firstIndex(where: { $0.id == anchor }), scroll.contentView.bounds.minY > 0 {
         table.layoutSubtreeIfNeeded()
         let y = table.rect(ofRow: i).minY - offset
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, y)))
         scroll.reflectScrolledClipView(scroll.contentView)
+      }
+    }
+
+    /// 就地更新屏幕上已有的单元格；不在屏幕上的行不用管，滚到时 viewFor 按最新 rows 建。
+    /// 不用 reloadData(forRowIndexes:)：实测那条路径换上的 NSHostingView 不重绘，数据已更新、屏幕却停在旧内容，
+    /// 要滚动或切换后才显示（列表标题译文只显示前几条）
+    private func refreshCell(_ idx: Int) {
+      guard let table, idx < rows.count, let view = table.view(atColumn: 0, row: idx, makeIfNecessary: false) else { return }
+      let r = rows[idx]
+      if let cell = view as? HostingCell<SkimRowView> {
+        let id = r.id
+        cell.set(
+          SkimRowView(
+            row: r, selected: table.selectedRow == idx, hovered: hoveredRow == idx,
+            onToggleStar: { [weak self] in self?.parent.onToggleStar(id) }))
+      } else if let cell = view as? HostingCell<ArticleRowView> {
+        cell.set(ArticleRowView(row: r))
       }
     }
 

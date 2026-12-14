@@ -114,7 +114,8 @@ public protocol TranslationService: Sendable {
   func stop(_ articleId: Int64) async
   /// 删除该文章全部译文和 titleZh，状态回到 none
   func clear(_ articleId: Int64) async throws(VersoError)
-  /// 每次请求最多 30 条；跳过已有 titleZh、无标题、本来就是中文的；返回本次新译出的
+  /// 一次流式请求带上全部（每次最多 100 条）；每译出一条存库并发 `.titleTranslated`；
+  /// 跳过已有 titleZh、无标题、本来就是中文的；返回本次新译出的
   func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String]
   /// §2.6：NO_KEY / AUTH / NETWORK / TIMEOUT
   func testConnection() async throws(VersoError) -> ConnectionTest
