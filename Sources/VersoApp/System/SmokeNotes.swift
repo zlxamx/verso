@@ -182,7 +182,7 @@ enum SmokeNotes {
   }
 
   /// 在第 n 个够长的正文段落里选中 30 个字符，等浮层收到 selectionChanged；返回选中的文字
-  private static func select(_ app: AppStore, block n: Int) async -> String? {
+  static func select(_ app: AppStore, block n: Int) async -> String? {
     let js = """
       function longest(b) {
         var w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), t = null, x;

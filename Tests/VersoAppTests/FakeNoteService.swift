@@ -7,7 +7,7 @@ actor FakeNoteService: NoteService {
   private var tick: EpochMillis = 1_000
   private var nextId: Int64 = 1
   private(set) var excerptsById: [Int64: Excerpt] = [:]
-  private var cardsById: [Int64: Card] = [:]
+  private(set) var cardsById: [Int64: Card] = [:]
   /// cardId → 按关联先后的摘录 id
   private var links: [Int64: [Int64]] = [:]
   /// 记录调用，断言用
@@ -110,8 +110,16 @@ actor FakeNoteService: NoteService {
   }
 
   func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
-    cardsById[id]!.title = title
+    calls.append("saveCard")
+    let t = title.trimmingCharacters(in: .whitespaces)
+    guard cardsById[id] != nil else { throw VersoError(.validation, "找不到这张卡片。") }
+    if t.isEmpty { throw VersoError(.validation, "卡片标题不能为空。") }
+    if cardsById.values.contains(where: { $0.id != id && $0.title.lowercased() == t.lowercased() }) {
+      throw VersoError(.duplicate, "已有同名卡片。")
+    }
+    cardsById[id]!.title = t
     cardsById[id]!.body = body
+    cardsById[id]!.updatedAt = now()
     return cardsById[id]!
   }
 

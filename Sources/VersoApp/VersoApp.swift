@@ -55,6 +55,7 @@ struct AppCommands: Commands {
     }
     CommandGroup(replacing: .newItem) {
       Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
+      Button("新建卡片") { app.newCard() }.keyboardShortcut("n", modifiers: [.command, .shift])
       Divider()
       Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
       Button("导出 OPML…") { app.exportOPML() }
@@ -63,9 +64,17 @@ struct AppCommands: Commands {
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .disabled(app.reader.article == nil || app.exportingPDF)
     }
+    CommandGroup(replacing: .saveItem) {
+      Button("保存卡片") { Task { await app.notes.saveCardNow() } }
+        .keyboardShortcut("s")
+        .disabled(!(app.selection == .notes && app.notes.isEditingCard))
+    }
     CommandGroup(after: .toolbar) {
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.control, .command])
+      Button("切换编辑 / 预览") { Task { await app.notes.toggleCardMode() } }
+        .keyboardShortcut("e")
+        .disabled(!(app.selection == .notes && app.notes.hasOpenCard))
     }
     CommandGroup(after: .help) {
       Button("生成诊断快照") { app.writeDiagnosticSnapshot() }.keyboardShortcut("d", modifiers: [.command, .shift])

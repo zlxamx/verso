@@ -1,6 +1,6 @@
 // 笔记页（N1-04，设计方案 §4）：三段「待整理 / 卡片 / 摘录」、只搜当前分段、选中项、处理后的流转与撤销、删除分级。
 // 列表在这里预先映射成值类型行（NoteListRows 只接收值）；订阅 NoteService.observe()，任何笔记写入后重读当前列表。
-// 卡片在 Phase 1 只读预览；编辑、[[ 补全、返回栈是 Phase 2。
+// 卡片的编辑 / 预览、标题与正文草稿、自动保存、返回栈、新建与随机重温在 NotesStore+Cards.swift（N2-01 ~ N2-04）。
 
 import Foundation
 import VersoModels
@@ -36,8 +36,35 @@ final class NotesStore {
   @ObservationIgnored private var selectedIndex = 0
   /// 撤销后要选回的那条：等它真的出现在列表里（之前开始的重读可能还是旧数据）
   @ObservationIgnored private var wantedId: Int64?
-  /// 卡片分段里选中卡片的详情（只读预览）
-  private(set) var cardDetail: CardDetail?
+  /// 卡片分段里选中卡片的详情
+  var cardDetail: CardDetail?
+  @ObservationIgnored var detailSeq = 0
+
+  // MARK: 卡片编辑（N2-01 ~ N2-04，逻辑在 NotesStore+Cards.swift）
+  var cardMode: CardMode = .preview
+  /// 「上次的偏好」存在这里（测试传独立的 UserDefaults）
+  @ObservationIgnored let defaults: UserDefaults
+  /// 标题、正文草稿属于哪张卡片
+  var editingCardId: Int64?
+  var titleDraft = ""
+  var bodyDraft = ""
+  /// 最近一次存进库的标题、正文
+  var savedTitle = ""
+  var savedBody = ""
+  /// 改名没成功的原因（撞名 / 标题不合规），显示在标题下面
+  var titleProblem: TitleProblem?
+  /// 这张卡片在这次打开期间自动保存过（顶部小字「已自动保存」）
+  var cardSaved = false
+  @ObservationIgnored let cardSaver = Debouncer()
+  @ObservationIgnored var cardSavesInFlight = 0
+  /// 每存完一次 +1：存之前开始读的详情回来时不拿它覆盖草稿
+  @ObservationIgnored var cardSaveGen = 0
+  /// 点双链、反链跳过来之前的卡片（返回按钮只在这里不空时出现）
+  var backStack: [Int64] = []
+  /// 等视图接住的焦点请求（新建卡片进标题、写成卡片进正文末尾）
+  var pendingFocus: PendingFocus?
+  /// [[ 补全用的全部卡片标题，补全弹出时读一次
+  var cardRefs: [CardRef] = []
 
   // MARK: 想法草稿（右栏「我的想法」）：放在这里而不是视图里，删除分级、关联卡片要看到还没存的内容
   /// 正在编辑的想法（可能还没存）
@@ -48,12 +75,11 @@ final class NotesStore {
   private(set) var noteSaved = false
   @ObservationIgnored let noteSaver = Debouncer()
   @ObservationIgnored private var noteSavesInFlight = 0
-  @ObservationIgnored private var detailSeq = 0
 
   /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
   private(set) var pendingUndo: UndoEntry?
 
-  @ObservationIgnored private var searchTask: Task<Void, Never>?
+  @ObservationIgnored var searchTask: Task<Void, Never>?
   @ObservationIgnored private var reloadSeq = 0
   /// 已经上屏的那次重读的序号：比它新的结果都上屏（写操作之后的每次重读拿到的都是新数据），比它旧的丢掉
   @ObservationIgnored private var appliedSeq = 0
@@ -64,9 +90,12 @@ final class NotesStore {
     let run: () async throws(VersoError) -> Int64?
   }
 
-  init(service: (any NoteService)?) {
+  init(service: (any NoteService)?, defaults: UserDefaults = .standard) {
     self.service = service
+    self.defaults = defaults
   }
+
+  var noteService: (any NoteService)? { service }
 
   var isExcerptSegment: Bool { segment != .cards }
 
@@ -122,6 +151,8 @@ final class NotesStore {
   func setSegment(_ s: NoteSegment) async {
     guard s != segment else { return }
     noteSaver.flushSoon()
+    leaveCard()
+    backStack = []
     segment = s
     wantedId = nil
     query = ""
@@ -205,6 +236,12 @@ final class NotesStore {
   func select(_ id: Int64?) {
     guard id != selectedId else { return }
     wantedId = nil
+    if segment == .cards {
+      // 从列表直接点开：没有返回历史，按上次的偏好打开
+      leaveCard()
+      backStack = []
+      cardMode = preferredCardMode
+    }
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
     syncDraft()
@@ -212,9 +249,10 @@ final class NotesStore {
   }
 
   /// 卡片详情：只认最后一次请求（写操作和 observe 推送会同时触发重读）
-  private func loadCardDetail() async {
+  func loadCardDetail() async {
     detailSeq += 1
     let seq = detailSeq
+    let gen = cardSaveGen
     guard segment == .cards, let id = selectedId, let service else {
       cardDetail = nil
       return
@@ -222,6 +260,7 @@ final class NotesStore {
     let d = try? await service.card(id)
     guard seq == detailSeq, segment == .cards, selectedId == id else { return }
     cardDetail = d
+    syncCardDraft(fresh: gen == cardSaveGen)
   }
 
   // MARK: - 想法草稿
@@ -255,8 +294,8 @@ final class NotesStore {
     return x
   }
 
-  /// 切到卡片分段并选中这张卡片（写成卡片后、点高亮面板里的卡片胶囊、撞名时「打开它」）
-  func showCard(_ id: Int64) async {
+  /// 切到卡片分段并选中这张卡片（不管模式、焦点、返回栈：见 NotesStore+Cards.swift 的 showCard）
+  func selectCard(_ id: Int64) async {
     if segment != .cards {
       await setSegment(.cards)
     } else if !query.isEmpty {
@@ -265,6 +304,7 @@ final class NotesStore {
       await reload()
     }
     if cards.contains(where: { $0.id == id }) == false { await reload() }
+    if selectedId != id { leaveCard() }
     selectedId = id
     if let i = ids.firstIndex(of: id) { selectedIndex = i }
     await loadCardDetail()
@@ -342,18 +382,11 @@ final class NotesStore {
     return done
   }
 
-  /// 从摘录写成卡片：建好后切到卡片分段并选中它
+  /// 从摘录写成卡片：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）
   func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
     guard let service else { return }
     let card = try await service.createCard(title: title, body: body, excerptId: e.id)
-    await showCard(card.id)
-  }
-
-  /// 从空白新建卡片（中栏「+」、卡片列表为空时的按钮）
-  func createCard(title: String, body: String) async throws(VersoError) {
-    guard let service else { return }
-    let card = try await service.createCard(title: title, body: body, excerptId: nil)
-    await showCard(card.id)
+    await showCard(card.id, editing: true, focus: .bodyEnd)
   }
 
   /// 撞名时「打开它」
@@ -424,6 +457,9 @@ final class NotesStore {
     confirmingTarget = nil
     switch level {
     case .confirmCard:
+      // 要删的卡片还有排队的保存：作废，不用再存
+      if editingCardId == id { dropCardEdits() }
+      backStack.removeAll { $0 == id }
       if await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteCard(id) }) { app?.show("已删除卡片") }
       await reload()
     default:
@@ -503,7 +539,7 @@ final class NotesStore {
   // MARK: - 内部
 
   /// 执行写操作；失败时提示并返回 false
-  private func perform(_ op: (any NoteService) async throws(VersoError) -> Void) async -> Bool {
+  func perform(_ op: (any NoteService) async throws(VersoError) -> Void) async -> Bool {
     guard let service else { return false }
     do throws(VersoError) {
       try await op(service)

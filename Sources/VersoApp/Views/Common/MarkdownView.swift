@@ -1,5 +1,7 @@
-// 轻量级原生 SwiftUI Markdown 渲染器（供软件更新日志等紧凑场景使用）。
+// 轻量级原生 SwiftUI Markdown 渲染器（软件更新日志等紧凑场景；卡片预览用 MarkdownStyle.card 的正文排版）。
 // 块级结构由 VersoModels.MarkdownBlockParser 解析，行内样式由 Foundation AttributedString(markdown:) 渲染。
+// 卡片预览（N2-01 / N2-03）：MarkdownStyle.links 不为 nil 时，行内文字里的 [[标题]] 先换成 verso-card 链接再解析，
+// 能解析到卡片的用 linkColor，悬空的用 danglingColor；点击由外面的 .environment(\.openURL) 接住。
 
 import Foundation
 import SwiftUI
@@ -7,28 +9,83 @@ import VersoModels
 
 struct MarkdownView: View, Equatable {
   private let blocks: [MarkdownBlock]
+  private let style: MarkdownStyle
 
-  init(markdown: String) {
+  init(markdown: String, style: MarkdownStyle = MarkdownStyle()) {
     self.blocks = MarkdownBlockParser.parse(markdown)
+    self.style = style
   }
 
-  init(blocks: [MarkdownBlock]) {
+  init(blocks: [MarkdownBlock], style: MarkdownStyle = MarkdownStyle()) {
     self.blocks = blocks
+    self.style = style
   }
 
   var body: some View {
     MarkdownBlockListView(blocks: blocks, depth: 0)
       .frame(maxWidth: .infinity, alignment: .leading)
       .textSelection(.enabled)
+      .environment(\.markdownStyle, style)
   }
 }
 
-private struct MarkdownBlockListView: View, Equatable {
+/// 排版：默认是更新日志的紧凑样式（callout、次要色）；卡片预览用 card(...)
+struct MarkdownStyle: Equatable, Sendable {
+  var bodyFont: Font = .callout
+  /// nil = 次要色
+  var bodyColor: Color? = nil
+  var lineSpacing: CGFloat = 2
+  var blockSpacing: CGFloat = 7
+  /// 标题字号：false = 紧凑（与正文同级），true = 正文排版（h1 20 / h2 17 / 其余 15）
+  var largeHeadings = false
+  /// 不为 nil 时把 [[标题]] 换成链接（能解析到的卡片列表）
+  var links: [CardRef]? = nil
+  var linkColor: Color? = nil
+  var danglingColor: Color? = nil
+
+  /// 卡片预览：15pt 正文、行距约 1.8（视觉稿 Notes.dc.html 的 card 场景）
+  static func card(links: [CardRef], ink: Color, link: Color, dangling: Color) -> MarkdownStyle {
+    MarkdownStyle(
+      bodyFont: .system(size: 15), bodyColor: ink, lineSpacing: 9, blockSpacing: 10, largeHeadings: true, links: links,
+      linkColor: link, danglingColor: dangling)
+  }
+
+  var bodyStyle: AnyShapeStyle { bodyColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary) }
+
+  func headingFont(_ level: Int) -> Font {
+    if largeHeadings {
+      switch level {
+      case 1: return .system(size: 20, weight: .semibold)
+      case 2: return .system(size: 17, weight: .semibold)
+      default: return .system(size: 15, weight: .semibold)
+      }
+    }
+    switch level {
+    case 1: return .subheadline.weight(.semibold)
+    case 2: return .callout.weight(.semibold)
+    default: return .callout.weight(.medium)
+    }
+  }
+}
+
+private struct MarkdownStyleKey: EnvironmentKey {
+  static let defaultValue = MarkdownStyle()
+}
+
+extension EnvironmentValues {
+  var markdownStyle: MarkdownStyle {
+    get { self[MarkdownStyleKey.self] }
+    set { self[MarkdownStyleKey.self] = newValue }
+  }
+}
+
+private struct MarkdownBlockListView: View {
   let blocks: [MarkdownBlock]
   let depth: Int
+  @Environment(\.markdownStyle) private var style
 
   var body: some View {
-    VStack(alignment: .leading, spacing: depth == 0 ? 7 : 4) {
+    VStack(alignment: .leading, spacing: depth == 0 ? style.blockSpacing : 4) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
         MarkdownBlockView(block: block, isFirst: index == 0, depth: depth)
       }
@@ -36,10 +93,11 @@ private struct MarkdownBlockListView: View, Equatable {
   }
 }
 
-private struct MarkdownBlockView: View, Equatable {
+private struct MarkdownBlockView: View {
   let block: MarkdownBlock
   let isFirst: Bool
   let depth: Int
+  @Environment(\.markdownStyle) private var style
 
   var body: some View {
     switch block {
@@ -47,9 +105,9 @@ private struct MarkdownBlockView: View, Equatable {
       MarkdownHeadingView(level: level, text: text, isFirst: isFirst)
     case .paragraph(let text):
       MarkdownInlineText(text)
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .lineSpacing(2)
+        .font(style.bodyFont)
+        .foregroundStyle(style.bodyStyle)
+        .lineSpacing(style.lineSpacing)
         .fixedSize(horizontal: false, vertical: true)
     case .unorderedList(let items):
       MarkdownListView(items: items, orderedStart: nil, depth: depth)
@@ -68,25 +126,18 @@ private struct MarkdownBlockView: View, Equatable {
   }
 }
 
-private struct MarkdownHeadingView: View, Equatable {
+private struct MarkdownHeadingView: View {
   let level: Int
   let text: String
   let isFirst: Bool
+  @Environment(\.markdownStyle) private var style
 
   var body: some View {
     MarkdownInlineText(text)
-      .font(headingFont)
-      .foregroundStyle(.primary)
+      .font(style.headingFont(level))
+      .foregroundStyle(style.bodyColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
       .fixedSize(horizontal: false, vertical: true)
       .padding(.top, isFirst ? 0 : (level <= 2 ? 4 : 2))
-  }
-
-  private var headingFont: Font {
-    switch level {
-    case 1: return .subheadline.weight(.semibold)
-    case 2: return .callout.weight(.semibold)
-    default: return .callout.weight(.medium)
-    }
   }
 }
 
@@ -108,10 +159,11 @@ private struct MarkdownListView: View, Equatable {
   }
 }
 
-private struct MarkdownListItemView: View, Equatable {
+private struct MarkdownListItemView: View {
   let item: MarkdownListItem
   let ordinal: Int?
   let depth: Int
+  @Environment(\.markdownStyle) private var style
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -119,9 +171,9 @@ private struct MarkdownListItemView: View, Equatable {
         markerView
         if !item.text.isEmpty {
           MarkdownInlineText(item.text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .lineSpacing(2)
+            .font(style.bodyFont)
+            .foregroundStyle(style.bodyStyle)
+            .lineSpacing(style.lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -141,12 +193,12 @@ private struct MarkdownListItemView: View, Equatable {
         .frame(width: 14, alignment: .center)
     } else if let ordinal {
       Text("\(ordinal).")
-        .font(.callout.monospacedDigit())
+        .font(style.bodyFont.monospacedDigit())
         .foregroundStyle(.secondary)
         .frame(minWidth: 16, alignment: .trailing)
     } else {
       Text(bulletGlyph)
-        .font(.callout)
+        .font(style.bodyFont)
         .foregroundStyle(.tertiary)
         .frame(width: 10, alignment: .center)
     }
@@ -243,28 +295,36 @@ private struct MarkdownTableView: View, Equatable {
 }
 
 private struct MarkdownInlineText: View, Equatable {
-  let attributed: AttributedString
+  let source: String
+  @Environment(\.markdownStyle) private var style
 
   init(_ source: String) {
-    self.attributed = Self.parseInline(source)
+    self.source = source
   }
+
+  static func == (a: Self, b: Self) -> Bool { a.source == b.source }
 
   var body: some View {
-    Text(attributed)
+    Text(Self.parseInline(source, style: style))
   }
 
-  private static func parseInline(_ source: String) -> AttributedString {
+  static func parseInline(_ source: String, style: MarkdownStyle) -> AttributedString {
     let options = AttributedString.MarkdownParsingOptions(
       interpretedSyntax: .inlineOnlyPreservingWhitespace,
       failurePolicy: .returnPartiallyParsedIfPossible
     )
-    guard var attr = try? AttributedString(markdown: source, options: options) else {
+    let text = style.links.map { CardLinkSyntax.previewInline(source, links: $0) } ?? source
+    guard var attr = try? AttributedString(markdown: text, options: options) else {
       return AttributedString(source)
     }
     for run in attr.runs {
       if let intent = run.inlinePresentationIntent, intent.contains(.code) {
         attr[run.range].font = .system(size: 11.5, design: .monospaced)
         attr[run.range].backgroundColor = Color.primary.opacity(0.07)
+      }
+      // 双链：能解析的用强调色，悬空的用淡色（都可点）
+      if style.links != nil, let url = run.link, let target = CardLinkSyntax.target(of: url) {
+        if case .card = target { attr[run.range].foregroundColor = style.linkColor } else { attr[run.range].foregroundColor = style.danglingColor }
       }
     }
     return attr
