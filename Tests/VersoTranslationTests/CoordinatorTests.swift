@@ -35,6 +35,16 @@ struct CoordinatorNormalFlowTests {
     #expect(v.blocks.values.filter { $0.status == .skipped }.count == 2)
   }
 
+  @Test("N1-02：blockHashes 给出每段 id → para_hash，与 view 的段落一一对应、和译文缓存键相同")
+  func blockHashes() async throws {
+    let c = try TestEnv()
+    let v = try await c.t.view(1)
+    let hashes = try await c.t.blockHashes(1)
+    #expect(Set(hashes.keys) == Set(v.blocks.keys))
+    let seg = try await Shared.worker.segment(sampleArticle)
+    for b in seg.blocks { #expect(hashes[b.id] == b.hash) }
+  }
+
   @Test("翻完整篇：分批请求、逐段事件、保留链接和加粗、写入标题和用量（AC-M2-07/08/19）")
   func fullFlowWithUsage() async throws {
     let c = try TestEnv(clock: fixedPeakMs)

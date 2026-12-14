@@ -87,9 +87,33 @@ final class ReaderStore {
   /// 第一段译文上屏的段落 id（make smoke-translate 核对「视口优先」用）
   @ObservationIgnored private(set) var firstDoneBlockId: String?
 
-  init(articles: (any ArticleService)?, translation: (any TranslationService)?) {
+  // MARK: 摘录（N1-02）
+
+  /// 按文章取每段 id → para_hash（TranslationCoordinator.blockHashes，复用切段缓存）
+  private let blockHashes: ((Int64) async -> [String: String]?)?
+  /// 当前文章的段落 id ↔ hash
+  @ObservationIgnored private(set) var blockHashMap = BlockHashMap()
+  /// 阅读页当前选区（浮层用）：保存摘录时用这份，不回头再读选区；收起、滚动、换文章时为 nil
+  private(set) var selection: ReaderBridge.Selection?
+  /// 最近一次点到的已有高亮（高亮面板用，面板关闭时置 nil）
+  var clickedHighlight: HighlightClick?
+  /// 当前文章里找不到原句的摘录（原文已变更）
+  private(set) var missingHighlightIds: [Int64] = []
+  /// 按文章取要画的高亮（集成时接上笔记服务）；打开文章后自动调用
+  @ObservationIgnored var highlightSource: ((Int64) async -> [HighlightAnchor])?
+
+  struct HighlightClick: Equatable {
+    var excerptId: Int64
+    var rect: ReaderBridge.Rect
+  }
+
+  init(
+    articles: (any ArticleService)?, translation: (any TranslationService)?,
+    blockHashes: ((Int64) async -> [String: String]?)? = nil
+  ) {
     self.articles = articles
     self.translation = translation
+    self.blockHashes = blockHashes
   }
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
@@ -150,6 +174,7 @@ final class ReaderStore {
     do throws(VersoError) {
       var a = try await articles.get(id)
       let v = try await translation.view(id)
+      let hashes = await blockHashes?(id) ?? [:]
       let segMs = millis(since: t0)
       guard !Task.isCancelled else { return }
       if markRead, !a.item.isRead {
@@ -169,9 +194,13 @@ final class ReaderStore {
       guard !Task.isCancelled else { return }
       article = a
       loadingId = nil
+      blockHashMap = BlockHashMap(hashes)
+      selection = nil
+      clickedHighlight = nil
       lastOpenMs = millis(since: t0)
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
+      await refreshHighlights()
       await refreshEstimate(id)
       prefetchNeighbor(of: id)
       if allowAutoFullText {
@@ -456,6 +485,34 @@ final class ReaderStore {
     }
   }
 
+  // MARK: - 摘录高亮（N1-02）
+
+  /// 按 highlightSource 重画当前文章的高亮：打开文章后自动调用；摘录增删改后也调用
+  func refreshHighlights() async {
+    guard let a = article, let highlightSource else { return }
+    let anchors = await highlightSource(a.id)
+    guard article?.id == a.id else { return }
+    await setHighlights(anchors)
+  }
+
+  /// 把 hash 版锚点换成当前段落 id 交给阅读页画；记下找不到原句的摘录
+  func setHighlights(_ anchors: [HighlightAnchor]) async {
+    let id = article?.id
+    let missing = await bridge.setHighlights(anchors.map { blockHashMap.highlight($0) })
+    if article?.id == id { missingHighlightIds = missing }
+  }
+
+  /// 从笔记库跳回原文：滚到高亮处并脉冲；当前文章里找不到返回 false
+  func scrollToHighlight(_ excerptId: Int64) async -> Bool {
+    await bridge.scrollToHighlight(excerptId)
+  }
+
+  /// 保存摘录后：清掉缓存的选区和网页里的选区
+  func clearSelection() {
+    selection = nil
+    Task { await bridge.clearSelection() }
+  }
+
   func scrollPage(up: Bool) {
     Task { await bridge.scrollPage(up: up) }
   }
@@ -489,6 +546,12 @@ final class ReaderStore {
       if scrollPercent != percent { scrollPercent = percent }
     case .retryBlock(let id):
       retryBlock(id)
+    case .selectionChanged(let sel):
+      selection = sel
+    case .selectionCleared:
+      if selection != nil { selection = nil }
+    case .highlightClicked(let excerptId, let rect):
+      clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
     }
   }
 }

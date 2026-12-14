@@ -735,3 +735,14 @@ macos/Scripts/s5-perf-check.sh
   - 卡片分段搜索连带搜摘录的原文、译文、想法（文档写的是原文和想法，只有译文的摘录也能被搜到）。空查询返回该分段全部，`excerpts(_:)` / `cards()` 与它同一套 SQL。
   - 列表不分页（个人笔记量级）；`observe()` 在任何笔记写入后推送当前 `NoteTotals`、不去重，界面收到后重读当前列表。
   - 撤销（§4.3 Toast）由界面组合现有方法：撤销关联 = `unlink` + `updateExcerpt(status: .inbox)`；撤销删除纯高亮 = 用原锚点重新 `createExcerpt`（会得到新 id）。
+
+## N1-02 阅读页摘录锚点：选区上报、高亮锚定与渲染（2026-12-14）
+
+- **段落原文纯文本**（`reader-bridge.js` 的 `buildText`）：段落 `textContent` 跳过 `[data-verso-for]` 译文子树，另外跳过 KaTeX、mermaid（源码与渲染结果）、批注标记；空白折叠成一个空格、首尾不留。块级元素边界和 `<br>` 也算空白（否则 `a<br>b` 会粘成 `ab`），存库和画回用同一套规则。偏移是 UTF-16 下标。
+- **JS → Swift**：`selectionChanged {rect, quoteText, quoteTranslated, startBlockId, startOffset, endBlockId, endOffset, prefixText, suffixText}`（`selectionchange` 防抖 150ms；滚动停下 200ms 后重新上报；文章头部、目录刻度、滚动条、按钮上的选区不上报；前后缀各 32 个 UTF-16 字符，不切开代理对）；`selectionCleared`（选区收起时立即发、开始滚动、换文章）；`highlightClicked {excerptId, rect}`（链接里的高亮按链接打开；拖选结束时的 click 不算）。`rect` 是选区最后一行（视口 CSS 像素）。
+- 选区同时含原文和译文时只取原文；只在译文里时 `quoteText` 为空、`quoteTranslated` 为译文、起止段为译文所属段、偏移为空、前后缀为空串。只看译文模式下已译段落的原文看不见，首尾落在上面的部分不算原文。
+- **Swift → JS**：`setHighlights(items)` 按 §3.1 三步定位（段落 + 偏移校验 → 全文唯一匹配 → 多处按前后缀公共长度挑，持平时优先原段落 → 跳过），只拆文本节点，重叠的高亮嵌套 `<mark>`，带想法的在最后一个 mark 里加 `.verso-hl-note` 小圆点；重复调用先去掉旧 mark 并 `normalize()` 合并文本节点；返回找不到的 excerptId（只划在译文上的摘录不画，段落还在就不算找不到）。`scrollToHighlight(id)` 居中 + 脉冲（减弱动画时改成静态描边），高亮看不见或只有段落锚点时滚到该段（`representative`，只看译文模式下滚到译文）；`clearSelection()`。调试用 `selectionPayload()`。
+- **hash ↔ blockId**：`ReaderStore` 原来没有保留 `SegBlock`（`TranslationView` 不带 hash，又不能改 VersoModels），所以给 `TranslationCoordinator` 加了 `blockHashes(articleId) -> [id: hash]`（复用切段缓存），`ReaderStore` 打开文章时取一份存成 `BlockHashMap`。内容完全相同的几段 hash 相同，换算时返回 nil，交给 JS 按原文和前后缀找。
+- **ReaderStore**：`selection`（缓存的选区负载）、`clickedHighlight`、`missingHighlightIds`、`highlightSource`（集成时接笔记服务，打开文章后自动 `refreshHighlights()`）、`setHighlights([HighlightAnchor])`、`scrollToHighlight(_:)`、`clearSelection()`。没有界面，浮层留给 N1-03。
+- `reader.css`：4 色（`--hl-*`，浅色 / 深色分别调，半透明叠在底色上），打印时保留高亮（`print-color-adjust: exact`，打印用浅色那套）。
+- 测试：Vitest 新增 11 条（验收六条 + 重复调用不叠加、清空后 DOM 还原、不进 KaTeX/mermaid、防抖与滚动、点高亮、scrollToHighlight），`CoordinatorTests` 新增 blockHashes 1 条。`make build`、`make test`、`make test-js`（31 条）全过。界面没有点测（N1-03 做浮层后一起测）。

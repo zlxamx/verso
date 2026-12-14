@@ -21,6 +21,52 @@ final class ReaderBridge: NSObject {
     case fetchFullText
     case openAudio
     case scrollProgress(sticky: Bool, percent: Int)
+    /// N1-02：选区稳定（防抖约 150ms）或滚动停下后上报；负载里已带完整锚点，保存时用这份缓存，不回头再读选区
+    case selectionChanged(Selection)
+    /// 选区收起、开始滚动、换文章
+    case selectionCleared
+    /// 点了已有高亮（链接里的高亮按链接处理）
+    case highlightClicked(excerptId: Int64, rect: Rect)
+  }
+
+  // MARK: - 摘录（N1-02，设计方案 §3.1 / §3.3）
+
+  /// 视口 CSS 像素（WKWebView 左上角为原点）
+  struct Rect: Codable, Equatable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+    var cgRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+  }
+
+  /// JS `selectionChanged` 的负载。偏移是「段落原文纯文本」里的 UTF-16 下标（跳过译文、空白折叠）。
+  /// 划在原文上：quoteText 非空、quoteTranslated 为空；只划在译文上：quoteText 为空、quoteTranslated 非空、偏移为空、前后缀为空串。
+  struct Selection: Codable, Equatable {
+    var rect: Rect
+    var quoteText: String
+    var quoteTranslated: String?
+    var startBlockId: String?
+    var startOffset: Int?
+    var endBlockId: String?
+    var endOffset: Int?
+    var prefixText: String
+    var suffixText: String
+  }
+
+  /// `VersoReader.setHighlights` 的一项：段落用当前的 data-block-id（由 ReaderStore 从 hash 换算，可为空）
+  struct Highlight: Codable, Equatable {
+    var excerptId: Int64
+    /// yellow | green | blue | pink，其他值按 yellow 画
+    var color: String
+    var hasNote: Bool
+    var quoteText: String
+    var prefixText: String
+    var suffixText: String
+    var startBlockId: String?
+    var startOffset: Int?
+    var endBlockId: String?
+    var endOffset: Int?
   }
 
   override init() {
@@ -130,6 +176,25 @@ final class ReaderBridge: NSObject {
 
   func setPrintMode(_ on: Bool) async { await call("return VersoReader.setPrintMode(o)", ["o": on]) }
 
+  /// 画高亮（重复调用先清掉旧的）；返回本文里找不到原句的 excerptId
+  func setHighlights(_ items: [Highlight]) async -> [Int64] {
+    let r = await call("return VersoReader.setHighlights(JSON.parse(h))", ["h": Self.json(items)])
+    return (r as? [Any])?.compactMap { ($0 as? NSNumber)?.int64Value } ?? []
+  }
+
+  /// 滚到某条摘录并短暂脉冲；只有段落锚点时滚到该段。本文里找不到返回 false
+  func scrollToHighlight(_ excerptId: Int64) async -> Bool {
+    (await call("return VersoReader.scrollToHighlight(i)", ["i": NSNumber(value: excerptId)]) as? Bool) ?? false
+  }
+
+  /// 保存摘录后清掉网页里的选区
+  func clearSelection() async { await call("VersoReader.clearSelection()") }
+
+  static func decodeMessage<T: Decodable>(_ msg: [String: Any], as type: T.Type) -> T? {
+    guard JSONSerialization.isValidJSONObject(msg), let data = try? JSONSerialization.data(withJSONObject: msg) else { return nil }
+    return try? JSONDecoder().decode(T.self, from: data)
+  }
+
   fileprivate func handle(_ body: Any) {
     guard let msg = body as? [String: Any], let type = msg["type"] as? String else { return }
     switch type {
@@ -162,6 +227,16 @@ final class ReaderBridge: NSObject {
       let sticky = (msg["sticky"] as? Bool) ?? false
       let pct = (msg["percent"] as? NSNumber)?.intValue ?? 0
       onMessage?(.scrollProgress(sticky: sticky, percent: pct))
+    case "selectionChanged":
+      if let sel = Self.decodeMessage(msg, as: Selection.self) { onMessage?(.selectionChanged(sel)) }
+    case "selectionCleared":
+      onMessage?(.selectionCleared)
+    case "highlightClicked":
+      struct Click: Decodable {
+        var excerptId: Int64
+        var rect: Rect
+      }
+      if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect)) }
     default: break
     }
   }
