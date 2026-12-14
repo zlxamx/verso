@@ -198,13 +198,19 @@ enum IMEState {
   }
 }
 
-/// 自动保存：停顿 500ms 后保存；flush() 立即保存还没存的（可以等它存完），cancel() 丢掉还没存的
+/// 自动保存：停顿 500ms 后保存；flush() 立即保存还没存的（可以等它存完），cancel() 丢掉还没存的；
+/// settle() 存掉排队的、再等正在存的都写完（退出前用，flushSoon 发出的保存也算）
 @MainActor
 final class Debouncer {
   private var task: Task<Void, Never>?
   private var pending: (() async -> Void)?
+  /// 正在执行的保存数
+  private var running = 0
+  private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
   var hasPending: Bool { pending != nil }
+  /// 有排队的或正在执行的保存
+  var isBusy: Bool { pending != nil || running > 0 }
 
   func schedule(_ delay: Duration = .milliseconds(500), _ work: @escaping () async -> Void) {
     task?.cancel()
@@ -220,9 +226,21 @@ final class Debouncer {
   func flush() async {
     task?.cancel()
     task = nil
-    let work = pending
+    guard let work = pending else { return }
     pending = nil
-    await work?()
+    running += 1
+    await work()
+    running -= 1
+    if running == 0 {
+      let waiters = idleWaiters
+      idleWaiters = []
+      waiters.forEach { $0.resume() }
+    }
+  }
+
+  func settle() async {
+    await flush()
+    while running > 0 { await withCheckedContinuation { idleWaiters.append($0) } }
   }
 
   /// 不等保存完成（视图消失、关面板时）

@@ -5,6 +5,8 @@
 // 进度、模式切换时锚点不动、切走再切回直接显示译文；任何一项不过退出码 1。
 // VERSO_SMOKE_PDF=<路径>（make smoke-pdf）：深色下导出 PDF，检查 A4、浅色、外观恢复。
 // VERSO_SMOKE_NOTES=1 / VERSO_SMOKE_CARDS=1（make smoke-notes / smoke-cards）：笔记与卡片的真实界面自查，见 SmokeNotes / SmokeCards。
+// VERSO_SMOKE_P3=1（make smoke-p3）：笔记 Phase 3（本文笔记抽屉、双语摘录、Markdown 导出），见 SmokeP3。
+// VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
 import PDFKit
@@ -37,6 +39,8 @@ enum Smoke {
     if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }
     if env["VERSO_SMOKE_NOTES"] != nil { await SmokeNotes.run(app) }
     if env["VERSO_SMOKE_CARDS"] != nil { await SmokeCards.run(app) }
+    if env["VERSO_SMOKE_QUIT"] != nil { await SmokeCards.quit(app) }
+    if env["VERSO_SMOKE_P3"] != nil { await SmokeP3.run(app) }
     try? await Task.sleep(for: .seconds(2))
     await capture(app: app, output: output)
   }

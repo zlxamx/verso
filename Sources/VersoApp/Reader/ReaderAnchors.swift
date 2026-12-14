@@ -14,6 +14,8 @@ struct HighlightAnchor: Equatable {
   var startOffset: Int?
   var endBlockHash: String?
   var endOffset: Int?
+  /// 对应的译文（N3-02：只看译文模式下画在译文上）
+  var quoteTranslated: String? = nil
 }
 
 /// 本文每段的 id ↔ hash
@@ -57,6 +59,6 @@ struct BlockHashMap: Equatable {
     return ReaderBridge.Highlight(
       excerptId: a.excerptId, color: a.color, hasNote: a.hasNote, quoteText: a.quoteText, prefixText: a.prefixText,
       suffixText: a.suffixText, startBlockId: lookup(a.startBlockHash), startOffset: a.startOffset,
-      endBlockId: lookup(a.endBlockHash), endOffset: a.endOffset)
+      endBlockId: lookup(a.endBlockHash), endOffset: a.endOffset, quoteTranslated: a.quoteTranslated)
   }
 }

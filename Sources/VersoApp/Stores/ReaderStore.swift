@@ -152,6 +152,7 @@ final class ReaderStore {
     headerSticky = false
     scrollPercent = 0
     beginNewContent()
+    app?.articleNotes.articleChanged(id)
     guard let id else {
       article = nil
       loadingId = nil
@@ -524,6 +525,8 @@ final class ReaderStore {
     let missing = await bridge.setHighlights(anchors.map { blockHashMap.highlight($0) })
     guard seq == highlightSeq, gen == contentGen else { return }
     missingHighlightIds = missing
+    // 「本文笔记」抽屉：标出找不到原句的，开着时重读（不让正文等它）
+    if let id = article?.id, let drawer = app?.articleNotes { Task { await drawer.highlightsDrawn(articleId: id, missing: missing) } }
   }
 
   /// 换文章 / 重载正文：代次 +1，立即清掉选区、点到的高亮、找不到的列表，浮层与高亮面板一起收起

@@ -365,3 +365,28 @@ struct BlockHashMapTests {
     #expect(map.highlight(anchor("quote", hash: "u")).startBlockId == "b3")
   }
 }
+
+/// N3-02：双语摘录的两侧都存库，画高亮时把译文一起交给阅读页
+@MainActor
+struct BilingualExcerptTests {
+  @Test func selectionWithBothSidesKeepsBothAndMapsHashes() {
+    let sel = ReaderBridge.Selection(
+      rect: ReaderBridge.Rect(x: 0, y: 0, width: 1, height: 1), quoteText: "Hello world", quoteTranslated: "你好世界",
+      startBlockId: "b0", startOffset: 0, endBlockId: "b1", endOffset: 5, prefixText: "", suffixText: " next")
+    let input = ReaderNotesStore.newExcerpt(sel, articleId: 3, hashes: BlockHashMap(["b0": "h0", "b1": "h1"]), note: "")
+    #expect(input.anchor.quoteText == "Hello world")
+    #expect(input.quoteTranslated == "你好世界")
+    #expect(input.anchor.startBlockHash == "h0" && input.anchor.endBlockHash == "h1")
+    #expect(input.anchor.startOffset == 0 && input.anchor.endOffset == 5)
+  }
+
+  @Test func highlightCarriesTranslationToReader() {
+    let e = Excerpt(
+      id: 9, articleId: 3, sourceTitle: "", sourceUrl: nil, feedTitle: "",
+      anchor: ExcerptAnchor(quoteText: "Hello", startBlockHash: "h0", startOffset: 0, endBlockHash: "h0", endOffset: 5),
+      quoteTranslated: "你好", note: "", color: .blue, status: .inbox, createdAt: 1, updatedAt: 1, cards: [])
+    let h = BlockHashMap(["b4": "h0"]).highlight(HighlightAnchor(e))
+    #expect(h.quoteTranslated == "你好")
+    #expect(h.startBlockId == "b4" && h.color == "blue")
+  }
+}

@@ -13,23 +13,30 @@ struct ReaderColumn: View {
   private var isDark: Bool { scheme == .dark }
 
   var body: some View {
-    VStack(spacing: 0) {
-      headerBar
-      if let banner = reader.banner, reader.article != nil {
-        TranslationBanner(reader: reader, error: banner)
-        Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
-      }
-      ZStack {
-        VersoPalette.bg(isDark)
-        if reader.bridgeCreated {
-          ReaderWebView(bridge: reader.bridge)
-            .opacity(reader.article == nil ? 0 : 1)
-            .accessibilityLabel("正文")
+    HStack(spacing: 0) {
+      VStack(spacing: 0) {
+        headerBar
+        if let banner = reader.banner, reader.article != nil {
+          TranslationBanner(reader: reader, error: banner)
+          Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
         }
-        placeholder
-        if reader.article != nil { ReaderNotesOverlay(app: app) }
+        ZStack {
+          VersoPalette.bg(isDark)
+          if reader.bridgeCreated {
+            ReaderWebView(bridge: reader.bridge)
+              .opacity(reader.article == nil ? 0 : 1)
+              .accessibilityLabel("正文")
+          }
+          placeholder
+          if reader.article != nil { ReaderNotesOverlay(app: app) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      // 「本文笔记」抽屉（N3-01）：与正文栏并排，自带 52pt 顶栏
+      if app.articleNotes.isOpen && reader.article != nil {
+        Rectangle().fill(VersoPalette.line(isDark)).frame(width: 1)
+        ArticleNotesDrawer(app: app)
+      }
     }
     .background(VersoPalette.bg(isDark))
     .modifier(TranslationDialogs(reader: reader))
@@ -143,6 +150,15 @@ struct ReaderColumn: View {
           app.copyArticleLink(a.id)
         }
         .disabled(a.url == nil)
+
+        VersoIconButton(
+          systemImage: "highlighter",
+          helpText: app.articleNotes.isOpen ? "收起本文笔记" : "本文笔记",
+          active: app.articleNotes.isOpen
+        ) {
+          app.articleNotes.toggle()
+        }
+        .disabled(app.noteService == nil)
 
         ReaderMoreMenuButton(app: app, article: a)
       }

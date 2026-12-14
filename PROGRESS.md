@@ -857,3 +857,75 @@ macos/Scripts/s5-perf-check.sh
 **坑**
 - 后台跑 smoke 时窗口被别的窗口完全挡住，AppKit 跳过绘制，SwiftUI 不建新视图（状态对、视图没出来），和坑 30 同类。`SmokeCards` 查编辑器前先 `layoutSubtreeIfNeeded()` + `displayIfNeeded()`。`smoke-notes` 第 1 步偶尔也会因此拿不到选区，重跑即过。
 - `ArticleRepositoryTests` 的「markRead 后 100ms 内推送」偶发超时（与本次改动无关，重跑即过）。
+
+## N3-01 ~ N3-03 体验打磨与数据开放（2026-12-15）
+
+**自查**：`make build`、`make test`（VersoAppTests 56 条、VersoStorageTests 77 条，其余不变）、`make test-js`（38 条）全过；`make smoke`、`smoke-translate`、`smoke-notes`（9 项）、`smoke-cards`（17 项）、`smoke-pdf`、`smoke-quit`（新增）、`smoke-p3`（新增，10 项）全过，都在 `.local/work.db` 副本上。`make smoke-system` 没跑（真实联网刷新、会动登录项，和本阶段无关）。截图 `build/smoke-p3-{drawer,drawer-edit,drawer-empty,bilingual,card-export}.png`。
+工作树分支开始时落后本地 main（停在 v0.8.0，没有 Phase 1/2），先 `git merge --ff-only main` 快进到 `2d22b5c` 再做。
+
+**先修（N2-01 遗留）：⌘Q 丢编辑**
+- `AppDelegate.applicationShouldTerminate`：有挂起的保存（`AppStore.hasPendingSaves`：卡片正文 / 标题、笔记页想法、高亮面板想法、本文笔记抽屉想法，排队的或正在写的）时返回 `.terminateLater`，`flushBeforeQuit()` 存完再 `reply`；没有挂起的直接 `.terminateNow`。
+- `Debouncer.settle()`：存掉排队的，再等正在执行的（含 `flushSoon` 发出、没人等的）写完；离开卡片时发出的保存（`leaveCard` 的任务）也计数等待。
+- **坑**：在主队列的 Swift 任务里同步调用 `NSApp.terminate` 时，`.terminateLater` 期间 AppKit 在嵌套的模态 run loop 里转，主队列被外层任务占着，存库任务永远轮不到——第一次 `smoke-quit` 就这样卡死。真按 ⌘Q 走事件分发，不在主队列任务里，没问题。所以：超时（3 秒）用 run loop 计时器而不是 Task 兜底；`AppUpdater` 安装更新后的 `terminate` 改成 `RunLoop.main.perform` 里调；smoke 用 `NSApp.postEvent` 发真的 ⌘Q 事件。
+- 测试：`QuitFlushTests` 5 条（正文 + 未提交标题、想法、慢写入时等已发出的保存、高亮面板关面板后的保存、没有挂起时立即返回）；`make smoke-quit` 往真实正文编辑器里打一句、立即发 ⌘Q，进程退出后用 sqlite3 查库。
+
+**N3-01 本文笔记抽屉**
+- 阅读页顶栏「本文笔记」按钮（`highlighter`，macOS 11 起有），点开后抽屉与正文栏并排（宽 300pt，自带 52pt 顶栏「本文笔记 · N」和关闭），正文栏让出位置、不盖住正文。
+- `ArticleNotesStore`（新）：本文摘录按文中先后排（段落顺序 + 段内偏移，段落定位不到的排最后再按创建时间）；`missingHighlightIds` 里的标红「找不到原句」，点它提示「原文已变更，找不到这段了」。点一条：正文滚到高亮（脉冲），这一条展开编辑——4 色、我的想法（停顿 500ms 自动保存，换一条 / 换文章 / 关抽屉时立即存，外面重读不冲掉正在写的）、已关联卡片胶囊（点开 / × 解除）、删除（§4.5 分级，纯高亮可撤销）。
+- 数据流：`ReaderStore.open` → `articleChanged` 立即清空（不显示上一篇的）；每次画完高亮（打开、摘录增删改、抓全文重载）→ `highlightsDrawn` 带上找不到的 id，抽屉开着就重读。关着时不查询。
+- 空状态：「选中打动你的句子，高亮或写下一句回应。」（与 §4.6「从没摘录过」同一句式）。
+- 测试：`ArticleNotesStoreTests` 6 条；smoke-p3 5 项（条目 / 排序 / 找不到、正文栏真的让出 301pt、点击滚到高亮且在视口内、找不到时提示、抽屉里改想法和换色落库并重画、换文章跟着换）。
+
+**N3-02 双语摘录联动**
+- 划选原文（对照 / 只看译文模式下可见的原文）：`quoteTranslated` 自动带上**覆盖到的段落的整段译文**（多段按先后用空格拼）；选区本身拖过了这几段的译文时，用选中的那部分。只看原文模式下不带（译文隐藏）。
+- 划选译文：`quoteText` 自动带上**起止段落的整段原文**（偏移是整段，前后缀照常），之后按普通摘录锚定、画回、抓全文后重新定位。段落没有原文文字时退回旧行为（只存译文）。
+- 只能按段对齐：没有句子级的原文↔译文对应（切段和译文缓存键都不能动），所以「对应的另一侧」一律取整段。
+- **译文侧行内高亮：做了**（代价可控，约 120 行 JS）。`setHighlights` 的每项带上 `quoteTranslated`，在摘录所在段落的已译节点里找这段文字，找到就包 `<mark class="verso-hl-zh">`（复用 `buildText` / `paintHighlights`，多段译文拼接映射）；找不到不画、也不算「找不到原句」。译文整段重写（流式、重试、重新翻译）后 `apply()` 对涉及的段落补画。显示规则（CSS）：**只看译文模式下上色、可点**（原文看不见时高亮跟着译文走）；对照模式下透明、不可点、不显示想法圆点（避免原文、整段译文两处同时上色）；只有译文的旧摘录（`verso-hl-solo`）任何模式都显示。`scrollToHighlight` 在只看译文模式下优先滚到译文侧。
+- 没改 `segmenter.ts`、译文缓存键、存储结构；Swift 侧只给 `HighlightAnchor` / `ReaderBridge.Highlight` 加了 `quoteTranslated`。
+- 测试：Vitest +5（划原文带整段译文 / 跨段 / 无译文 / 原文模式；划译文带整段原文并两侧画回；译文重写后补画、新译文没有这句不画、清空后 DOM 还原；solo；点译文侧高亮与跳转），改写 2 条 N1-02 的旧断言（选区只在译文里 / LI 带译文时，现在会带上另一侧）；Swift `BilingualExcerptTests` 2 条；smoke-p3 3 项（往页面塞假译文，不写库）。
+
+**N3-03 Markdown 导出**
+- 渲染（`VersoModels/CardMarkdown.swift`，纯函数）+ 写文件（`VersoStorage/NoteExporter.swift`，经 `NoteService` 读，只抛 `VersoError`）；界面部分 `VersoApp/System/MarkdownExport.swift`。
+- 文件格式：
+  ```
+  ---
+  title: "标题"
+  aliases: ["标题"]        # 只在文件名与标题不同时
+  created: 2026-12-15T10:30:00+08:00
+  updated: …
+  excerpts: 2
+  source: Verso
+  ---
+
+  正文（[[双链]] 保留）
+
+  ## 摘录
+
+  > 原文
+  >
+  > 译文
+
+  想法
+
+  — [文章标题](原文链接) · 订阅源 · 摘录日期
+  ```
+- **文件名处理**：文件名 = 卡片标题。`/ \ : * ? " < > | # ^` 换成外形相近的全角字符（`／ ＼ ： ＊ ？ ＂ ＜ ＞ ｜ ＃ ＾`；前几个文件系统 / Windows 同步不能用，`# ^ |` 在 Obsidian 链接里有特殊含义），换行和控制字符换成空格，开头的 `.`（隐藏文件）和结尾的 `.` 换成全角点，超过 240 字节截断；换完以后撞名（含只差大小写——APFS 默认不区分大小写）的，按创建先后，后建的加「 (2)」「 (3)」。**链接不失效**：正文里指向这类卡片的 `[[原标题]]` 改写成 `[[文件名|原标题]]`（Obsidian 别名写法：跳到文件、显示原标题），frontmatter 的 `aliases` 放原标题；文件名与标题相同的卡片链接原样不动。悬空链接按同样规则换字符。代码块、行内代码里的 `[[ ]]` 不动。卡片标题本来就不能含 `[ ]`。单张导出与全库导出用同一套文件名（按全部卡片分配），单张导出文件里的双链和全库导出的文件对得上。
+- 单张：卡片顶栏删除按钮左边「导出 Markdown…」（`square.and.arrow.up`），保存面板默认 `<文件名>.md`。全库：文件菜单「导出全部卡片为 Markdown…」，保存面板给一个新文件夹名（默认「Verso 卡片 2026-12-15」），每张卡片一个 `.md` 写进去；文件夹已存在时面板先问替换，写入时同名文件覆盖、别的文件不动。导出前先存正在编辑的正文和标题。
+- 测试：`NoteExportTests` 7 条（文件名规则、撞名、双链改写含代码、单张完整输出、空卡片、全库导出后每个双链都有对应文件且单张文件名一致、ISO 时间）；smoke-p3 2 项（`VERSO_SMOKE_MD_DIR` 绕过保存面板；往真实编辑器打字后立即导出，内容里有还没存的那句）。
+
+**自行决定的事**
+- 抽屉不记住开关状态（每次启动关着）；展开的那一条不提供「关联卡片 / 写成卡片」（点正文里的高亮有）；「找不到原句」用红色小字加图标。
+- 双语联动按整段取另一侧（见上）；对照模式下译文侧高亮不上色。
+- 导出的 frontmatter 字段：`title`、`aliases`（按需）、`created`、`updated`（带时区 ISO 8601）、`excerpts`、`source: Verso`；不导出卡片 id。出处链接里的空格、括号做百分号编码。全库导出写进新文件夹，而不是直接写进用户选的已有文件夹（避免覆盖 Obsidian 仓库里同名笔记）。
+- `AppUpdater` 安装更新后的退出改到任务外面调用（为了 ⌘Q 修复，见上）。
+
+**没能在真实界面里确认的（需要手动点一次）**
+- 真手按 ⌘Q（smoke 用 `postEvent` 发同样的事件）；退出时系统注销 / 关机的路径。
+- 抽屉里鼠标点行、在想法框里用中文输入法；抽屉打开时窗口很窄的表现；抽屉的深色模式。
+- 鼠标真的划选译文（smoke 用 JS 造选区，译文是塞进页面的假译文，不是真实翻译流）；真实流式翻译过程中译文侧高亮的补画（Vitest 覆盖了 `applyBlock` 重写）。
+- 导出 Markdown 的保存面板（单张 / 文件夹）本身没弹过；导出的文件没有真的放进 Obsidian 打开（链接规则按 Obsidian 的文件名解析和 `[[文件|别名]]` 语法写，测试模拟了「每个链接目标都有同名文件」）。
+- 顶栏「导出 Markdown」按钮只在截图里看过（SwiftUI 按钮在无障碍树里取不到，没做程序化检查）。
+
+**坑**
+- `URL.path()` 默认返回百分号编码的路径：工作树路径里有中文（`RSS阅读器`），`FileManager.contentsOfDirectory(atPath: url.path())` 找不到目录。要写 `path(percentEncoded: false)`。
+- 在主队列任务里同步 `NSApp.terminate` + `.terminateLater` 会卡死（见上）。

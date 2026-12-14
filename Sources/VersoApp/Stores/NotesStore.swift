@@ -59,6 +59,8 @@ final class NotesStore {
   @ObservationIgnored var cardSavesInFlight = 0
   /// 每存完一次 +1：存之前开始读的详情回来时不拿它覆盖草稿
   @ObservationIgnored var cardSaveGen = 0
+  /// 离开卡片时发出、还没写完的保存数（退出前要等它们写完）
+  @ObservationIgnored var leavingSaves = 0
   /// 点双链、反链跳过来之前的卡片（返回按钮只在这里不空时出现）
   var backStack: [Int64] = []
   /// 等视图接住的焦点请求（新建卡片进标题、写成卡片进正文末尾）
@@ -145,6 +147,20 @@ final class NotesStore {
 
   /// 收到 NoteService.observe() 推送的总数（AppStore.observeNotes 订阅）
   func applyTotals(_ t: NoteTotals) { totals = t }
+
+  /// 还有没存完的想法、卡片正文或改了没提交的标题（退出时据此决定要不要等）
+  var hasPendingSaves: Bool {
+    noteSaver.isBusy || cardSaver.isBusy || leavingSaves > 0 || cardSavesInFlight > 0 || noteSavesInFlight > 0
+      || (editingCardId != nil && titleIsDirty && titleProblem == nil)
+  }
+
+  /// 退出前（⌘Q）：排队的想法、卡片正文、改了的标题都存掉，并等已经发出的保存写完
+  func flushBeforeQuit() async {
+    await noteSaver.settle()
+    await flushCardEdits()
+    await cardSaver.settle()
+    while leavingSaves > 0 || cardSavesInFlight > 0 || noteSavesInFlight > 0 { try? await Task.sleep(for: .milliseconds(10)) }
+  }
 
   // MARK: - 分段与搜索
 

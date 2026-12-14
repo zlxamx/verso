@@ -1260,6 +1260,18 @@ mark.verso-hl-pink {
   --hl-dot: var(--hl-pink-dot);
 }
 
+/* 译文侧的高亮（N3-02）：原文显示时（对照模式）只作对照——不上色、不可点、不显示想法圆点；
+   只看译文模式、或摘录只划在译文上（solo）时照常显示 */
+.verso-article:not(.verso-only-zh) mark.verso-hl-zh:not(.verso-hl-solo) {
+  background: transparent;
+  cursor: inherit;
+  pointer-events: none;
+}
+
+.verso-article:not(.verso-only-zh) mark.verso-hl-zh:not(.verso-hl-solo) .verso-hl-note {
+  display: none;
+}
+
 /* 带想法的摘录：最后一个 mark 末尾一个小圆点（用 em，只看译文模式下原文字号为 0 时跟着消失） */
 .verso-hl-note {
   display: inline-block;

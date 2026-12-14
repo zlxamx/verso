@@ -612,7 +612,8 @@ describe('reader-bridge.js', () => {
       expect(block(ctx, 'b1').lastElementChild.getAttribute('data-verso-for')).toBe('b1')
       select(ctx, block(ctx, 'b1'), 'two text')
       const withZh = ctx.reader.selectionPayload()
-      expect({ ...withZh, rect: null }).toEqual({ ...plain, rect: null })
+      // 偏移、前后缀不变；N3-02 起自动带上这一段的译文
+      expect({ ...withZh, rect: null }).toEqual({ ...plain, rect: null, quoteTranslated: '第二项' })
 
       expect(ctx.reader.setHighlights([item(withZh, 2)])).toEqual([])
       expect(marks(ctx, 2).map((m) => m.textContent)).toEqual(['two text'])
@@ -620,26 +621,27 @@ describe('reader-bridge.js', () => {
       expect(article(ctx).querySelector('[data-verso-for="b1"]').textContent).toBe('第二项')
     })
 
-    it('选区只在译文里时，上报 quoteTranslated、quoteText 为空、偏移为空；同时含原文时只取原文', () => {
+    it('选区只在译文里时上报 quoteTranslated（N3-02 起带上整段原文）；同时含原文时只取原文', () => {
       const ctx = setup()
       load(ctx, '<p data-block-id="b0">Hello world</p><p data-block-id="b1">Second one</p>')
       ctx.reader.applyBlock('b0', { status: 'done', html: '你好<strong>世界</strong>' }, false)
       const zh = article(ctx).querySelector('[data-verso-for="b0"]')
       select(ctx, zh, '你好', zh, '世界')
       expect(ctx.reader.selectionPayload()).toMatchObject({
-        quoteText: '', quoteTranslated: '你好世界', startBlockId: 'b0', startOffset: null, endBlockId: 'b0', endOffset: null, prefixText: '', suffixText: ''
+        quoteText: 'Hello world', quoteTranslated: '你好世界', startBlockId: 'b0', startOffset: 0, endBlockId: 'b0', endOffset: 11,
+        prefixText: '', suffixText: ' Second one'
       })
-      // 从原文拖到译文：只取原文部分
+      // 从原文拖到译文：只取原文部分，译文用选中的那部分
       select(ctx, block(ctx, 'b0'), 'world', zh, '你好')
-      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'world', quoteTranslated: null, startBlockId: 'b0', startOffset: 6, endOffset: 11 })
-      // 从译文拖到下一段原文：只取原文部分
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'world', quoteTranslated: '你好', startBlockId: 'b0', startOffset: 6, endOffset: 11 })
+      // 从译文拖到下一段原文：只取原文部分；拖过的是别的段的译文，不配给它，下一段又没有译文
       select(ctx, zh, '世界', block(ctx, 'b1'), 'Second')
-      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Second', startBlockId: 'b1', startOffset: 0 })
-      // 只看译文模式：已译段落的原文看不见，跨过它的选区只剩译文
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Second', quoteTranslated: null, startBlockId: 'b1', startOffset: 0 })
+      // 只看译文模式：已译段落的原文看不见，跨过它的选区只剩译文，仍带上原文
       ctx.reader.setMode('zh')
       select(ctx, zh, '你好', zh, '世界')
-      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: '', quoteTranslated: '你好世界' })
-      // 只划在译文上的摘录不画行内高亮，段落还在就不算找不到
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Hello world', quoteTranslated: '你好世界' })
+      // 只划在译文上（没有原文）的旧摘录：原文侧不画，段落还在就不算找不到
       expect(ctx.reader.setHighlights([{ excerptId: 9, color: 'yellow', hasNote: false, quoteText: '', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: null, endBlockId: 'b0', endOffset: null }])).toEqual([])
       expect(article(ctx).querySelector('mark')).toBeNull()
       expect(ctx.reader.setHighlights([{ excerptId: 9, color: 'yellow', hasNote: false, quoteText: '', prefixText: '', suffixText: '', startBlockId: 'b7', startOffset: null, endBlockId: 'b7', endOffset: null }])).toEqual([9])
@@ -788,6 +790,126 @@ describe('reader-bridge.js', () => {
 
       expect(ctx.reader.scrollToHighlight(99)).toBe(false)
       expect(scrolled.length).toBe(2)
+    })
+  })
+  describe('N3-02 双语摘录联动', () => {
+    function findText(ctx, el, str) {
+      const walker = ctx.document.createTreeWalker(el, 4)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const i = n.nodeValue.indexOf(str)
+        if (i >= 0) return [n, i]
+      }
+      throw new Error('找不到文本：' + str)
+    }
+    function select(ctx, elA, a, elB = elA, b = a) {
+      const [na, ia] = findText(ctx, elA, a)
+      const [nb, ib] = findText(ctx, elB, b)
+      const r = ctx.document.createRange()
+      r.setStart(na, ia)
+      r.setEnd(nb, ib + b.length)
+      const sel = ctx.window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(r)
+    }
+    const block = (ctx, id) => article(ctx).querySelector(`[data-block-id="${id}"]`)
+    const zhOf = (ctx, id) => article(ctx).querySelector(`[data-verso-for="${id}"]`)
+    const marks = (ctx, id) => [...article(ctx).querySelectorAll(`mark.verso-hl[data-excerpt-id="${id}"]`)]
+    const zhMarks = (ctx, id) => marks(ctx, id).filter((m) => m.classList.contains('verso-hl-zh'))
+    const item = (p, excerptId, extra = {}) => ({
+      excerptId, color: 'yellow', hasNote: false, quoteText: p.quoteText, quoteTranslated: p.quoteTranslated, prefixText: p.prefixText,
+      suffixText: p.suffixText, startBlockId: p.startBlockId, startOffset: p.startOffset, endBlockId: p.endBlockId, endOffset: p.endOffset, ...extra
+    })
+    const HTML = '<p data-block-id="b0">Alpha beta. Gamma delta.</p><p data-block-id="b1">Epsilon zeta.</p><p data-block-id="b2">Eta theta.</p>'
+    function setupTranslated() {
+      const ctx = setup()
+      load(ctx, HTML)
+      ctx.reader.applyBlock('b0', { status: 'done', html: '甲乙。<em>丙丁</em>。' }, false)
+      ctx.reader.applyBlock('b1', { status: 'done', html: '戊己。' }, false)
+      return ctx
+    }
+
+    it('划选原文：自动带上覆盖到的段落的整段译文（跨段按先后拼接）；没有译文的段落、只看原文模式下不带', () => {
+      const ctx = setupTranslated()
+      select(ctx, block(ctx, 'b0'), 'Gamma')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma', quoteTranslated: '甲乙。丙丁。', startBlockId: 'b0' })
+      select(ctx, block(ctx, 'b0'), 'delta.', block(ctx, 'b2'), 'Eta')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'delta. Epsilon zeta. Eta', quoteTranslated: '甲乙。丙丁。 戊己。' })
+      select(ctx, block(ctx, 'b2'), 'theta')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'theta', quoteTranslated: null })
+      ctx.reader.setMode('original')
+      select(ctx, block(ctx, 'b0'), 'Gamma')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma', quoteTranslated: null })
+    })
+
+    it('划选译文：带上起止段落的整段原文（跨段）；原文按普通摘录画回，译文侧画在选中的译文上', () => {
+      const ctx = setupTranslated()
+      // 对照模式下跨两段译文会夹着中间那段原文：按原文处理，带上那段的整段译文
+      select(ctx, zhOf(ctx, 'b0'), '丙丁', zhOf(ctx, 'b1'), '戊己')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Epsilon zeta.', quoteTranslated: '戊己。', startBlockId: 'b1' })
+      // 只看译文模式：原文看不见，选区只剩译文
+      ctx.reader.setMode('zh')
+      select(ctx, zhOf(ctx, 'b0'), '丙丁', zhOf(ctx, 'b1'), '戊己')
+      const p = ctx.reader.selectionPayload()
+      expect(p).toMatchObject({
+        quoteText: 'Alpha beta. Gamma delta. Epsilon zeta.', quoteTranslated: '丙丁。 戊己', startBlockId: 'b0', startOffset: 0,
+        endBlockId: 'b1', endOffset: 13, prefixText: '', suffixText: ' Eta theta.'
+      })
+      expect(ctx.reader.setHighlights([item(p, 4)])).toEqual([])
+      const orig = marks(ctx, 4).filter((m) => !m.classList.contains('verso-hl-zh'))
+      expect(orig.map((m) => m.textContent)).toEqual(['Alpha beta. Gamma delta.', 'Epsilon zeta.'])
+      expect(zhMarks(ctx, 4).map((m) => m.textContent)).toEqual(['丙丁', '。', '戊己'])
+      expect(zhMarks(ctx, 4)[0].parentElement.tagName).toBe('EM')
+      expect(zhMarks(ctx, 4).every((m) => !m.classList.contains('verso-hl-solo'))).toBe(true)
+    })
+
+    it('译文侧高亮：带想法时译文侧也有圆点；译文整段重写后补画，新译文里没有这句就不画，也不算找不到；清空后 DOM 还原', () => {
+      const ctx = setupTranslated()
+      const before = article(ctx).innerHTML
+      const it0 = { excerptId: 5, color: 'green', hasNote: true, quoteText: 'Epsilon zeta.', quoteTranslated: '戊己', prefixText: '', suffixText: '', startBlockId: 'b1', startOffset: 0, endBlockId: 'b1', endOffset: 13 }
+      expect(ctx.reader.setHighlights([it0])).toEqual([])
+      expect(zhMarks(ctx, 5).map((m) => m.textContent)).toEqual(['戊己'])
+      expect(zhMarks(ctx, 5)[0].className).toBe('verso-hl verso-hl-green verso-hl-zh')
+      expect(article(ctx).querySelectorAll('.verso-hl-note').length).toBe(2)
+      expect(zhOf(ctx, 'b1').querySelectorAll('.verso-hl-note').length).toBe(1)
+      // 重新翻译：同一段换了写法但还有这句 → 补画
+      ctx.reader.applyBlock('b1', { status: 'done', html: '<strong>戊己</strong>啊。' }, false)
+      expect(zhMarks(ctx, 5).map((m) => m.textContent)).toEqual(['戊己'])
+      expect(zhMarks(ctx, 5)[0].parentElement.tagName).toBe('STRONG')
+      // 新译文里没有这句 → 不画，原文侧照旧
+      ctx.reader.applyBlock('b1', { status: 'done', html: '完全不同。' }, false)
+      expect(zhMarks(ctx, 5)).toEqual([])
+      expect(marks(ctx, 5).length).toBe(1)
+      ctx.reader.applyBlock('b1', { status: 'done', html: '戊己。' }, false)
+      expect(zhMarks(ctx, 5).length).toBe(1)
+      ctx.reader.setHighlights([])
+      expect(article(ctx).innerHTML).toBe(before)
+    })
+
+    it('只划在译文上的旧摘录（没有原文）：译文侧照常显示（solo），不算找不到', () => {
+      const ctx = setupTranslated()
+      const solo = { excerptId: 6, color: 'pink', hasNote: false, quoteText: '', quoteTranslated: '甲乙', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: null, endBlockId: 'b0', endOffset: null }
+      expect(ctx.reader.setHighlights([solo])).toEqual([])
+      expect(zhMarks(ctx, 6).map((m) => m.className)).toEqual(['verso-hl verso-hl-pink verso-hl-zh verso-hl-solo'])
+      expect(marks(ctx, 6).length).toBe(1)
+    })
+
+    it('点译文侧高亮发 highlightClicked；只看译文模式下跳转优先滚到译文侧，对照模式下不算译文侧', () => {
+      const ctx = setupTranslated()
+      const scrolled = []
+      ctx.window.scrollTo = (arg) => scrolled.push(arg)
+      const rect = { left: 0, top: 900, right: 100, bottom: 920, width: 100, height: 20, x: 0, y: 900 }
+      ctx.window.Element.prototype.getClientRects = () => [rect]
+      ctx.window.Element.prototype.getBoundingClientRect = () => rect
+      Object.defineProperty(ctx.window, 'innerHeight', { value: 600, configurable: true })
+      ctx.reader.setHighlights([{ excerptId: 7, color: 'yellow', hasNote: false, quoteText: 'Gamma', quoteTranslated: '丙丁', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: 12, endBlockId: 'b0', endOffset: 17 }])
+      ctx.posted.length = 0
+      click(ctx, zhMarks(ctx, 7)[0])
+      expect(ctx.posted).toEqual([{ type: 'highlightClicked', excerptId: 7, rect: { x: 0, y: 900, width: 100, height: 20 } }])
+      expect(ctx.reader.scrollToHighlight(7)).toBe(true)
+      expect(zhMarks(ctx, 7)[0].classList.contains('verso-hl-pulse')).toBe(false)
+      ctx.reader.setMode('zh')
+      expect(ctx.reader.scrollToHighlight(7)).toBe(true)
+      expect(zhMarks(ctx, 7)[0].classList.contains('verso-hl-pulse')).toBe(true)
     })
   })
 })

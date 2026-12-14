@@ -291,7 +291,9 @@ extension NotesStore {
     titleProblem = nil
     // 只作废给这张卡片的焦点请求（要打开的那张的请求可能已经排上了）
     if pendingFocus?.cardId == id { pendingFocus = nil }
+    leavingSaves += 1
     Task {
+      defer { leavingSaves -= 1 }
       await cardSaver.flush()
       guard let renamed else { return }
       if let error = await persistCard(id, title: renamed, body: body) { app?.show("标题没有改成「\(renamed)」：\(error.message)") }
