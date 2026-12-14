@@ -405,6 +405,9 @@ body::-webkit-scrollbar {
   max-width: 660px;
   margin: 0 auto;
   padding: 32px 44px 128px;
+  /* 让正文栏成为 WebKit 的选区根：跨行选中时高亮只铺到正文栏边缘，不再延伸到窗口两侧空白。
+     clip 不建 BFC、不产生滚动条；宽内容（代码块、表格、公式）各自横向滚动，不会被裁掉 */
+  overflow: clip;
 }
 
 @media (max-width: 600px) {

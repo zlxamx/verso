@@ -119,7 +119,9 @@ struct AddFeedSheet: View {
         .font(.subheadline.weight(.medium))
 
       HStack(spacing: 8) {
-        TextField("例如 https://www.theverge.com", text: $url)
+        // 占位文字用 verbatim：字符串字面量会被当成 Markdown，网址变成蓝色链接，看起来像已经填好的内容
+        TextField("网址", text: $url, prompt: Text(verbatim: "例如 https://xiluluke.com/feed.xml"))
+          .labelsHidden()
           .textFieldStyle(.roundedBorder)
           .focused($isURLFocused)
           .disabled(adding)
