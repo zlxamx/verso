@@ -113,4 +113,22 @@ struct AppUpdateTests {
     #expect(GitHubReleaseParser.parseChecksum(text: multi, fileName: "other.zip") == nil)
     #expect(GitHubReleaseParser.parseChecksum(text: h1 + "\n", fileName: "Verso-arm64.zip") == h1)
   }
+
+  @Test("API 限流时从 releases/latest 跳转后的地址拼出版本、安装包和校验文件")
+  func parseLatestRedirect() throws {
+    let url = try #require(URL(string: "https://github.com/zlxamx/verso/releases/tag/v0.6.1"))
+    let info = try #require(GitHubReleaseParser.fromLatestRedirect(url, arch: "arm64"))
+    #expect(info.version == SemVer("0.6.1"))
+    #expect(info.tagName == "v0.6.1")
+    #expect(info.notes.isEmpty)
+    #expect(info.asset.kind == .zip)
+    #expect(info.asset.size == 0)
+    #expect(info.asset.downloadURL.absoluteString == "https://github.com/zlxamx/verso/releases/download/v0.6.1/Verso-arm64.zip")
+    #expect(info.checksumAssetURL?.absoluteString == "https://github.com/zlxamx/verso/releases/download/v0.6.1/SHA256SUMS.txt")
+
+    // 没有正式版时 releases/latest 停在 /releases 列表页；其他站点或不是版本号的 tag 都不认
+    #expect(GitHubReleaseParser.fromLatestRedirect(URL(string: "https://github.com/zlxamx/verso/releases")!) == nil)
+    #expect(GitHubReleaseParser.fromLatestRedirect(URL(string: "https://example.com/zlxamx/verso/releases/tag/v0.6.1")!) == nil)
+    #expect(GitHubReleaseParser.fromLatestRedirect(URL(string: "https://github.com/zlxamx/verso/releases/tag/nightly")!) == nil)
+  }
 }

@@ -189,6 +189,30 @@ public enum GitHubReleaseParser {
     )
   }
 
+  /// API 被限流时的退路：`github.com/<owner>/<repo>/releases/latest` 会跳到 `/releases/tag/<tag>`，网页不占 API 配额。
+  /// 安装包按 `make dmg` 的固定文件名 `Verso-<arch>.zip` 拼下载地址，校验用同一 Release 的 `SHA256SUMS.txt`；
+  /// 拿不到更新说明、发布时间和文件大小（界面上这几项留空）。
+  public static func fromLatestRedirect(_ finalURL: URL, arch: String = currentArch) -> AppReleaseInfo? {
+    let parts = finalURL.pathComponents.filter { $0 != "/" }
+    guard finalURL.host?.lowercased() == "github.com", parts.count == 5, parts[2] == "releases", parts[3] == "tag",
+      let version = SemVer(parts[4])
+    else { return nil }
+    let tag = parts[4]
+    guard let base = URL(string: "https://github.com/\(parts[0])/\(parts[1])/releases/download/") else { return nil }
+    let dir = base.appending(path: tag, directoryHint: .isDirectory)
+    let name = "Verso-\(arch).zip"
+    return AppReleaseInfo(
+      version: version,
+      tagName: tag,
+      title: tag,
+      notes: "",
+      publishedAt: nil,
+      htmlURL: finalURL,
+      asset: AppReleaseAsset(name: name, kind: .zip, downloadURL: dir.appending(path: name), size: 0),
+      checksumAssetURL: dir.appending(path: "SHA256SUMS.txt")
+    )
+  }
+
   /// 从 SHA256SUMS.txt 或单文件 `.sha256` 里提取目标文件名的 64 位小写 hex 摘要
   public static func parseChecksum(text: String, fileName: String) -> String? {
     let lines = text.split(whereSeparator: \.isNewline)

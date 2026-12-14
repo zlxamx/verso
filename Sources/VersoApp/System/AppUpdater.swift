@@ -246,7 +246,11 @@ final class AppUpdater {
     if http.statusCode == 404 {
       throw UpdaterError.network("仓库还没有已发布的正式版本")
     }
-    if http.statusCode == 403 {
+    if http.statusCode == 403 || http.statusCode == 429 {
+      // 未登录的 GitHub API 每个 IP 每小时只有 60 次，走代理时出口 IP 常与很多人共用，很容易被用完；
+      // 改走不占 API 配额的网页跳转拿最新版本号
+      Log.info("GitHub API 返回 \(http.statusCode)（剩余配额 \(http.value(forHTTPHeaderField: "x-ratelimit-remaining") ?? "?")），改用网页跳转检查", "update")
+      if let info = try? await fetchLatestReleaseFromPage() { return info }
       throw UpdaterError.network("GitHub 接口请求过于频繁，请稍后再试")
     }
     guard (200..<300).contains(http.statusCode) else {
@@ -254,6 +258,21 @@ final class AppUpdater {
     }
     guard let info = GitHubReleaseParser.parse(data) else {
       throw UpdaterError.network("最新 Release 缺少可用的 macOS 安装包")
+    }
+    return info
+  }
+
+  /// HEAD 请求 releases/latest，跟随跳转后从最终地址（/releases/tag/<tag>）取版本号
+  nonisolated private static func fetchLatestReleaseFromPage() async throws -> AppReleaseInfo {
+    let page = URL(string: "https://github.com/zlxamx/verso/releases/latest")!
+    var req = URLRequest(url: page, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+    req.httpMethod = "HEAD"
+    req.setValue("Verso", forHTTPHeaderField: "User-Agent")
+    let (_, response) = try await URLSession.shared.data(for: req)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+      let finalURL = http.url, let info = GitHubReleaseParser.fromLatestRedirect(finalURL)
+    else {
+      throw UpdaterError.network("无法从 Release 页面读取最新版本")
     }
     return info
   }
