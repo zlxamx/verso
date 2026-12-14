@@ -309,7 +309,8 @@ final class NotesStore {
   func noteEdited(_ text: String) {
     guard let id = noteDraftId, text != noteDraft else { return }
     noteDraft = text
-    if text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
+    // 有保存正在写时不算「删回」（库里马上就是那次写的内容）
+    if noteSavesInFlight == 0, text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
     noteSaver.schedule { [weak self] in _ = await self?.saveNote(id, text) }
   }
 

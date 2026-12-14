@@ -335,8 +335,8 @@ final class ReaderNotesStore {
   /// 想法：停顿 500ms 自动保存，关面板时立即保存
   func highlightNoteEdited(_ text: String) {
     guard let e = highlight else { return }
-    // 删回已保存的内容：丢掉排队的保存
-    guard text != e.note else { return noteSaver.cancel() }
+    // 删回已保存的内容：丢掉排队的保存（有保存正在写时不算，库里马上就是那次写的内容）
+    guard text != e.note || noteSaver.isRunning else { return noteSaver.cancel() }
     let id = e.id
     noteSaver.schedule { [weak self] in await self?.saveHighlightNote(id, text) }
   }

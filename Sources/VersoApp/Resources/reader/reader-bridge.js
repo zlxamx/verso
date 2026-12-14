@@ -549,10 +549,12 @@
     if (b && b.status === 'done') el.setAttribute('data-verso-has-zh', '')
     else el.removeAttribute('data-verso-has-zh')
     if (prev && prev.key === key) return
+    // 只有已译的内容变了（新译好、整段重写，或原来译好的被换掉）才要补画译文侧高亮
+    var touchesDone = key.indexOf('done:') === 0 || (!!prev && prev.key.indexOf('done:') === 0)
     if (key === 'none') {
       if (prev) prev.node.remove()
       inserted.delete(id)
-      if (prev && zhPlanIds.has(id)) repaintTranslations()
+      if (prev && touchesDone && zhPlanIds.has(id)) repaintTranslations()
       return
     }
     var node = prev ? prev.node : document.createElement('div')
@@ -565,7 +567,7 @@
     }
     inserted.set(id, { node: node, key: key })
     // 译文整段重写（流式、重试、重新翻译）会冲掉译文侧的高亮：涉及的段落补画
-    if (zhPlanIds.has(id)) repaintTranslations()
+    if (touchesDone && zhPlanIds.has(id)) repaintTranslations()
   }
 
   // ---------- 滚动锚点 ----------
@@ -1130,7 +1132,7 @@
       }
     }
     var text = normText(parts.join(' '))
-    return text ? { text: text, startBlockId: ids[0], endBlockId: ids[ids.length - 1] } : null
+    return text ? { text: text, ids: ids, startBlockId: ids[0], endBlockId: ids[ids.length - 1] } : null
   }
 
   /** 全文 [s, e) 覆盖的段落（文中先后；外层段落里还有被覆盖的内层段落时只留内层） */
@@ -1209,11 +1211,13 @@
     if (e > s) {
       var sb = blockAt(m, s)
       var eb = blockAt(m, e - 1)
-      // N3-02：自动带上译文——选区拖过了这几段的译文就用选中的那部分，否则用覆盖到的段落的整段译文
+      // N3-02：自动带上译文——选区拖过了这几段（每一段已译的）的译文就用选中的那部分，否则用覆盖到的段落的整段译文。
+      // 对照模式下从 b0 原文拖到 b1 原文会穿过 b0 译文、碰不到 b1 译文：这时不能只拿 b0 的
       var covered = blocksIn(m, s, e)
       var coveredIds = covered.map(function (b) { return b.id })
       var picked = translatedInRange(range)
       if (picked && (coveredIds.indexOf(picked.startBlockId) < 0 || coveredIds.indexOf(picked.endBlockId) < 0)) picked = null
+      if (picked && !covered.every(function (b) { return !doneZh(b.id) || picked.ids.indexOf(b.id) >= 0 })) picked = null
       return {
         rect: lastLineRect(range),
         quoteText: m.text.slice(s, e),
@@ -1522,7 +1526,13 @@
       // 每条单独建映射：前一条画完后文本节点已被拆开
       var m = joinMaps(nodes.map(buildText))
       var i = m.text.indexOf(q)
-      if (i >= 0) paintHighlights(m, [{ s: i, e: i + q.length, it: p.it }])
+      if (i >= 0) return paintHighlights(m, [{ s: i, e: i + q.length, it: p.it }])
+      // 整串对不上：存的时候中间某段还没译（拼出来的译文少了这段）。逐段画出整段都在摘录译文里的那几段
+      if (nodes.length < 2) return
+      nodes.forEach(function (n) {
+        var one = buildText(n)
+        if (one.text && q.indexOf(one.text) >= 0) paintHighlights(one, [{ s: 0, e: one.text.length, it: p.it }])
+      })
     })
   }
 
@@ -1623,9 +1633,11 @@
       var hl = !a && t.closest && t.closest('mark.verso-hl')
       if (hl && root && root.contains(hl)) {
         var cur = window.getSelection ? window.getSelection() : null
-        if (!cur || cur.isCollapsed) {
+        var side = hl.classList.contains('verso-hl-zh')
+        // 对照模式下译文侧高亮只作对照（CSS 已不可点）：脚本、无障碍点击也不认
+        var inert = side && !hl.classList.contains('verso-hl-solo') && !root.classList.contains('verso-only-zh')
+        if (!inert && (!cur || cur.isCollapsed)) {
           var hid = hl.getAttribute('data-excerpt-id')
-          var side = hl.classList.contains('verso-hl-zh')
           var parts = Array.prototype.filter.call(root.querySelectorAll(hlSelector(hid)), function (mk) {
             return mk.classList.contains('verso-hl-zh') === side
           })

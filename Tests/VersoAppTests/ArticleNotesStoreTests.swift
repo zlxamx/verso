@@ -140,4 +140,33 @@ struct ArticleNotesStoreTests {
     #expect(await svc.excerptsById[noted] == nil)
     #expect(store.loaded && store.rows.isEmpty)
   }
+
+  // MARK: - Phase 3 审查修复
+
+  /// #3：找不到原句的排最后，即使段落 hash 还对得上
+  @Test func missingExcerptsSortLastEvenWithBlockHash() async throws {
+    let (store, svc) = makeStore()
+    let lostEarly = try await add(svc, article: 1, quote: "段落还在、原句没了", block: "h1", offset: 0)
+    let found = try await add(svc, article: 1, quote: "第五段", block: "h5", offset: 0)
+    store.articleChanged(1)
+    await store.open()
+    await store.highlightsDrawn(articleId: 1, missing: [lostEarly])
+    #expect(store.rows.map(\.id) == [found, lostEarly])
+  }
+
+  /// #4：想法正在写库时改回原值：仍要再存一次，库里最后是用户最后写的
+  @Test func revertingNoteWhileSaveInFlightStillSaves() async throws {
+    let (store, svc) = makeStore()
+    let a = try await add(svc, article: 1, quote: "甲", note: "旧")
+    store.articleChanged(1)
+    await store.open()
+    await store.highlightsDrawn(articleId: 1, missing: [])
+    await store.select(a)
+    await svc.setWriteDelay(.milliseconds(300))
+    store.noteEdited("新")
+    try await Task.sleep(for: .milliseconds(600))   // 500ms 到期，「新」正在写
+    store.noteEdited("旧")
+    await store.flushBeforeQuit()
+    #expect(await svc.excerptsById[a]?.note == "旧")
+  }
 }

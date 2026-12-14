@@ -903,13 +903,37 @@ describe('reader-bridge.js', () => {
       Object.defineProperty(ctx.window, 'innerHeight', { value: 600, configurable: true })
       ctx.reader.setHighlights([{ excerptId: 7, color: 'yellow', hasNote: false, quoteText: 'Gamma', quoteTranslated: '丙丁', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: 12, endBlockId: 'b0', endOffset: 17 }])
       ctx.posted.length = 0
+      // 对照模式下译文侧只作对照：点了也不发（CSS 不可点之外，脚本也拦一道）
       click(ctx, zhMarks(ctx, 7)[0])
-      expect(ctx.posted).toEqual([{ type: 'highlightClicked', excerptId: 7, rect: { x: 0, y: 900, width: 100, height: 20 } }])
+      expect(ctx.posted).toEqual([])
       expect(ctx.reader.scrollToHighlight(7)).toBe(true)
       expect(zhMarks(ctx, 7)[0].classList.contains('verso-hl-pulse')).toBe(false)
       ctx.reader.setMode('zh')
+      click(ctx, zhMarks(ctx, 7)[0])
+      expect(ctx.posted).toEqual([{ type: 'highlightClicked', excerptId: 7, rect: { x: 0, y: 900, width: 100, height: 20 } }])
       expect(ctx.reader.scrollToHighlight(7)).toBe(true)
       expect(zhMarks(ctx, 7)[0].classList.contains('verso-hl-pulse')).toBe(true)
+    })
+
+    it('对照模式下从一段原文拖到下一段原文（穿过前一段译文、碰不到后一段译文）：两段整段译文都带上', () => {
+      const ctx = setupTranslated()
+      select(ctx, block(ctx, 'b0'), 'Gamma', block(ctx, 'b1'), 'Epsilon')
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma delta. Epsilon', quoteTranslated: '甲乙。丙丁。 戊己。' })
+    })
+
+    it('跨段摘录中间那段当时没译、后来译好了：译文侧仍画出摘录里有的那几段', () => {
+      const ctx = setup()
+      load(ctx, HTML)
+      ctx.reader.applyBlock('b0', { status: 'done', html: '甲乙。<em>丙丁</em>。' }, false)
+      ctx.reader.applyBlock('b2', { status: 'done', html: '辛。' }, false)
+      select(ctx, block(ctx, 'b0'), 'Alpha', block(ctx, 'b2'), 'theta.')
+      const p = ctx.reader.selectionPayload()
+      expect(p.quoteTranslated).toBe('甲乙。丙丁。 辛。')
+      ctx.reader.setHighlights([item(p, 8)])
+      expect(zhMarks(ctx, 8).map((m) => m.textContent).join('')).toBe('甲乙。丙丁。辛。')
+      ctx.reader.applyBlock('b1', { status: 'done', html: '戊己。' }, false)
+      expect(zhMarks(ctx, 8).map((m) => m.textContent).join('')).toBe('甲乙。丙丁。辛。')
+      expect(zhOf(ctx, 'b1').querySelector('mark')).toBeNull()
     })
   })
 })
