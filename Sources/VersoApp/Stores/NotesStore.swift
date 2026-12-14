@@ -34,6 +34,8 @@ final class NotesStore {
   private(set) var selectedId: Int64?
   /// 选中项在列表里的位置：它从列表里消失（关联、标为已整理、删除）后，选同一位置上的那条（= 下一条，没有就上一条）
   @ObservationIgnored private var selectedIndex = 0
+  /// 撤销后要选回的那条：等它真的出现在列表里（之前开始的重读可能还是旧数据）
+  @ObservationIgnored private var wantedId: Int64?
   /// 卡片分段里选中卡片的详情（只读预览）
   private(set) var cardDetail: CardDetail?
 
@@ -42,6 +44,8 @@ final class NotesStore {
 
   @ObservationIgnored private var searchTask: Task<Void, Never>?
   @ObservationIgnored private var reloadSeq = 0
+  /// 已经上屏的那次重读的序号：比它新的结果都上屏（写操作之后的每次重读拿到的都是新数据），比它旧的丢掉
+  @ObservationIgnored private var appliedSeq = 0
 
   struct UndoEntry {
     let message: String
@@ -107,6 +111,7 @@ final class NotesStore {
   func setSegment(_ s: NoteSegment) async {
     guard s != segment else { return }
     segment = s
+    wantedId = nil
     query = ""
     searchTask?.cancel()
     selectedId = nil
@@ -139,13 +144,14 @@ final class NotesStore {
     do throws(VersoError) {
       let t = try await service.totals()
       let hits = try await service.search(seg, q)
-      guard seq == reloadSeq else { return }
+      guard seq > appliedSeq, seg == segment else { return }
+      appliedSeq = seq
       totals = t
       apply(hits)
       searchedQuery = q
       error = nil
     } catch {
-      guard seq == reloadSeq else { return }
+      guard seq > appliedSeq else { return }
       self.error = error.message
     }
     loadedOnce = true
@@ -165,7 +171,11 @@ final class NotesStore {
   /// 选中项还在：记下位置；不在了：选同一位置的那条（下一条，没有就上一条，都没有就空）
   private func reselect() async {
     let ids = ids
-    if let id = selectedId, let i = ids.firstIndex(of: id) {
+    if let w = wantedId, let i = ids.firstIndex(of: w) {
+      selectedId = w
+      selectedIndex = i
+      wantedId = nil
+    } else if let id = selectedId, let i = ids.firstIndex(of: id) {
       selectedIndex = i
     } else if ids.isEmpty {
       selectedId = nil
@@ -180,6 +190,7 @@ final class NotesStore {
 
   func select(_ id: Int64?) {
     guard id != selectedId else { return }
+    wantedId = nil
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
     Task { await loadCardDetail() }
@@ -400,7 +411,10 @@ final class NotesStore {
     guard let u = pendingUndo else { return }
     pendingUndo = nil
     do throws(VersoError) {
-      if let id = try await u.run() { selectedId = id }
+      if let id = try await u.run() {
+        selectedId = id
+        wantedId = id
+      }
     } catch {
       app?.show(error.message)
     }

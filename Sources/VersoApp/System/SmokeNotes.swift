@@ -116,9 +116,13 @@ enum SmokeNotes {
     guard notes.excerpts.count >= 2, let first = notes.selectedExcerpt else { return fail("待整理列表不对（\(notes.excerpts.count) 条）") }
     let second = notes.excerpts[1].id
     await notes.toggleProcessed(first)
-    if notes.selectedId != second { return fail("标为已整理后没有选中下一条") }
+    if notes.selectedId != second {
+      return fail("标为已整理后没有选中下一条（之前 \(first.id) 下一条 \(second)，现在选中 \(String(describing: notes.selectedId))，列表 \(notes.excerpts.prefix(4).map(\.id))）")
+    }
     await notes.undo()
-    if notes.selectedId != first.id { return fail("撤销后没有选回原来那条") }
+    if notes.selectedId != first.id {
+      return fail("撤销后没有选回原来那条（应为 \(first.id)，现在 \(String(describing: notes.selectedId))，列表 \(notes.excerpts.prefix(4).map(\.id))，toast \(app.toast?.message ?? "-")）")
+    }
     pass("笔记页：占位符「\(notes.placeholder)」、标为已整理后选下一条、撤销恢复")
 
     await notes.showCard(cardId)
@@ -136,12 +140,15 @@ enum SmokeNotes {
     // 跳回原文：回到文章范围、打开文章、滚到高亮处（找得到就不提示）
     let other = app.list.rows.first { $0.id != e1.articleId }?.id
     if let other { app.list.select(other) }
+    // 跳到最靠后的那条（第一条在文章开头，滚不滚看不出来）
+    let target = ((try? await svc.excerpts(forArticle: e1.articleId ?? 0)) ?? []).last ?? e1
     app.select(.notes)
-    app.jumpToSource(e1)
+    app.jumpToSource(target)
     await Smoke.waitUntil { app.selection != .notes && app.reader.article?.id == e1.articleId && app.reader.loadingId == nil }
     try? await Task.sleep(for: .milliseconds(900))
     if app.toast?.message == "原文已变更，找不到这段了" { return fail("跳回原文找不到高亮") }
     let y = await app.reader.bridge.call("return window.scrollY") as? Double ?? 0
+    if y < 50 { return fail("跳回原文没有滚到高亮处（y=\(Int(y))）") }
     pass("跳回原文：回到「\(app.title(for: app.selection))」并打开文章，滚到 y=\(Int(y))")
   }
 
