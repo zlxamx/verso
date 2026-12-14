@@ -47,6 +47,14 @@ extension AppStore {
     Task { await notes.showCard(id, editing: editing, focus: editing ? .bodyEnd : nil) }
   }
 
+  /// 退出前：笔记页和阅读页高亮面板里还在 500ms 防抖中的保存都存掉，并等它们写完（AppDelegate.applicationShouldTerminate）
+  var hasPendingSaves: Bool { notes.hasPendingSaves || readerNotes.hasPendingSaves }
+
+  func flushBeforeQuit() async {
+    await notes.flushBeforeQuit()
+    await readerNotes.flushBeforeQuit()
+  }
+
   /// ⇧⌘N 新建卡片：任何页面都可用，切到笔记页并进入编辑态（§4.4）
   func newCard() {
     select(.notes)

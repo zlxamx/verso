@@ -18,6 +18,35 @@ enum SmokeCards {
     await cleanup(svc, articleId: articleId)
   }
 
+  // MARK: - ⌘Q 前存掉防抖中的正文（make smoke-quit）
+
+  static let quitTitle = prefix + "退出前保存"
+  static let quitBody = "退出前最后一句"
+
+  /// 往真实的正文编辑器里打一句，不等 500ms 的停顿就 NSApp.terminate；Makefile 在进程退出后用 sqlite3 查库
+  static func quit(_ app: AppStore) async {
+    guard let svc = app.env.notes else { return fail("没有笔记服务") }
+    if let old = try? await svc.cardId(titled: quitTitle) { try? await svc.deleteCard(old) }
+    guard let card = try? await svc.createCard(title: quitTitle, body: "", excerptId: nil) else { return fail("建卡片失败") }
+    app.select(.notes)
+    await app.notes.showCard(card.id, editing: true, focus: .bodyEnd)
+    await Smoke.waitUntil { bodyEditor(app) != nil }
+    guard let tv = bodyEditor(app) else { return fail("没有正文编辑器") }
+    tv.insertText(quitBody, replacementRange: tv.selectedRange())
+    guard app.notes.cardSaver.hasPending else { return fail("正文没有进防抖队列") }
+    Log.info("smoke-quit：输入后立即按 ⌘Q")
+    // 和真的按 ⌘Q 一样走事件队列 → 菜单「退出」（在这个任务里直接 terminate 会占着主队列，见 AppDelegate）
+    guard let w = window,
+      let q = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: w.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
+    else { return fail("造不出 ⌘Q 事件") }
+    NSApp.postEvent(q, atStart: false)
+    // 退出被推迟（.terminateLater）；10 秒还没退出就算失败
+    try? await Task.sleep(for: .seconds(10))
+    fail("10 秒内没有退出")
+  }
+
   // MARK: - N2-01 卡片模式 A
 
   private static func n201(_ app: AppStore, _ svc: any NoteService) async {

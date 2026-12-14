@@ -210,7 +210,8 @@ final class AppUpdater {
           )
         }.value
         Log.info("更新已排期，退出并重启到 \(release.tagName)", "update")
-        NSApp.terminate(nil)
+        // 在任务外面退出：退出前要等笔记的保存任务（AppDelegate.applicationShouldTerminate）
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
       } catch {
         Log.error("安装更新失败：\(error.localizedDescription)", "update")
         state = .failed(stage: .install, message: Self.friendlyError(error), release: release)

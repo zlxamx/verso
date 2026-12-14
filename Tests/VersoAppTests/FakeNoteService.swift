@@ -12,6 +12,14 @@ actor FakeNoteService: NoteService {
   private var links: [Int64: [Int64]] = [:]
   /// 记录调用，断言用
   private(set) var calls: [String] = []
+  /// 写想法、存卡片前先等这么久（模拟慢的写入：退出前要等它写完）
+  var writeDelay: Duration?
+
+  func setWriteDelay(_ d: Duration?) { writeDelay = d }
+
+  private func slowWrite() async {
+    if let writeDelay { try? await Task.sleep(for: writeDelay) }
+  }
 
   private func now() -> EpochMillis {
     tick += 1
@@ -58,6 +66,7 @@ actor FakeNoteService: NoteService {
 
   func updateExcerpt(_ id: Int64, _ patch: ExcerptPatch) async throws(VersoError) -> Excerpt {
     calls.append("updateExcerpt")
+    await slowWrite()
     guard var e = excerptsById[id] else { throw VersoError(.validation, "摘录不存在") }
     if let n = patch.note { e.note = n }
     if let c = patch.color { e.color = c }
@@ -111,6 +120,7 @@ actor FakeNoteService: NoteService {
 
   func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
     calls.append("saveCard")
+    await slowWrite()
     let t = title.trimmingCharacters(in: .whitespaces)
     guard cardsById[id] != nil else { throw VersoError(.validation, "找不到这张卡片。") }
     if t.isEmpty { throw VersoError(.validation, "卡片标题不能为空。") }

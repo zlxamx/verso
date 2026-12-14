@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-quit smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -45,6 +45,13 @@ smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层�
 
 smoke-cards: app work-db ## N2-01~N2-04 自查：新建 / 编辑 / 预览卡片、自动保存与 ⌘S、写成卡片后的流转、[[ 补全与双链、⇧⌘N / ⌘E / 随机重温（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-cards.png" VERSO_SMOKE_CARDS=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-quit: app work-db ## N2-01 遗留：卡片正文输入后不等 500ms 停顿就退出，退出后查库确认已存（改 .local/work.db）
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-quit.png" VERSO_SMOKE_QUIT=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+	@BODY="$$(sqlite3 "$(WORK_DB)" "select body from cards where title = 'SC·退出前保存'")"; \
+	  sqlite3 "$(WORK_DB)" "delete from cards where title = 'SC·退出前保存'"; \
+	  if [ "$$BODY" = "退出前最后一句" ]; then echo "smoke-quit 通过：退出前存掉了防抖中的正文"; \
+	  else echo "smoke-quit 失败：库里的正文是「$$BODY」"; exit 1; fi
 
 smoke-pdf: app work-db ## 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观恢复
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-pdf.png" VERSO_SMOKE_SCHEME=dark \

@@ -73,6 +73,13 @@ final class ReaderNotesStore {
 
   var hasOverlay: Bool { selection != nil || highlight != nil }
 
+  var hasPendingSaves: Bool { noteSaver.isBusy }
+
+  /// 退出前（⌘Q）：高亮面板里排队的想法存掉，并等正在存的写完
+  func flushBeforeQuit() async {
+    await noteSaver.settle()
+  }
+
   private var key: DraftKey? {
     guard let s = selection, let articleId else { return nil }
     return DraftKey(

@@ -22,6 +22,7 @@ struct VersoApp: App {
     Window("Verso", id: "main") {
       MainView(app: app)
         .onAppear {
+          delegate.app = app
           KeyboardShortcuts.shared.install(app)
           if let path = app.env.smokePath { Task { await Smoke.run(app: app, output: path) } }
         }
@@ -84,6 +85,32 @@ struct AppCommands: Commands {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  weak var app: AppStore?
+  /// 退出前等保存的上限（秒）：存库卡住时也要能退出
+  static let quitFlushTimeout: TimeInterval = 3
+
+  /// ⌘Q / 关窗退出：卡片正文、想法框停顿 500ms 才自动保存，先把挂起的保存都存完再退出（.terminateLater）。
+  /// 等待期间 AppKit 在模态模式下转主线程的 run loop，主队列照常执行，存库的任务能跑完。
+  /// 超时用 run loop 计时器而不是 Task：在主队列的任务里同步调用 terminate 时（主队列被占着），Task 永远轮不到，
+  /// 这时存不了，计时器保证 3 秒后照样退出。所以代码里主动退出要在任务外面调（AppUpdater 用 RunLoop.main.perform）。
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard let app, app.hasPendingSaves else { return .terminateNow }
+    let gate = QuitReply(sender)
+    Task {
+      await app.flushBeforeQuit()
+      gate.send()
+    }
+    let timer = Timer(timeInterval: Self.quitFlushTimeout, repeats: false) { _ in
+      MainActor.assumeIsolated {
+        if !gate.sent { Log.error("退出前保存超时，直接退出") }
+        gate.send()
+      }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    RunLoop.main.add(timer, forMode: .modalPanel)
+    return .terminateLater
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     // 直接执行 .app 里的二进制（make dev）时也要成为前台应用，才能拿到焦点和输入法
     NSApp.setActivationPolicy(.regular)
@@ -91,4 +118,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+/// 推迟的退出只回复一次（存完或超时，先到的那个）
+final class QuitReply {
+  private let sender: NSApplication
+  private(set) var sent = false
+  init(_ sender: NSApplication) { self.sender = sender }
+
+  func send() {
+    guard !sent else { return }
+    sent = true
+    sender.reply(toApplicationShouldTerminate: true)
+  }
 }
