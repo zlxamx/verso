@@ -70,7 +70,10 @@ final class AppStore {
   init(env: AppEnvironment) {
     self.env = env
     list = ArticleListStore(articles: env.kit?.articles, translation: env.translation)
-    reader = ReaderStore(articles: env.kit?.articles, translation: env.translation)
+    let coordinator = env.translation
+    reader = ReaderStore(
+      articles: env.kit?.articles, translation: coordinator,
+      blockHashes: coordinator.map { t in { id in try? await t.blockHashes(id) } })
     scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
     list.app = self
     reader.app = self

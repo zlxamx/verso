@@ -110,6 +110,11 @@
   var mermaidItems = []
   var mermaidLoader = null
   var mermaidRenderChain = Promise.resolve()
+  var hlItems = new Map() // String(excerptId) -> setHighlights 传入的项（scrollToHighlight 找段落用）
+  var selTimer = 0
+  var selScrollTimer = 0
+  var selScrolling = false
+  var selReported = false
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -918,6 +923,496 @@
     }
   }
 
+  // ---------- 摘录：原文纯文本、选区上报、高亮（N1-02，设计方案 §3.1 / §3.3） ----------
+
+  var HL_COLORS = { yellow: 1, green: 1, blue: 1, pink: 1 }
+  var CONTEXT_CHARS = 32
+  var SEL_DEBOUNCE_MS = 150
+  var SEL_SCROLL_IDLE_MS = 200
+  var XHTML_NS = 'http://www.w3.org/1999/xhtml'
+  /** 这些元素的边界算一个空白（段与段之间、<br> 两侧），和段内空白一起折叠 */
+  var TEXT_BOUNDARY_TAGS = {
+    ADDRESS: 1, ARTICLE: 1, ASIDE: 1, BLOCKQUOTE: 1, BR: 1, DD: 1, DETAILS: 1, DIV: 1, DL: 1, DT: 1, FIGCAPTION: 1, FIGURE: 1,
+    FOOTER: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, HEADER: 1, HR: 1, LI: 1, MAIN: 1, NAV: 1, OL: 1, P: 1, PRE: 1,
+    SECTION: 1, SUMMARY: 1, TABLE: 1, TBODY: 1, TD: 1, TFOOT: 1, TH: 1, THEAD: 1, TR: 1, UL: 1
+  }
+  var TEXT_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEMPLATE: 1, TEXTAREA: 1, SELECT: 1, BUTTON: 1, NOSCRIPT: 1 }
+  var WS_RE = /\s/
+
+  function normText(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim()
+  }
+
+  /** 不算「原文」的子树：译文节点、KaTeX、mermaid（源码和渲染结果）、批注标记、SVG/MathML */
+  function skipForText(n) {
+    if (n.namespaceURI && n.namespaceURI !== XHTML_NS) return true
+    if (TEXT_SKIP_TAGS[n.tagName]) return true
+    if (n.hasAttribute('data-verso-for') || n.hasAttribute('data-verso-mermaid') || n.hasAttribute('data-verso-mermaid-holder')) return true
+    var cl = n.classList
+    return cl.contains('katex') || cl.contains('katex-display') || cl.contains('verso-mermaid-source') || cl.contains('verso-hl-note')
+  }
+
+  /**
+   * 正文原文的规范化纯文本（§3.1「段落原文纯文本」）：跳过译文等子树，空白（含块边界、<br>）折叠成一个空格，首尾不留空白。
+   * 返回整篇文本 text；每个字符在 DOM 里的位置 mapNode/mapOff（块边界补出的空格为 -1）；
+   * 每段的 { id, el, start, end }：text.slice(start, end) 就是该段的原文纯文本，段内偏移 = 全文下标 - start（UTF-16 单位）。
+   */
+  function buildText(container) {
+    var chars = []
+    var nodes = []
+    var mapNode = []
+    var mapOff = []
+    var blocks = {}
+    var blockList = []
+    var waiting = []
+    var pending = false
+    var pendNode = -1
+    var pendOff = -1
+
+    function boundary() {
+      pending = true
+      pendNode = -1
+    }
+    function text(tn) {
+      var s = tn.nodeValue || ''
+      var ni = -1
+      for (var k = 0; k < s.length; k++) {
+        var ch = s.charAt(k)
+        if (WS_RE.test(ch)) {
+          if (!pending) {
+            pending = true
+            if (ni < 0) ni = nodes.push(tn) - 1
+            pendNode = ni
+            pendOff = k
+          }
+          continue
+        }
+        if (ni < 0) ni = nodes.push(tn) - 1
+        if (pending && chars.length) {
+          chars.push(' ')
+          mapNode.push(pendNode)
+          mapOff.push(pendNode < 0 ? -1 : pendOff)
+        }
+        pending = false
+        pendNode = -1
+        if (waiting.length) {
+          for (var w = 0; w < waiting.length; w++) if (waiting[w].start < 0) waiting[w].start = chars.length
+          waiting.length = 0
+        }
+        chars.push(ch)
+        mapNode.push(ni)
+        mapOff.push(k)
+      }
+    }
+    function walk(parent) {
+      for (var c = parent.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) {
+          text(c)
+          continue
+        }
+        if (c.nodeType !== 1) continue
+        var id = c.getAttribute('data-block-id')
+        var isBoundary = !!id || TEXT_BOUNDARY_TAGS[c.tagName] === 1
+        if (isBoundary) boundary()
+        var rec = null
+        if (id && !blocks[id]) {
+          rec = { id: id, el: c, start: -1, end: -1 }
+          blocks[id] = rec
+          blockList.push(rec)
+          waiting.push(rec)
+        }
+        if (!skipForText(c)) walk(c)
+        if (rec) {
+          if (rec.start < 0) rec.start = chars.length
+          rec.end = chars.length
+        }
+        if (isBoundary) boundary()
+      }
+    }
+    walk(container)
+    var real = []
+    for (var i = 0; i < mapNode.length; i++) if (mapNode[i] >= 0) real.push(i)
+    return { text: chars.join(''), nodes: nodes, mapNode: mapNode, mapOff: mapOff, real: real, blocks: blocks, blockList: blockList }
+  }
+
+  /** 包含第 i 个字符的最内层段落 */
+  function blockAt(m, i) {
+    var hit = null
+    for (var k = 0; k < m.blockList.length; k++) {
+      var b = m.blockList[k]
+      if (b.start <= i && i < b.end) hit = b
+    }
+    return hit
+  }
+
+  /** DOM 位置 (container, offset) 之后（含）的第一个字符的全文下标；没有则为 text.length */
+  function pointIndex(m, container, offset) {
+    var r = document.createRange()
+    r.setStart(container, offset)
+    r.collapse(true)
+    var lo = 0
+    var hi = m.real.length
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1
+      var i = m.real[mid]
+      if (r.comparePoint(m.nodes[m.mapNode[i]], m.mapOff[i]) >= 0) hi = mid
+      else lo = mid + 1
+    }
+    return lo < m.real.length ? m.real[lo] : m.text.length
+  }
+
+  /** 截取上下文时不切开代理对 */
+  function contextBefore(text, i) {
+    var s = text.slice(Math.max(0, i - CONTEXT_CHARS), i)
+    return /^[\uDC00-\uDFFF]/.test(s) ? s.slice(1) : s
+  }
+  function contextAfter(text, i) {
+    var s = text.slice(i, i + CONTEXT_CHARS)
+    return /[\uD800-\uDBFF]$/.test(s) ? s.slice(0, -1) : s
+  }
+
+  /** 只看译文模式下，已有译文的原文段落看不见（CSS 隐藏或字号为 0） */
+  function hiddenOriginalAt(m, i) {
+    if (!root.classList.contains('verso-only-zh')) return false
+    var b = blockAt(m, i)
+    return !!b && b.el.hasAttribute('data-verso-has-zh')
+  }
+
+  function nodeElement(n) {
+    return n && (n.nodeType === 1 ? n : n.parentElement)
+  }
+  /** 文章头部、目录刻度、滚动条、按钮上的选区不上报 */
+  function blockedForSelection(n) {
+    var e = nodeElement(n)
+    return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, button')
+  }
+
+  /** 选区里的译文文字（只看原文模式下译文隐藏，不算） */
+  function translatedInRange(range) {
+    if (root.classList.contains('verso-hide-zh')) return null
+    var parts = []
+    var ids = []
+    var zhs = root.querySelectorAll('.verso-zh[data-verso-for]:not(.verso-zh-pending):not(.verso-zh-failed)')
+    for (var i = 0; i < zhs.length; i++) {
+      var zh = zhs[i]
+      if (!range.intersectsNode(zh)) continue
+      var piece = ''
+      var walker = document.createTreeWalker(zh, 4)
+      for (var tn = walker.nextNode(); tn; tn = walker.nextNode()) {
+        var pe = tn.parentElement
+        if (pe && pe !== zh && pe.closest('.katex, button')) continue
+        if (!range.intersectsNode(tn)) continue
+        var s = tn.nodeValue || ''
+        var from = tn === range.startContainer ? range.startOffset : 0
+        var to = tn === range.endContainer ? range.endOffset : s.length
+        piece += s.slice(from, to)
+      }
+      if (normText(piece)) {
+        parts.push(piece)
+        ids.push(zh.getAttribute('data-verso-for'))
+      }
+    }
+    var text = normText(parts.join(' '))
+    return text ? { text: text, startBlockId: ids[0], endBlockId: ids[ids.length - 1] } : null
+  }
+
+  /** 选区最后一行的矩形（视口 CSS 像素），浮层贴着它放 */
+  function lastLineRect(range) {
+    var r = null
+    try {
+      var rects = range.getClientRects ? range.getClientRects() : []
+      for (var i = rects.length - 1; i >= 0 && !r; i--) if (rects[i].width > 0 || rects[i].height > 0) r = rects[i]
+      if (!r && range.getBoundingClientRect) r = range.getBoundingClientRect()
+    } catch (e) {}
+    return rectOf(r)
+  }
+  function rectOf(r) {
+    return r ? { x: r.left, y: r.top, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 }
+  }
+
+  /** 当前选区的锚点负载（§3.1「保存摘录时」）；选区为空、不在正文里时返回 null */
+  function selectionPayload() {
+    if (!root) return null
+    var sel = window.getSelection ? window.getSelection() : null
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null
+    var range = sel.getRangeAt(0)
+    if (blockedForSelection(range.startContainer) || blockedForSelection(range.endContainer)) return null
+    if (!range.intersectsNode(root)) return null
+    var m = buildText(root)
+    var s = pointIndex(m, range.startContainer, range.startOffset)
+    var e = pointIndex(m, range.endContainer, range.endOffset)
+    // 去掉首尾空白；只看译文模式下首尾落在看不见的原文上的部分也去掉（选区只剩译文时走下面的译文分支）
+    while (s < e && (m.text.charAt(s) === ' ' || hiddenOriginalAt(m, s))) s++
+    while (e > s && (m.text.charAt(e - 1) === ' ' || hiddenOriginalAt(m, e - 1))) e--
+    if (e > s) {
+      var sb = blockAt(m, s)
+      var eb = blockAt(m, e - 1)
+      return {
+        rect: lastLineRect(range),
+        quoteText: m.text.slice(s, e),
+        quoteTranslated: null,
+        startBlockId: sb ? sb.id : null,
+        startOffset: sb ? s - sb.start : null,
+        endBlockId: eb ? eb.id : null,
+        endOffset: eb ? e - eb.start : null,
+        prefixText: contextBefore(m.text, s),
+        suffixText: contextAfter(m.text, e)
+      }
+    }
+    var zh = translatedInRange(range)
+    if (!zh) return null
+    return {
+      rect: lastLineRect(range),
+      quoteText: '',
+      quoteTranslated: zh.text,
+      startBlockId: zh.startBlockId,
+      startOffset: null,
+      endBlockId: zh.endBlockId,
+      endOffset: null,
+      prefixText: '',
+      suffixText: ''
+    }
+  }
+
+  function reportSelection() {
+    clearTimeout(selTimer)
+    selTimer = 0
+    if (selScrolling) return
+    var p = null
+    try {
+      p = selectionPayload()
+    } catch (e) {
+      p = null
+    }
+    if (p) {
+      selReported = true
+      var msg = { type: 'selectionChanged' }
+      for (var k in p) msg[k] = p[k]
+      post(msg)
+    } else if (selReported) {
+      selReported = false
+      post({ type: 'selectionCleared' })
+    }
+  }
+
+  function onSelectionChange() {
+    clearTimeout(selTimer)
+    var sel = window.getSelection ? window.getSelection() : null
+    if ((!sel || sel.isCollapsed) && selReported) {
+      // 收起时立刻隐藏浮层，不等防抖
+      selTimer = 0
+      selReported = false
+      post({ type: 'selectionCleared' })
+      return
+    }
+    selTimer = setTimeout(reportSelection, SEL_DEBOUNCE_MS)
+  }
+
+  /** 滚动开始时收起浮层，停下来且选区还在时重新上报 */
+  function onScrollForSelection() {
+    if (selReported) {
+      selReported = false
+      post({ type: 'selectionCleared' })
+    }
+    selScrolling = true
+    clearTimeout(selTimer)
+    selTimer = 0
+    clearTimeout(selScrollTimer)
+    selScrollTimer = setTimeout(function () {
+      selScrolling = false
+      reportSelection()
+    }, SEL_SCROLL_IDLE_MS)
+  }
+
+  function commonPrefixLen(a, b) {
+    var n = 0
+    while (n < a.length && n < b.length && a.charAt(n) === b.charAt(n)) n++
+    return n
+  }
+  function commonSuffixLen(a, b) {
+    var n = 0
+    while (n < a.length && n < b.length && a.charAt(a.length - 1 - n) === b.charAt(b.length - 1 - n)) n++
+    return n
+  }
+
+  /** §3.1「渲染高亮时」的三步：段落 + 偏移校验 → 全文唯一匹配 → 多处按前后缀挑最像的；找不到返回 null */
+  function locateQuote(m, it) {
+    var q = normText(it.quoteText)
+    if (!q) return null
+    var sb = it.startBlockId != null ? m.blocks[it.startBlockId] : null
+    var eb = it.endBlockId != null ? m.blocks[it.endBlockId] : null
+    if (sb && eb && it.startOffset != null && it.endOffset != null) {
+      var s0 = sb.start + it.startOffset
+      var e0 = eb.start + it.endOffset
+      if (it.startOffset >= 0 && s0 <= sb.end && e0 <= eb.end && e0 > s0 && m.text.slice(s0, e0) === q) return { s: s0, e: e0 }
+    }
+    var hits = []
+    for (var from = 0, idx; (idx = m.text.indexOf(q, from)) !== -1; from = idx + 1) hits.push(idx)
+    if (!hits.length) return null
+    var best = hits[0]
+    if (hits.length > 1) {
+      var prefix = String(it.prefixText || '').replace(/\s+/g, ' ')
+      var suffix = String(it.suffixText || '').replace(/\s+/g, ' ')
+      var bestScore = -1
+      for (var k = 0; k < hits.length; k++) {
+        var i = hits[k]
+        var score =
+          commonSuffixLen(m.text.slice(Math.max(0, i - prefix.length), i), prefix) +
+          commonPrefixLen(m.text.slice(i + q.length, i + q.length + suffix.length), suffix)
+        // 前后缀一样像时，落在原来那一段里的优先
+        if (sb && sb.start <= i && i < sb.end) score += 0.5
+        if (score > bestScore) {
+          bestScore = score
+          best = i
+        }
+      }
+    }
+    return { s: best, e: best + q.length }
+  }
+
+  function makeMark(it) {
+    var mk = document.createElement('mark')
+    mk.className = 'verso-hl verso-hl-' + (HL_COLORS[it.color] ? it.color : 'yellow')
+    mk.setAttribute('data-excerpt-id', String(it.excerptId))
+    return mk
+  }
+
+  function hlSelector(excerptId) {
+    return 'mark.verso-hl[data-excerpt-id="' + CSS.escape(String(excerptId)) + '"]'
+  }
+
+  /** 去掉所有 <mark> 和批注标记，文本节点合并回原样 */
+  function clearHighlightMarks() {
+    if (!root) return
+    var notes = root.querySelectorAll('.verso-hl-note')
+    for (var i = 0; i < notes.length; i++) notes[i].remove()
+    var marks = root.querySelectorAll('mark.verso-hl')
+    var parents = []
+    for (var j = 0; j < marks.length; j++) {
+      var mk = marks[j]
+      var p = mk.parentNode
+      if (!p) continue
+      while (mk.firstChild) p.insertBefore(mk.firstChild, mk)
+      p.removeChild(mk)
+      parents.push(p)
+    }
+    for (var k = 0; k < parents.length; k++) if (parents[k].isConnected) parents[k].normalize()
+  }
+
+  /** 只拆文本节点：每个被覆盖的文本节点按所有高亮的起止切开，重叠处嵌套 <mark> */
+  function paintHighlights(m, located) {
+    var perNode = new Map()
+    function add(ni, from, to, it) {
+      var list = perNode.get(ni)
+      if (!list) perNode.set(ni, (list = []))
+      list.push({ from: from, to: to, it: it })
+    }
+    for (var x = 0; x < located.length; x++) {
+      var L = located[x]
+      var cur = -1
+      var from = 0
+      var to = 0
+      for (var i = L.s; i < L.e; i++) {
+        var ni = m.mapNode[i]
+        if (ni < 0) continue
+        if (ni !== cur) {
+          if (cur >= 0) add(cur, from, to, L.it)
+          cur = ni
+          from = m.mapOff[i]
+        }
+        to = m.mapOff[i] + 1
+      }
+      if (cur >= 0) add(cur, from, to, L.it)
+    }
+    perNode.forEach(function (segs, ni) {
+      var node = m.nodes[ni]
+      var s = node.nodeValue || ''
+      var cuts = [0, s.length]
+      segs.forEach(function (g) { cuts.push(g.from, g.to) })
+      cuts.sort(function (a, b) { return a - b })
+      var frag = document.createDocumentFragment()
+      for (var k = 0; k + 1 < cuts.length; k++) {
+        var a = cuts[k]
+        var b = cuts[k + 1]
+        if (a === b) continue
+        var outer = document.createTextNode(s.slice(a, b))
+        for (var j = segs.length - 1; j >= 0; j--) {
+          if (segs[j].from <= a && segs[j].to >= b) {
+            var mk = makeMark(segs[j].it)
+            mk.appendChild(outer)
+            outer = mk
+          }
+        }
+        frag.appendChild(outer)
+      }
+      node.parentNode.replaceChild(frag, node)
+    })
+    for (var y = 0; y < located.length; y++) {
+      var it = located[y].it
+      if (!it.hasNote) continue
+      var marks = root.querySelectorAll(hlSelector(it.excerptId))
+      if (!marks.length) continue
+      var note = el('span', 'verso-hl-note')
+      note.setAttribute('data-excerpt-id', String(it.excerptId))
+      note.setAttribute('aria-hidden', 'true')
+      marks[marks.length - 1].appendChild(note)
+    }
+  }
+
+  function setHighlights(items) {
+    clearHighlightMarks()
+    hlItems.clear()
+    var missing = []
+    if (!root) return missing
+    var m = buildText(root)
+    var located = []
+    ;(items || []).forEach(function (it) {
+      if (!it || it.excerptId == null) return
+      hlItems.set(String(it.excerptId), it)
+      if (!normText(it.quoteText)) {
+        // 只划在译文上的摘录（§3.1 第 4 条）：不画行内高亮，段落还在就能跳过去
+        if (!(it.startBlockId != null && m.blocks[it.startBlockId])) missing.push(it.excerptId)
+        return
+      }
+      var hit = locateQuote(m, it)
+      if (hit) located.push({ s: hit.s, e: hit.e, it: it })
+      else missing.push(it.excerptId)
+    })
+    paintHighlights(m, located)
+    return missing
+  }
+
+  function pulse(targets, cls) {
+    targets.forEach(function (t) {
+      t.classList.remove(cls)
+      void t.offsetWidth
+      t.classList.add(cls)
+      setTimeout(function () { t.classList.remove(cls) }, 1600)
+    })
+  }
+
+  function scrollToHighlight(excerptId) {
+    if (!root) return false
+    var key = String(excerptId)
+    var targets = Array.prototype.filter.call(root.querySelectorAll(hlSelector(key)), displayed)
+    var cls = 'verso-hl-pulse'
+    if (!targets.length) {
+      // 只有段落锚点（划在译文上、或原文模式下高亮看不见）：滚到该段
+      var it = hlItems.get(key)
+      var rep = it && it.startBlockId != null ? representative(it.startBlockId) : null
+      if (!rep) return false
+      targets = [rep]
+      cls = 'verso-block-pulse'
+    }
+    var top = targets[0].getBoundingClientRect().top
+    var bottom = targets[targets.length - 1].getBoundingClientRect().bottom
+    var y = (window.scrollY || document.documentElement.scrollTop || 0) + (top + bottom) / 2 - (window.innerHeight || 0) / 2
+    var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+    window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
+    pulse(targets, cls)
+    return true
+  }
+
   // ---------- 事件 ----------
 
   document.addEventListener(
@@ -957,6 +1452,19 @@
         return
       }
       var a = t.closest && t.closest('a[href]')
+      // 点已有高亮（链接里的高亮仍按链接处理；拖选结束时的 click 不算）
+      var hl = !a && t.closest && t.closest('mark.verso-hl')
+      if (hl && root && root.contains(hl)) {
+        var cur = window.getSelection ? window.getSelection() : null
+        if (!cur || cur.isCollapsed) {
+          var hid = hl.getAttribute('data-excerpt-id')
+          var parts = root.querySelectorAll(hlSelector(hid))
+          var last = parts[parts.length - 1] || hl
+          var rects = last.getClientRects ? last.getClientRects() : []
+          post({ type: 'highlightClicked', excerptId: Number(hid), rect: rectOf(rects.length ? rects[rects.length - 1] : last.getBoundingClientRect()) })
+          return
+        }
+      }
       var img = t.tagName === 'IMG' ? t : null
       // 与 Reader.tsx 相同：普通链接里的图片照旧去浏览器；没有链接或链接指向原图文件时打开预览
       var linkHref = a ? a.getAttribute('href') : null
@@ -985,6 +1493,13 @@
       blocks = a.blocks || {}
       inserted.clear()
       mermaidItems = []
+      hlItems.clear()
+      clearTimeout(selTimer)
+      selTimer = 0
+      if (selReported) {
+        selReported = false
+        post({ type: 'selectionCleared' })
+      }
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
@@ -1082,6 +1597,34 @@
       if (mermaidItems.length) return renderMermaidItems(articleGen)
     },
 
+    /**
+     * N1-02：按摘录锚点画高亮（loadArticle 之后、摘录变更之后由 Swift 调用；重复调用先清掉旧的）。
+     * items: [{ excerptId, color, hasNote, quoteText, prefixText, suffixText, startBlockId, startOffset, endBlockId, endOffset }]
+     * 返回未能定位的 excerptId 列表
+     */
+    setHighlights: function (items) {
+      return setHighlights(items)
+    },
+
+    /** 滚到某条摘录（居中）并短暂脉冲提示；只有段落锚点时滚到该段。找不到返回 false */
+    scrollToHighlight: function (excerptId) {
+      return scrollToHighlight(excerptId)
+    },
+
+    /** 保存摘录后清掉选区（Swift 已自行收起浮层，不再发 selectionCleared） */
+    clearSelection: function () {
+      clearTimeout(selTimer)
+      selTimer = 0
+      selReported = false
+      var sel = window.getSelection ? window.getSelection() : null
+      if (sel) sel.removeAllRanges()
+    },
+
+    /** 调试 / 测试用：当前选区会上报的负载（不防抖、不发消息） */
+    selectionPayload: function () {
+      return selectionPayload()
+    },
+
     /** 测试辅助：等待当前文章的 Mermaid 渲染完成 */
     whenMermaidReady: function () {
       return mermaidRenderChain
@@ -1123,6 +1666,7 @@
           scrollTimers.set(target, setTimeout(function () { target.classList.remove('verso-scrolling') }, 800))
         }
         flashScrollbar()
+        onScrollForSelection()
         if (!scrollRaf) {
           var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16) }
           scrollRaf = raf(function () {
@@ -1134,6 +1678,7 @@
       },
       true
     )
+    document.addEventListener('selectionchange', onSelectionChange)
     post({ type: 'ready' })
   })
 })()

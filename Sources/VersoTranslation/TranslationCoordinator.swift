@@ -149,6 +149,13 @@ public actor TranslationCoordinator: TranslationService {
       counts: counts, sourceIsChinese: TitleFilter.isMostlyChinese(seg.blocks.map(\.text).joined(separator: " ")))
   }
 
+  /// N1-02：本文每段的 data-block-id → para_hash（复用切段缓存）。摘录锚点按 hash 存段落，阅读页按当前 id 找段落
+  public func blockHashes(_ articleId: Int64) async throws(VersoError) -> [String: String] {
+    let a = try repo.article(articleId)
+    let seg = try await seg(a)
+    return Dictionary(seg.blocks.map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first })
+  }
+
   public func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate {
     let a = try repo.article(articleId)
     let seg = try await seg(a)

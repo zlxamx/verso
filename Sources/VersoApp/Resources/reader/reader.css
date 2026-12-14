@@ -1207,6 +1207,114 @@ body::-webkit-scrollbar {
   margin-top: 1.4em;
 }
 
+/* ---------- 摘录高亮（N1-02）：4 色，浅色 / 深色分别调，柔和不刺眼 ---------- */
+:root {
+  --hl-yellow: rgb(250 204 21 / 0.3);
+  --hl-yellow-dot: #d4a106;
+  --hl-green: rgb(120 170 90 / 0.26);
+  --hl-green-dot: #5d8a43;
+  --hl-blue: rgb(110 160 225 / 0.26);
+  --hl-blue-dot: #4a7fc4;
+  --hl-pink: rgb(245 130 115 / 0.26);
+  --hl-pink-dot: #d0675a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.verso-print) {
+    --hl-yellow: rgb(214 168 40 / 0.3);
+    --hl-yellow-dot: #e0b443;
+    --hl-green: rgb(118 160 92 / 0.3);
+    --hl-green-dot: #8fbf72;
+    --hl-blue: rgb(96 138 205 / 0.32);
+    --hl-blue-dot: #85aee8;
+    --hl-pink: rgb(214 110 100 / 0.3);
+    --hl-pink-dot: #eb9184;
+  }
+}
+
+mark.verso-hl {
+  --hl-bg: var(--hl-yellow);
+  --hl-dot: var(--hl-yellow-dot);
+  color: inherit;
+  background: var(--hl-bg);
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  cursor: pointer;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+mark.verso-hl-green {
+  --hl-bg: var(--hl-green);
+  --hl-dot: var(--hl-green-dot);
+}
+
+mark.verso-hl-blue {
+  --hl-bg: var(--hl-blue);
+  --hl-dot: var(--hl-blue-dot);
+}
+
+mark.verso-hl-pink {
+  --hl-bg: var(--hl-pink);
+  --hl-dot: var(--hl-pink-dot);
+}
+
+/* 带想法的摘录：最后一个 mark 末尾一个小圆点（用 em，只看译文模式下原文字号为 0 时跟着消失） */
+.verso-hl-note {
+  display: inline-block;
+  width: 0.38em;
+  height: 0.38em;
+  margin-left: 0.15em;
+  border-radius: 50%;
+  background: var(--hl-dot);
+  vertical-align: 0.55em;
+  user-select: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* 从笔记库跳回原文：短暂脉冲（减弱动画时改成静态描边，见下方） */
+@keyframes verso-hl-pulse {
+  0% { box-shadow: 0 0 0 0 var(--hl-dot); }
+  35% { box-shadow: 0 0 0 3px var(--hl-dot); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@keyframes verso-block-pulse {
+  0% { background-color: var(--color-accent-soft); }
+  100% { background-color: transparent; }
+}
+
+mark.verso-hl.verso-hl-pulse {
+  animation: verso-hl-pulse 0.75s ease-out 2;
+}
+
+.verso-block-pulse {
+  border-radius: 4px;
+  animation: verso-block-pulse 1.6s ease-out;
+}
+
+:root[data-reduce-motion='on'] mark.verso-hl.verso-hl-pulse {
+  outline: 2px solid var(--hl-dot);
+  outline-offset: 1px;
+}
+
+:root[data-reduce-motion='on'] .verso-block-pulse {
+  background-color: var(--color-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  mark.verso-hl.verso-hl-pulse {
+    outline: 2px solid var(--hl-dot);
+    outline-offset: 1px;
+  }
+
+  .verso-block-pulse {
+    background-color: var(--color-accent-soft);
+  }
+}
+
 /* ---------- 减弱动画开关与系统级无障碍支持 ---------- */
 :root[data-reduce-motion='on'],
 :root[data-reduce-motion='on'] *,
@@ -1292,6 +1400,20 @@ body::-webkit-scrollbar {
     --color-code: #f4f4f5;
     --color-danger: #b42318;
     --color-img-border: rgb(0 0 0 / 0.08);
+    /* 打印保留高亮，用浅色那套 */
+    --hl-yellow: rgb(250 204 21 / 0.3);
+    --hl-yellow-dot: #d4a106;
+    --hl-green: rgb(120 170 90 / 0.26);
+    --hl-green-dot: #5d8a43;
+    --hl-blue: rgb(110 160 225 / 0.26);
+    --hl-blue-dot: #4a7fc4;
+    --hl-pink: rgb(245 130 115 / 0.26);
+    --hl-pink-dot: #d0675a;
+  }
+
+  .verso-hl-pulse,
+  .verso-block-pulse {
+    outline: none !important;
   }
 
   html,
