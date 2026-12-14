@@ -1,0 +1,158 @@
+// N2-01 ~ N2-04：卡片模式 A 的流转——新建、编辑 / 预览与偏好、自动保存与 ⌘S、改名撞名、写成卡片后进编辑态、
+// 双链跳转与返回栈、悬空链接新建、随机重温、关联已有摘录；以及 [[ ]] 的预览改写与补全规则（CardLinkSyntax）。
+
+import Foundation
+import Testing
+import VersoModels
+
+@testable import VersoApp
+
+@MainActor
+struct CardEditingTests {
+  private func makeStore() -> (NotesStore, FakeNoteService) {
+    let svc = FakeNoteService()
+    let defaults = UserDefaults(suiteName: "verso.tests.\(UUID().uuidString)")!
+    return (NotesStore(service: svc, defaults: defaults), svc)
+  }
+
+  private func saves(_ svc: FakeNoteService) async -> Int { await svc.calls.filter { $0 == "saveCard" }.count }
+
+  // MARK: - N2-01
+
+  @Test func newCardGetsUniqueUntitledTitleAndOpensInEditWithTitleFocus() async throws {
+    let (store, svc) = makeStore()
+    await store.newCard()
+    #expect(store.segment == .cards)
+    #expect(store.cardMode == .edit)
+    #expect(store.titleDraft == "未命名卡片")
+    let first = try #require(store.selectedId)
+    #expect(store.takeFocus(for: first) == .titleAll)
+    #expect(store.takeFocus(for: first) == nil, "焦点请求只给一次")
+    await store.newCard()
+    #expect(store.titleDraft == "未命名卡片 2")
+    #expect(store.selectedId != first)
+    #expect(await svc.cardsById.count == 2)
+    #expect(store.backStack.isEmpty)
+  }
+
+  @Test func existingCardOpensWithLastPreferredMode() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("A", body: "a")
+    let b = await svc.seedCard("B", body: "b")
+    await store.setSegment(.cards)
+    store.select(a)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(store.cardMode == .preview, "没切过：预览")
+    await store.setCardMode(.edit)
+    #expect(store.takeFocus(for: a) == .bodyEnd, "切到编辑：光标进正文末尾")
+    store.select(b)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(store.cardMode == .edit, "上次手动切到编辑")
+    await store.toggleCardMode()
+    store.select(a)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(store.cardMode == .preview)
+  }
+
+  @Test func bodyAutosavesAfterPauseAndCommandSSavesImmediately() async throws {
+    let (store, svc) = makeStore()
+    let id = await svc.seedCard("卡", body: "旧")
+    await store.showCard(id, editing: true)
+    store.bodyEdited("新的正文")
+    #expect(await saves(svc) == 0, "停顿前不存")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.cardsById[id]?.body == "新的正文")
+    #expect(store.cardSaved)
+    store.bodyEdited("再改一次")
+    await store.saveCardNow()
+    #expect(await svc.cardsById[id]?.body == "再改一次", "⌘S 不等停顿")
+    let n = await saves(svc)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await saves(svc) == n, "⌘S 之后排队的那次作废")
+    store.bodyEdited("x")
+    store.bodyEdited("再改一次")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await saves(svc) == n, "删回已保存的内容：不再保存")
+  }
+
+  @Test func renameDuplicateShowsProblemAndBodyStillSaves() async throws {
+    let (store, svc) = makeStore()
+    _ = await svc.seedCard("已有")
+    let id = await svc.seedCard("我的卡")
+    await store.showCard(id, editing: true)
+    store.titleEdited("已有")
+    store.bodyEdited("正文")
+    await store.commitTitle()
+    #expect(store.titleProblem == .duplicate("已有"))
+    #expect(await svc.cardsById[id]?.title == "我的卡")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.cardsById[id]?.body == "正文", "撞名时正文照常自动保存")
+    #expect(await svc.cardsById[id]?.title == "我的卡", "自动保存不带上没成功的改名")
+    store.titleEdited("  新名字 ")
+    #expect(store.titleProblem == nil, "再改标题时提示消失")
+    await store.commitTitle()
+    #expect(await svc.cardsById[id]?.title == "新名字")
+    #expect(store.titleDraft == "新名字")
+    #expect(store.cards.first { $0.id == id }?.title == "新名字", "列表跟着改名")
+    store.titleEdited("")
+    await store.setCardMode(.preview)
+    #expect(store.cardMode == .edit, "标题不合规时留在编辑态")
+    #expect(store.titleProblem == .invalid("卡片标题不能为空。"))
+  }
+
+  @Test func leavingCardDropsFailedRenameButKeepsPendingBody() async throws {
+    let (store, svc) = makeStore()
+    _ = await svc.seedCard("已有")
+    let id = await svc.seedCard("我的卡")
+    let other = await svc.seedCard("别的")
+    await store.showCard(id, editing: true)
+    store.titleEdited("已有")
+    await store.commitTitle()
+    store.bodyEdited("离开前写的")
+    store.select(other)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await svc.cardsById[id]?.body == "离开前写的", "换卡片时排队的正文立即存")
+    #expect(await svc.cardsById[id]?.title == "我的卡")
+    #expect(store.titleDraft == "别的")
+    #expect(store.titleProblem == nil)
+  }
+}
+
+struct CardLinkSyntaxTests {
+  @Test func previewRewritesResolvedAndDanglingLinks() throws {
+    let md = CardLinkSyntax.previewInline("见 [[ Old Name ]] 和 [[还没有]]，[[ ]] 不算", links: [CardRef(id: 7, title: "old name")])
+    #expect(md == "见 [Old Name](verso-card://7) 和 [还没有](verso-card-new:%E8%BF%98%E6%B2%A1%E6%9C%89)，[[ ]] 不算")
+    let url = try #require(URL(string: "verso-card-new:%E8%BF%98%E6%B2%A1%E6%9C%89"))
+    #expect(CardLinkSyntax.target(of: url) == .newCard("还没有"))
+    #expect(CardLinkSyntax.target(of: URL(string: "verso-card://7")!) == .card(7))
+    #expect(CardLinkSyntax.target(of: URL(string: "https://a.com")!) == nil)
+    // 标题里的 Markdown 标点按字面显示，括号不会打断链接
+    let tricky = CardLinkSyntax.previewInline("[[a_b (c)*]]", links: [])
+    let parsed = try AttributedString(markdown: tricky)
+    #expect(String(parsed.characters) == "a_b (c)*")
+    #expect(parsed.runs.first?.link.flatMap(CardLinkSyntax.target) == .newCard("a_b (c)*"))
+  }
+
+  @Test func openLinkFindsUnclosedBracketsBeforeCaret() {
+    #expect(CardLinkSyntax.openLink(in: "另一面是 [[输出", caret: 9)! == (5, "输出"))
+    #expect(CardLinkSyntax.openLink(in: "[[", caret: 2)! == (0, ""))
+    #expect(CardLinkSyntax.openLink(in: "[[A]] 后面", caret: 8) == nil, "已闭合")
+    #expect(CardLinkSyntax.openLink(in: "[[A\nB", caret: 5) == nil, "跨行不算")
+    #expect(CardLinkSyntax.openLink(in: "abc", caret: 3) == nil)
+  }
+
+  @Test func completionEditSwallowsClosingBrackets() {
+    let e = CardLinkSyntax.completionEdit("输出倒逼输入", in: "x [[输]] y", start: 2, caret: 5)
+    #expect(e.range == NSRange(location: 2, length: 5))
+    #expect(e.text == "[[输出倒逼输入]]")
+    let plain = CardLinkSyntax.completionEdit("T", in: "[[t", start: 0, caret: 3)
+    #expect(plain.range == NSRange(location: 0, length: 3))
+  }
+
+  @Test func suggestionsPreferPrefixMatches() {
+    let cards = [CardRef(id: 1, title: "主动回忆"), CardRef(id: 2, title: "回忆的方法"), CardRef(id: 3, title: "Recall"), CardRef(id: 4, title: "无关")]
+    #expect(CardLinkSyntax.suggestions("回忆", in: cards, excluding: nil).map(\.id) == [2, 1])
+    #expect(CardLinkSyntax.suggestions("rec", in: cards, excluding: nil).map(\.id) == [3])
+    #expect(CardLinkSyntax.suggestions("", in: cards, excluding: 4, limit: 2).map(\.id) == [1, 2])
+  }
+}

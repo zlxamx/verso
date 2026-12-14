@@ -1,4 +1,4 @@
-// 笔记页右栏（§4.3）：待整理 / 摘录分段选中摘录时是「处理摘录」（ExcerptDetailView），卡片分段是只读预览（CardPreviewView，Phase 1）。
+// 笔记页右栏（§4.3）：待整理 / 摘录分段选中摘录时是「处理摘录」（ExcerptDetailView），卡片分段是卡片的编辑 / 预览（CardEditorView）。
 // 删除确认框（§4.5）挂在这里。
 
 import SwiftUI
@@ -16,7 +16,8 @@ struct NoteDetailColumn: View {
         // 换一条摘录就整个重建（顶栏弹出框里的表单不会带到下一条）
         ExcerptDetailView(app: app, excerpt: e).id(e.id)
       } else if notes.segment == .cards, let d = notes.cardDetail, d.id == notes.selectedId {
-        CardPreviewView(app: app, detail: d)
+        // 换一张卡片就整个重建（补全、焦点请求等状态不带到下一张）
+        CardEditorView(app: app, detail: d).id(d.id)
       } else {
         VStack(spacing: 0) {
           Color.clear.frame(height: 52).background(WindowDragArea())

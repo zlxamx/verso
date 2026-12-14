@@ -1,4 +1,4 @@
-// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html）：52pt 顶栏（待整理 / 卡片 / 摘录 + 新建卡片）、
+// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html）：52pt 顶栏（待整理 / 卡片 / 摘录 + 随机重温 + 新建卡片）、
 // 只搜当前分段的搜索框（占位符带总数）、摘录行 / 卡片行、空状态。列宽太窄放不下分段时，分段移到搜索框上方单独一行。
 
 import SwiftUI
@@ -7,7 +7,6 @@ import VersoModels
 struct NotesListColumn: View {
   let app: AppStore
   @Environment(\.colorScheme) private var scheme
-  @State private var composingCard = false
 
   private var notes: NotesStore { app.notes }
   private var isDark: Bool { scheme == .dark }
@@ -27,7 +26,7 @@ struct NotesListColumn: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
       Rectangle().fill(VersoPalette.skel(isDark)).frame(height: 1)
-      NotesListContent(app: app, onNewCard: { composingCard = true })
+      NotesListContent(app: app, onNewCard: { Task { await notes.newCard() } })
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background(VersoPalette.list(isDark))
@@ -48,20 +47,7 @@ struct NotesListColumn: View {
       }
       if withSegments { segmentControl }
       Spacer(minLength: 8)
-      VersoIconButton(systemImage: "plus", helpText: "新建卡片") { composingCard = true }
-        .popover(isPresented: $composingCard, arrowEdge: .bottom) {
-          WriteCardPanel(
-            initialTitle: "", initialBody: "", quote: nil, onCancel: { composingCard = false },
-            onCreate: { title, body throws(VersoError) in
-              try await notes.createCard(title: title, body: body)
-              composingCard = false
-            },
-            onOpenExisting: { title in
-              composingCard = false
-              Task { await notes.openCard(titled: title) }
-            })
-            .padding(4)
-        }
+      VersoIconButton(systemImage: "plus", helpText: "新建卡片（⇧⌘N）") { Task { await notes.newCard() } }
     }
     .padding(.leading, app.sidebarCollapsed ? 82 : 16)
     .padding(.trailing, 10)

@@ -1,0 +1,338 @@
+// 卡片正文编辑器（§4.3 模式 A 编辑态，N2-01 / N2-03）：原生 NSTextView，不套自己的滚动视图，随内容长高——整个右栏只有外层一个滚动容器。
+// 输入 [[ 时弹出补全（视觉稿 Notes.dc.html 的 edit 场景）：↑↓ 选择 · ↩ 插入 [[标题]] · Esc 关闭；没有同名卡片时最后一行
+// 「+ 以「词」新建卡片并链接」。输入法组字时不弹、不拦键。⌘S、⌘E 走菜单命令。
+
+import AppKit
+import SwiftUI
+import VersoModels
+
+/// [[ 补全的状态：编辑器的协调器写，补全列表读
+@MainActor
+@Observable
+final class LinkCompletion {
+  var active = false
+  /// [[ 在正文里的位置（UTF-16）
+  var start = 0
+  var query = ""
+  var highlighted = 0
+  /// 光标所在行（编辑器坐标，左上为原点）
+  var caret: CGRect = .zero
+  /// Esc 关掉的那个 [[：光标还在它后面时不再弹出
+  @ObservationIgnored var dismissedStart: Int?
+  /// 点列表里的一行（协调器设置）
+  @ObservationIgnored var pick: (Int) -> Void = { _ in }
+
+  /// 没有同名卡片时多一行「新建卡片并链接」
+  static func showsCreate(_ query: String, _ items: [CardRef]) -> Bool {
+    let key = CardLinkSyntax.key(query)
+    return !key.isEmpty && !query.contains(where: { $0 == "[" || $0 == "]" }) && !items.contains { CardLinkSyntax.key($0.title) == key }
+  }
+}
+
+struct CardBodyEditor: NSViewRepresentable {
+  let text: String
+  let ink: Color
+  /// 为 true 时把焦点放进正文、光标移到末尾，放好后调 onFocusHandled（外面把它置回 false）
+  let focusRequest: Bool
+  let onFocusHandled: () -> Void
+  let completion: LinkCompletion
+  let suggest: (String) -> [CardRef]
+  let onChange: (String) -> Void
+  let onFocusChange: (Bool) -> Void
+  /// 补全刚弹出（读一次卡片标题）
+  let onCompletionBegin: () -> Void
+  /// 「新建卡片并链接」：建好后返回标题
+  let onCreateLinked: (String) async -> String?
+
+  static let fontSize: CGFloat = 15
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeNSView(context: Context) -> CardTextView {
+    let tv = CardTextView(usingTextLayoutManager: false)
+    tv.isRichText = false
+    tv.importsGraphics = false
+    tv.allowsUndo = true
+    tv.drawsBackground = false
+    tv.isVerticallyResizable = false
+    tv.isHorizontallyResizable = false
+    tv.textContainer?.widthTracksTextView = true
+    tv.textContainerInset = NSSize(width: 9, height: 12)
+    tv.isAutomaticQuoteSubstitutionEnabled = false
+    tv.isAutomaticDashSubstitutionEnabled = false
+    tv.isAutomaticTextReplacementEnabled = false
+    tv.identifier = NSUserInterfaceItemIdentifier("verso.cardBody")
+    tv.setAccessibilityLabel("正文")
+    tv.delegate = context.coordinator
+    tv.onFocusChange = { focused in context.coordinator.parent.onFocusChange(focused) }
+    tv.string = text
+    context.coordinator.applyStyle(tv, ink: NSColor(ink))
+    context.coordinator.handleFocusRequest(tv)
+    completion.pick = { [weak coordinator = context.coordinator, weak tv] i in
+      guard let tv else { return }
+      coordinator?.accept(i, in: tv)
+    }
+    return tv
+  }
+
+  func updateNSView(_ tv: CardTextView, context: Context) {
+    let c = context.coordinator
+    c.parent = self
+    if tv.string != text, !tv.hasMarkedText() {
+      let sel = tv.selectedRange()
+      tv.string = text
+      tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
+      tv.invalidateIntrinsicContentSize()
+    }
+    c.applyStyle(tv, ink: NSColor(ink))
+    c.handleFocusRequest(tv)
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: CardTextView, context: Context) -> CGSize? {
+    guard let w = proposal.width, w.isFinite, w > 0 else { return nil }
+    return CGSize(width: w, height: nsView.height(forWidth: w))
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var parent: CardBodyEditor
+    private var styledInk: NSColor?
+    private var focusing = false
+
+    init(_ parent: CardBodyEditor) { self.parent = parent }
+
+    /// 不在视图更新过程中改焦点和选区（会连带改补全状态），推迟一拍
+    func handleFocusRequest(_ tv: CardTextView) {
+      guard parent.focusRequest, !focusing else { return }
+      focusing = true
+      DispatchQueue.main.async { [weak self, weak tv] in
+        tv?.focusAtEnd()
+        self?.focusing = false
+        self?.parent.onFocusHandled()
+      }
+    }
+
+    func applyStyle(_ tv: NSTextView, ink: NSColor) {
+      guard styledInk != ink else { return }
+      styledInk = ink
+      let para = NSMutableParagraphStyle()
+      para.lineSpacing = 8
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: CardBodyEditor.fontSize), .foregroundColor: ink, .paragraphStyle: para,
+      ]
+      tv.typingAttributes = attrs
+      tv.defaultParagraphStyle = para
+      tv.insertionPointColor = ink
+      tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: (tv.string as NSString).length))
+    }
+
+    func textDidChange(_ notification: Notification) {
+      guard let tv = notification.object as? NSTextView else { return }
+      parent.onChange(tv.string)
+      tv.invalidateIntrinsicContentSize()
+      updateCompletion(tv)
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+      guard let tv = notification.object as? NSTextView else { return }
+      updateCompletion(tv)
+    }
+
+    /// 光标前有未闭合的 [[ 就弹出（或更新）补全；组字、有选区时不弹
+    private func updateCompletion(_ tv: NSTextView) {
+      let c = parent.completion
+      let sel = tv.selectedRange()
+      guard !tv.hasMarkedText(), sel.length == 0, let open = CardLinkSyntax.openLink(in: tv.string, caret: sel.location) else {
+        if !tv.hasMarkedText() { c.dismissedStart = nil }
+        if c.active { c.active = false }
+        return
+      }
+      guard open.start != c.dismissedStart else { return }
+      if !c.active { parent.onCompletionBegin() }
+      if c.query != open.query || !c.active { c.highlighted = 0 }
+      c.start = open.start
+      c.query = open.query
+      c.caret = caretRect(tv, sel.location)
+      c.active = true
+    }
+
+    private func caretRect(_ tv: NSTextView, _ location: Int) -> CGRect {
+      guard let w = tv.window else { return .zero }
+      let screen = tv.firstRect(forCharacterRange: NSRange(location: location, length: 0), actualRange: nil)
+      return tv.convert(w.convertFromScreen(screen), from: nil)
+    }
+
+    func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+      let c = parent.completion
+      // Esc 默认会弹出系统的拼写补全：没有我们的补全时也吞掉
+      guard c.active else { return sel == #selector(NSResponder.cancelOperation(_:)) }
+      let items = parent.suggest(c.query)
+      let rows = items.count + (LinkCompletion.showsCreate(c.query, items) ? 1 : 0)
+      switch sel {
+      case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
+        guard rows > 0 else { return false }
+        c.highlighted = (c.highlighted + (sel == #selector(NSResponder.moveDown(_:)) ? 1 : -1) + rows) % rows
+      case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+        guard rows > 0 else {
+          c.active = false
+          return false
+        }
+        accept(c.highlighted, in: tv)
+      case #selector(NSResponder.cancelOperation(_:)):
+        c.dismissedStart = c.start
+        c.active = false
+      default:
+        return false
+      }
+      return true
+    }
+
+    /// 选中第 i 行：卡片 → 插入 [[标题]]；最后一行「新建卡片并链接」→ 先建卡再插入
+    func accept(_ i: Int, in tv: NSTextView) {
+      let c = parent.completion
+      guard c.active else { return }
+      let items = parent.suggest(c.query)
+      if i < items.count {
+        insert(items[i].title, in: tv)
+      } else if LinkCompletion.showsCreate(c.query, items) {
+        let query = c.query
+        c.active = false
+        Task {
+          guard let title = await parent.onCreateLinked(query) else { return }
+          insert(title, in: tv)
+        }
+      }
+    }
+
+    private func insert(_ title: String, in tv: NSTextView) {
+      let c = parent.completion
+      let edit = CardLinkSyntax.completionEdit(title, in: tv.string, start: c.start, caret: tv.selectedRange().location)
+      c.active = false
+      guard edit.range.location + edit.range.length <= (tv.string as NSString).length,
+        tv.shouldChangeText(in: edit.range, replacementString: edit.text)
+      else { return }
+      tv.replaceCharacters(in: edit.range, with: edit.text)
+      tv.didChangeText()
+      tv.setSelectedRange(NSRange(location: edit.range.location + (edit.text as NSString).length, length: 0))
+      c.active = false
+    }
+  }
+}
+
+/// 随内容长高的 NSTextView：高度由 sizeThatFits 按宽度算，不在框内滚动
+final class CardTextView: NSTextView {
+  var minHeight: CGFloat = 150
+  var onFocusChange: (Bool) -> Void = { _ in }
+  private var wantsFocusAtEnd = false
+
+  func height(forWidth width: CGFloat) -> CGFloat {
+    guard let lm = layoutManager, let tc = textContainer else { return minHeight }
+    let inner = max(1, width - textContainerInset.width * 2)
+    if tc.containerSize.width != inner || tc.containerSize.height < 1e6 {
+      tc.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
+    }
+    lm.ensureLayout(for: tc)
+    return max(minHeight, ceil(lm.usedRect(for: tc).height + textContainerInset.height * 2))
+  }
+
+  override var intrinsicContentSize: NSSize {
+    NSSize(width: NSView.noIntrinsicMetric, height: height(forWidth: bounds.width > 0 ? bounds.width : 400))
+  }
+
+  /// 焦点放进来、光标到末尾；还没进窗口时等进了再放。从阅读页切过来时，SwiftUI 拆掉旧页面会把焦点还给窗口：
+  /// 随后再看两次，焦点落在窗口本身（谁也没拿）时再放一次，不抢用户已经点到别处的焦点
+  func focusAtEnd(retries: Int = 2) {
+    guard let window else {
+      wantsFocusAtEnd = true
+      return
+    }
+    wantsFocusAtEnd = false
+    window.makeFirstResponder(self)
+    let end = (string as NSString).length
+    setSelectedRange(NSRange(location: end, length: 0))
+    scrollRangeToVisible(NSRange(location: end, length: 0))
+    guard retries > 0 else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+      guard let self, let w = self.window, w.firstResponder === w else { return }
+      self.focusAtEnd(retries: retries - 1)
+    }
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if wantsFocusAtEnd { DispatchQueue.main.async { [weak self] in self?.focusAtEnd() } }
+  }
+
+  override func becomeFirstResponder() -> Bool {
+    let ok = super.becomeFirstResponder()
+    if ok { DispatchQueue.main.async { [weak self] in self?.onFocusChange(true) } }
+    return ok
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let ok = super.resignFirstResponder()
+    if ok { DispatchQueue.main.async { [weak self] in self?.onFocusChange(false) } }
+    return ok
+  }
+}
+
+/// [[ 补全列表（视觉稿：链接到卡片 / 候选 / 「+ 以「词」新建卡片并链接」/ ↑↓ 选择 · ↩ 插入 · Esc 关闭）
+struct LinkCompletionList: View {
+  let completion: LinkCompletion
+  let items: [CardRef]
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  var body: some View {
+    let dark = scheme == .dark
+    let create = LinkCompletion.showsCreate(completion.query, items)
+    VStack(alignment: .leading, spacing: 0) {
+      Text("链接到卡片").font(.system(size: 11)).foregroundStyle(VersoPalette.faint(dark)).padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 6)
+      if items.isEmpty && !create {
+        Text("还没有可以链接的卡片").font(.system(size: 12)).foregroundStyle(VersoPalette.faint(dark)).padding(8)
+      }
+      ForEach(Array(items.enumerated()), id: \.element.id) { i, card in
+        row(i) { Text(Self.marked(card.title, completion.query, accent.color(dark: dark))).foregroundStyle(VersoPalette.ink(dark)) }
+      }
+      if create {
+        row(items.count) { Text("+ 以「\(completion.query.trimmingCharacters(in: .whitespaces))」新建卡片并链接").foregroundStyle(VersoPalette.muted(dark)) }
+      }
+      Text("↑↓ 选择 · ↩ 插入 · Esc 关闭")
+        .font(.system(size: 11))
+        .foregroundStyle(VersoPalette.faint(dark))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+        .overlay(alignment: .top) { Rectangle().fill(VersoPalette.skel(dark)).frame(height: 1) }
+        .padding(.top, 4)
+    }
+    .frame(width: 300)
+    .notePanel(padding: 6, radius: 10)
+  }
+
+  private func row(_ i: Int, @ViewBuilder label: () -> some View) -> some View {
+    let dark = scheme == .dark
+    return label()
+      .font(.system(size: 13))
+      .lineLimit(1)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 7)
+      .background(i == completion.highlighted ? accent.softColor(dark: dark) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+      .contentShape(Rectangle())
+      .onTapGesture { completion.pick(i) }
+      .onHover { if $0 { completion.highlighted = i } }
+  }
+
+  /// 标题里命中的部分标成强调色、加粗
+  static func marked(_ title: String, _ query: String, _ color: Color) -> AttributedString {
+    var a = AttributedString(title)
+    let q = query.trimmingCharacters(in: .whitespaces)
+    if !q.isEmpty, let r = a.range(of: q, options: .caseInsensitive) {
+      a[r].foregroundColor = color
+      a[r].font = .system(size: 13, weight: .semibold)
+    }
+    return a
+  }
+}

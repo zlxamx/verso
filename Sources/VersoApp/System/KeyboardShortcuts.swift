@@ -2,6 +2,8 @@
 // J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览——这 9 个可在设置「快捷键」里改；
 // 空格/⇧空格 翻页、Esc 退出速览、Enter 速览里打开固定不变。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
+// 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
+// （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
 
 import AppKit
 import VersoModels
@@ -31,6 +33,7 @@ final class KeyboardShortcuts {
   /// 返回 true = 已处理（吞掉这个按键）
   private func handle(_ e: NSEvent) -> Bool {
     guard let app, let window = e.window, window === mainWindow, window.attachedSheet == nil else { return false }
+    if noteCommand(e, app, in: window) { return true }
     let mods = e.modifierFlags.intersection([.command, .control, .option])
     guard mods.isEmpty else { return false }
     if app.image != nil {
@@ -39,6 +42,19 @@ final class KeyboardShortcuts {
     }
     if isTyping(in: window) { return false }
     return dispatch(e, app)
+  }
+
+  /// ⇧⌘N 新建卡片；笔记页卡片上 ⌘S 立即保存、⌘E 切换编辑 / 预览（§4.4）
+  private func noteCommand(_ e: NSEvent, _ app: AppStore, in window: NSWindow) -> Bool {
+    guard (window.firstResponder as? any NSTextInputClient)?.hasMarkedText() != true else { return false }
+    let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    switch (mods, e.charactersIgnoringModifiers?.lowercased()) {
+    case ([.command], "s") where app.selection == .notes && app.notes.isEditingCard:
+      Task { await app.notes.saveCardNow() }
+    default:
+      return false
+    }
+    return true
   }
 
   /// 焦点在文本输入（NSTextView 是输入框的字段编辑器，含输入法组字）时不拦截

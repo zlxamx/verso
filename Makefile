@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -42,6 +42,9 @@ smoke-translate: app work-db  ## 用本地模拟 DeepSeek 跑一遍流式翻译�
 
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-cards: app work-db ## N2-01~N2-04 自查：新建 / 编辑 / 预览卡片、自动保存与 ⌘S、写成卡片后的流转、[[ 补全与双链、⇧⌘N / ⌘E / 随机重温（改 .local/work.db）
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-cards.png" VERSO_SMOKE_CARDS=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-pdf: app work-db ## 深色模式下导出 PDF（不弹保存框）：A4 分页、浅色背景、导出后外观恢复
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-pdf.png" VERSO_SMOKE_SCHEME=dark \

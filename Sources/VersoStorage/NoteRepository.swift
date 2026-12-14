@@ -272,12 +272,7 @@ enum NoteRepository {
   // MARK: - 文本规则
 
   /// 正文里的 [[标题]]：正则 \[\[([^\[\]]+)\]\]，去首尾空白，空的不算
-  static func linkTitles(in body: String) -> [String] {
-    body.matches(of: #/\[\[([^\[\]]+)\]\]/#).compactMap { m in
-      let t = m.1.trimmingCharacters(in: .whitespacesAndNewlines)
-      return t.isEmpty ? nil : t
-    }
-  }
+  static func linkTitles(in body: String) -> [String] { CardLinkSyntax.titles(in: body) }
 
   /// 把指向 old 的 [[…]]（去空白后不区分大小写相同）换成 [[new]]，其他链接原样保留
   static func renameLinks(in body: String, from old: String, to new: String) -> String {
@@ -317,9 +312,7 @@ enum NoteRepository {
   }
 
   /// 只把 A–Z 变成 a–z（与 SQLite NOCASE、LIKE 的大小写规则相同）
-  static func foldASCII(_ s: String) -> String {
-    String(String.UnicodeScalarView(s.unicodeScalars.map { ("A"..."Z").contains($0) ? Unicode.Scalar($0.value + 32)! : $0 }))
-  }
+  static func foldASCII(_ s: String) -> String { CardLinkSyntax.fold(s) }
 
   /// LIKE 的通配符按字面匹配（配合 ESCAPE '\'）
   static func escapeLike(_ s: String) -> String {

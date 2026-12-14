@@ -169,19 +169,6 @@ struct WriteCardPanel: View {
     self.onOpenExisting = onOpenExisting
   }
 
-  /// 草稿只在面板里（笔记页的弹出框）
-  init(
-    initialTitle: String, initialBody: String, quote: String?, onCancel: @escaping () -> Void,
-    onCreate: @escaping (String, String) async throws(VersoError) -> Void, onOpenExisting: @escaping (String) -> Void
-  ) {
-    _localTitle = State(initialValue: initialTitle)
-    _localBody = State(initialValue: initialBody)
-    self.quote = quote
-    self.onCancel = onCancel
-    self.onCreate = onCreate
-    self.onOpenExisting = onOpenExisting
-  }
-
   private var titleBinding: Binding<String> { title ?? $localTitle }
   private var bodyBinding: Binding<String> { bodyText ?? $localBody }
   private var trimmedTitle: String { titleBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }

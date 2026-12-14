@@ -63,6 +63,11 @@ struct AppCommands: Commands {
         .keyboardShortcut("e", modifiers: [.command, .shift])
         .disabled(app.reader.article == nil || app.exportingPDF)
     }
+    CommandGroup(replacing: .saveItem) {
+      Button("保存卡片") { Task { await app.notes.saveCardNow() } }
+        .keyboardShortcut("s")
+        .disabled(!(app.selection == .notes && app.notes.isEditingCard))
+    }
     CommandGroup(after: .toolbar) {
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.control, .command])
