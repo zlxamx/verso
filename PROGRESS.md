@@ -718,3 +718,20 @@ macos/Scripts/s5-perf-check.sh
 - 「最常读」= 最近 60 天打开篇数 + 翻译篇数；只在启动、每天第一次刷新、切到「最常读」时重算，当天位置不跳。
 - 测试：`ReadingScoresTests` 4 条（v2→v3 回填、记录打开、阅读分、设置读写）；`MigrationTests` 改为「v1/v2 对象与 Electron 基准逐字相同 + v3 只多出新表和索引」。
 - 点测（真实库副本）：停留 4 秒后写入；连按两次 j 中间那篇不写入；切到「最常读」后各文件夹按阅读分排列。排序菜单本身（后台点不开菜单）待手动点一次。
+
+## N1-01 笔记与卡片库存储层（2026-12-14）
+
+- 迁移 v4：按设计方案 §2.2 新建 `excerpts`、`cards`（`title UNIQUE COLLATE NOCASE`）、`card_excerpts`、`card_links` 及索引；只增不改，v1/v2 基准比对仍通过。`MigrationTests` / `ReadingScoresTests` 改为「v3、v4 各自只多出新增对象」。
+- 模型 `Sources/VersoModels/NoteModels.swift`，协议 `NoteService`（`Services.swift`），实现 `NoteRepository.swift`（SQL 与双链规则）+ `LiveNoteService.swift`（事务、时钟）。`AppEnvironment.notes` 已注册，界面尚未使用。`Counts` 未改。
+- 测试 `NoteServiceTests` 18 条：v3→v4 升级、删文章/删源后快照完整、写成卡片事务与两种中途失败的回滚、标题规则、`[[ ]]` 解析、改名同步（含大小写不同和带空白写法）、悬空链接生效、删卡后引用处原文不变、搜索转义与中文子串、卡片分段经摘录命中去重、关联/解除、随机重温、变更推送。`make test` 全过。
+- 设计文档没写到、这里自行决定的：
+  - 摘录的来源快照（文章标题、URL、订阅源名）由服务按 `articleId` 从库里读，不由调用方传；文章不存在 → VALIDATION。标题取原标题，不取 `title_zh`。
+  - 「不区分大小写」只折叠 ASCII（与 SQLite `NOCASE`、`LIKE` 一致）：Swift 侧解析 `[[ ]]`、改名替换都用同一规则，避免出现库里允许两张卡、链接却分不清的情况。
+  - 撞名返回 `ErrorCode.duplicate`（文案「已有同名卡片。」）；界面要「打开它」时用 `cardId(titled:)` 查 id。
+  - 关联摘录时，新挂上才刷新卡片的更新时间（卡片多了一条印证，排到前面）；解除关联同理；摘录状态在解除时不变。卡片正文因改名被同步改写时也刷新更新时间（设计要求）。
+  - 卡片行「Y 条链接」= 与它有双链往来（指向它或被它指向）的其他卡片数，自链不算；反链也不含自链。自链 `[[本卡标题]]` 仍存进 `card_links`，改名时一起同步。
+  - 卡片详情的摘录按关联时间先后（旧的在前）；`links` 给出正文里能解析到的出链，供预览把 `[[标题]]` 换成链接。
+  - 反链片段：第一处指向本卡的 `[[…]]` 所在句子（按换行和 `。！？!?；;` 切），超过 120 字时取前后各约 50 字加省略号。
+  - 卡片分段搜索连带搜摘录的原文、译文、想法（文档写的是原文和想法，只有译文的摘录也能被搜到）。空查询返回该分段全部，`excerpts(_:)` / `cards()` 与它同一套 SQL。
+  - 列表不分页（个人笔记量级）；`observe()` 在任何笔记写入后推送当前 `NoteTotals`、不去重，界面收到后重读当前列表。
+  - 撤销（§4.3 Toast）由界面组合现有方法：撤销关联 = `unlink` + `updateExcerpt(status: .inbox)`；撤销删除纯高亮 = 用原锚点重新 `createExcerpt`（会得到新 id）。
