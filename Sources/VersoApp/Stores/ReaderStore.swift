@@ -260,6 +260,14 @@ final class ReaderStore {
     if s != .running { Task { await syncTranslation(articleId) } }
   }
 
+  /// 标题译文存库后立即显示（列表批量翻译到这篇时也会更新正在看的文章）
+  func titleTranslated(_ articleId: Int64, _ zh: String) {
+    guard articleId == article?.id, article?.item.titleZh != zh else { return }
+    article?.item.titleZh = zh
+    titleZh = zh
+    if !ArticleListStore.isUntitled(article?.item.title ?? "") { Task { await bridge.setTitleZh(zh) } }
+  }
+
   func translationFatal(_ articleId: Int64, _ e: VersoError) {
     guard articleId == article?.id else { return }
     banner = e

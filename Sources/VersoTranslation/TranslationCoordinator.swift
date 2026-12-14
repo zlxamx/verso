@@ -360,6 +360,7 @@ public actor TranslationCoordinator: TranslationService {
     case .title(let title):
       let html = try await worker.restore(text, source: title, links: []).html
       try repo.saveTitleZh(articleId: ctx.article.id, html: html)
+      events.emit(.titleTranslated(articleId: ctx.article.id, titleZh: html))
     case .block(let b):
       let html = try await worker.restore(text, source: b.source, links: b.links).html
       try repo.saveBlock(articleId: ctx.article.id, hash: b.hash, html: html, model: ctx.model, at: clock.now())
@@ -430,6 +431,7 @@ public actor TranslationCoordinator: TranslationService {
             do throws(VersoError) {
               let html = try await worker.restore(zh, source: row.title, links: []).html
               try repo.saveTitleZh(articleId: row.id, html: html)
+              events.emit(.titleTranslated(articleId: row.id, titleZh: html))
               out[row.id] = html
             } catch {
               TranslationLog.error("保存标题译文失败：\(error.message)")

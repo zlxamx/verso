@@ -85,7 +85,12 @@ struct ArticleTableView: NSViewRepresentable {
     func apply(_ p: ArticleTableView, force: Bool) {
       guard let table else { return }
       if inCallback {
-        DispatchQueue.main.async { [weak self] in self?.apply(p, force: force) }
+        // 推迟时用执行那一刻的最新 parent：捕获当时的 p 会在更新的数据已上表之后再把表格倒退回旧快照，
+        // 而 SwiftUI 不会再调 updateNSView，表格就一直停在旧内容（如标题译文只显示前几条）
+        DispatchQueue.main.async { [weak self] in
+          guard let self, let latest = self.parent else { return }
+          self.apply(latest, force: force)
+        }
         return
       }
       let old = rows

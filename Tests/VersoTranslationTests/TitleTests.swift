@@ -32,6 +32,8 @@ struct TitleTranslationTests {
     let res = try await c.t.translateTitles([1, 2, 3, 4, 5])
     #expect(c.ds.calls == [["1", "5"]])
     #expect(res == [1: "译:Hello World", 5: "译:Rust 2026 roadmap"])
+    // 存库即发事件，界面靠它更新；跳过的（中文、无标题、已有译文）不发
+    #expect(c.bus.titles == [1: "译:Hello World", 5: "译:Rust 2026 roadmap"])
     #expect(try await titleZh(c, 1) == "译:Hello World")
     #expect(try await titleZh(c, 2) == nil)
     #expect(try await titleZh(c, 4) == "已译")
@@ -65,6 +67,7 @@ struct TitleTranslationTests {
     let res = try await c.t.translateTitles([1, 2])
     #expect(c.ds.calls.count == 2)
     #expect(res == [1: "译:One"])
+    #expect(c.bus.titles == [1: "译:One"])
     #expect(try await titleZh(c, 2) == nil)
   }
 

@@ -259,8 +259,9 @@ final class ArticleListStore {
     titlesPending = 0
   }
 
-  /// 从头到尾小批流水线：首批 4 条快速首屏，后续每批 6 条、最多 2 路并发，
-  /// 通过有序提交缓冲保证译文严格按从上到下的顺序逐批显现，绝不会下面先出来、上面还空着。
+  /// 从头到尾小批流水线：首批 4 条快速首屏，后续每批 6 条、最多 2 路并发。
+  /// 这里只负责发请求；译文存库后 TranslationCoordinator 发 `.titleTranslated`，AppStore 收到后更新行（存库即显示），
+  /// 所以不论哪一轮、哪条路径译出的标题都会上屏。两批并发时下面一批偶尔先出来，最多差一批。
   private func startTitleQueue() {
     guard titlesActive, let translation else { return }
     let todoIds = items
@@ -280,7 +281,7 @@ final class ArticleListStore {
           titlesTask = nil
         }
       }
-      await runOrderedTitleBatches(batches, runId: runId, using: translation)
+      await runTitleBatches(batches, runId: runId, using: translation)
       // 跑完期间如果 loadMore / mergeNewArticles 新增了未尝试过的新文章，自动接续翻完
       if titlesRunId == runId, !Task.isCancelled, titlesActive {
         let hasNew = items.contains { !attempted.contains($0.id) && $0.titleZh == nil && !Self.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
@@ -292,55 +293,46 @@ final class ArticleListStore {
     }
   }
 
-  private func runOrderedTitleBatches(_ batches: [[Int64]], runId: Int, using translation: any TranslationService) async {
+  private func runTitleBatches(_ batches: [[Int64]], runId: Int, using translation: any TranslationService) async {
     let maxConcurrency = 2
     var nextLaunch = 0
-    var nextCommit = 0
-    var completed: [Int: [Int64: String]] = [:]
+    var stopped = false
     var fatalError: VersoError?
 
-    await withTaskGroup(of: (Int, Result<[Int64: String], VersoError>).self) { group in
+    await withTaskGroup(of: (Int, VersoError?).self) { group in
       @MainActor func launchNext() {
-        guard fatalError == nil, !Task.isCancelled, nextLaunch < batches.count else { return }
+        guard !stopped, !Task.isCancelled, nextLaunch < batches.count else { return }
         let idx = nextLaunch
         let batch = batches[idx]
         nextLaunch += 1
         titlesPending += 1
         group.addTask {
           do throws(VersoError) {
-            return (idx, .success(try await translation.translateTitles(batch)))
+            _ = try await translation.translateTitles(batch)
+            return (idx, nil)
           } catch {
-            return (idx, .failure(error))
+            return (idx, error)
           }
         }
       }
 
       for _ in 0..<min(maxConcurrency, batches.count) { launchNext() }
 
-      while let (idx, result) = await group.next() {
+      while let (idx, error) = await group.next() {
         if titlesRunId == runId { titlesPending = max(0, titlesPending - 1) }
         guard titlesRunId == runId, !Task.isCancelled else {
           group.cancelAll()
           return
         }
-
-        switch result {
-        case .success(let map):
-          completed[idx] = map
-          // 只有前置批次全部提交后才渲染当前批次，保证严格从上到下依次显现
-          while let ready = completed.removeValue(forKey: nextCommit) {
-            for id in batches[nextCommit] {
-              if let zh = ready[id] { patchTranslation(id, titleZh: .some(zh), counts: nil) }
-            }
-            nextCommit += 1
-          }
+        guard let error else {
           launchNext()
-        case .failure(let error):
-          if error.code != .cancelled {
-            fatalError = error
-            group.cancelAll()
-          }
+          continue
         }
+        // 任何失败都停下这一轮，不再发后面的批次（cancelled 如钥匙串拒绝时静默停下，其余弹提示）
+        Log.error("列表标题第 \(idx + 1)/\(batches.count) 批失败：\(error.code) \(error.message)")
+        stopped = true
+        if error.code != .cancelled { fatalError = error }
+        group.cancelAll()
       }
     }
 

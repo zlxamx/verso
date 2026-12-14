@@ -20,6 +20,7 @@ struct CoordinatorCoreTests {
     #expect(v.titleZh == "译:Positional Embeddings")
     #expect(c.ds.calls == [["t", "b0"], ["b1", "b2"], ["b3", "b5"]])
     #expect(c.bus.blocks.count == 5)
+    #expect(c.bus.titles == [1: "译:Positional Embeddings"])
     #expect(c.bus.statuses.first == .running)
     #expect(c.bus.statuses.last == .done)
     #expect(try c.row("SELECT translation_state FROM articles WHERE id = 1")?["translation_state"] == "done")

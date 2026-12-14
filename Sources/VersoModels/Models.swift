@@ -464,6 +464,8 @@ public enum VersoEvent: Sendable {
   case refreshDone(RefreshSummary)
   case translationBlock(articleId: Int64, blockId: String, block: BlockView)
   case translationStatus(articleId: Int64, status: TranslationStatus, counts: TranslationCounts)
+  /// 标题译文存进库之后发（列表批量翻译、正文翻译顺带的标题都发）：界面只认这个事件更新标题，存库即显示
+  case titleTranslated(articleId: Int64, titleZh: String)
   /// 只用于 NO_KEY / AUTH / BALANCE
   case translationFatal(articleId: Int64, error: VersoError)
   case opmlProgress(done: Int, total: Int)

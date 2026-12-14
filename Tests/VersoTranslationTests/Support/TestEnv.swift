@@ -22,6 +22,11 @@ final class RecordingBus: EventBus, @unchecked Sendable {
   var blocks: [(id: String, block: BlockView)] {
     events.compactMap { if case .translationBlock(_, let id, let b) = $0 { (id, b) } else { nil } }
   }
+  var titles: [Int64: String] {
+    var out: [Int64: String] = [:]
+    for e in events { if case .titleTranslated(let id, let zh) = e { out[id] = zh } }
+    return out
+  }
   var fatal: (articleId: Int64, error: VersoError)? {
     for e in events { if case .translationFatal(let id, let err) = e { return (id, err) } }
     return nil

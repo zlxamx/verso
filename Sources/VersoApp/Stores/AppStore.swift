@@ -242,6 +242,9 @@ final class AppStore {
     case .translationStatus(let id, let status, let counts):
       reader.translationStatus(id, status, counts)
       if status != .running { list.patchTranslation(id, titleZh: nil, counts: counts) }
+    case .titleTranslated(let id, let titleZh):
+      list.patchTranslation(id, titleZh: .some(titleZh), counts: nil)
+      reader.titleTranslated(id, titleZh)
     case .translationFatal(let id, let error):
       reader.translationFatal(id, error)
     case .opmlProgress(let done, let total):
