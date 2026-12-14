@@ -240,8 +240,8 @@ final class CardTextView: NSTextView {
   }
 
   /// 焦点放进来、光标到末尾；还没进窗口时等进了再放。从阅读页切过来时，SwiftUI 拆掉旧页面会把焦点还给窗口：
-  /// 随后再看两次，焦点落在窗口本身（谁也没拿）时再放一次，不抢用户已经点到别处的焦点
-  func focusAtEnd(retries: Int = 2) {
+  /// 随后再看几次（共约 0.6 秒），焦点落在窗口本身（谁也没拿）时再放一次，不抢用户已经点到别处的焦点
+  func focusAtEnd(retries: Int = 4) {
     guard let window else {
       wantsFocusAtEnd = true
       return

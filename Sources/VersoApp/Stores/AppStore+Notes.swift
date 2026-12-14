@@ -41,10 +41,10 @@ extension AppStore {
     }
   }
 
-  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并打开它
-  func openCardInNotes(_ id: Int64) {
+  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并打开它；editing（写成卡片之后）：进编辑态，光标在正文末尾
+  func openCardInNotes(_ id: Int64, editing: Bool = false) {
     select(.notes)
-    Task { await notes.showCard(id) }
+    Task { await notes.showCard(id, editing: editing, focus: editing ? .bodyEnd : nil) }
   }
 
 }

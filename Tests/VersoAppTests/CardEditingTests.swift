@@ -116,6 +116,38 @@ struct CardEditingTests {
     #expect(store.titleDraft == "别的")
     #expect(store.titleProblem == nil)
   }
+
+  // MARK: - N2-02
+
+  @Test func writeCardFromExcerptOpensEditWithCursorAtBodyEnd() async throws {
+    let (store, svc) = makeStore()
+    let e = await svc.seedExcerpt("原文")
+    await store.reload()
+    try await store.writeCard(from: try #require(store.selectedExcerpt), title: "新卡", body: "自己的话")
+    let id = try #require(store.selectedId)
+    #expect(store.segment == .cards)
+    #expect(store.cardMode == .edit)
+    #expect(store.takeFocus(for: id) == .bodyEnd)
+    #expect(store.bodyDraft == "自己的话")
+    #expect(store.cardDetail?.excerpts.map(\.id) == [e])
+  }
+
+  @Test func linkExistingExcerptFromCard() async throws {
+    let (store, svc) = makeStore()
+    let linked = await svc.seedExcerpt("已挂上的")
+    let free = await svc.seedExcerpt("还没挂的")
+    let card = await svc.seedCard("卡")
+    try await svc.link(excerptId: linked, cardId: card)
+    await store.showCard(card)
+    #expect(await store.searchExcerptsForCard("").map(\.id) == [free], "选择器不列已挂在这张卡片下的")
+    let e = try #require(await store.searchExcerptsForCard("还没").first)
+    await store.linkExcerptToCurrentCard(e)
+    #expect(store.cardDetail?.excerpts.map(\.id) == [linked, free], "按关联时间排列")
+    #expect(store.pendingUndo?.message == "已关联到『卡』")
+    #expect(await svc.excerptsById[free]?.status == .archived)
+  }
+
+
 }
 
 struct CardLinkSyntaxTests {

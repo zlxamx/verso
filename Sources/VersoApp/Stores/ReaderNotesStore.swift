@@ -221,7 +221,8 @@ final class ReaderNotesStore {
     defer { saving = false }
     let detail = try await service.writeCard(from: input, title: title, body: body)
     finishSelection()
-    offerOpenCard(detail.card)
+    // 建好后切到笔记页的卡片分段，打开新卡片的编辑态，光标在正文末尾（N2-02）
+    app?.openCardInNotes(detail.card.id, editing: true)
   }
 
   /// 保存成功后：清掉草稿、浮层和网页里的选区，重画高亮
@@ -248,12 +249,6 @@ final class ReaderNotesStore {
     guard let reader = app?.reader else { return }
     reader.clearSelection()
     Task { await reader.refreshHighlights() }
-  }
-
-  private func offerOpenCard(_ card: Card) {
-    app?.show("已写成卡片『\(card.title)』", action: "打开", duration: .seconds(6)) { [weak self] in
-      self?.app?.openCardInNotes(card.id)
-    }
   }
 
   /// 撞名时「打开它」
@@ -374,8 +369,8 @@ final class ReaderNotesStore {
     highlightMode = .main
     highlightCardTitle = ""
     highlightCardBody = ""
-    await reloadHighlight()
-    offerOpenCard(card)
+    closeHighlightPanel()
+    app?.openCardInNotes(card.id, editing: true)
   }
 
   func openHighlightCard(_ card: CardRef) {

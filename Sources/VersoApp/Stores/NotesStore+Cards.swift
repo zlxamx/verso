@@ -313,4 +313,15 @@ extension NotesStore {
     }
   }
 
+  /// 「+ 关联已有摘录」的选择器：搜全部摘录，去掉已经挂在这张卡片下的
+  func searchExcerptsForCard(_ q: String) async -> [Excerpt] {
+    guard let service = noteService, let cardId = cardDetail?.id, let hits = try? await service.search(.excerpts, q) else { return [] }
+    return hits.compactMap { if case .excerpt(let e) = $0, !e.cards.contains(where: { $0.id == cardId }) { e } else { nil } }
+  }
+
+  /// 把选中的摘录挂进当前卡片（与「关联卡片」同一套：摘录变已整理，Toast 可撤销）
+  func linkExcerptToCurrentCard(_ e: Excerpt) async {
+    guard let d = cardDetail else { return }
+    await link(e, to: CardRef(id: d.id, title: d.card.title))
+  }
 }

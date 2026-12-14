@@ -382,11 +382,11 @@ final class NotesStore {
     return done
   }
 
-  /// 从摘录写成卡片：建好后切到卡片分段并选中它
+  /// 从摘录写成卡片：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）
   func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
     guard let service else { return }
     let card = try await service.createCard(title: title, body: body, excerptId: e.id)
-    await showCard(card.id)
+    await showCard(card.id, editing: true, focus: .bodyEnd)
   }
 
   /// 撞名时「打开它」

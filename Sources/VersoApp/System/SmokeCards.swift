@@ -12,6 +12,7 @@ enum SmokeCards {
     guard let svc = app.env.notes, let articleId = app.reader.article?.id else { return fail("没有打开文章或没有笔记服务") }
     await cleanup(svc, articleId: articleId)
     await n201(app, svc)
+    await n202(app, svc, articleId: articleId)
     await cleanup(svc, articleId: articleId)
   }
 
@@ -77,10 +78,73 @@ enum SmokeCards {
     await notes.setCardMode(.edit)
     await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
     guard let tv2 = bodyEditor(app), tv2.window?.firstResponder === tv2, tv2.selectedRange().location == (tv2.string as NSString).length else {
-      return fail("切回编辑后光标不在正文末尾")
+      let tv = bodyEditor(app)
+      return fail("切回编辑后光标不在正文末尾（编辑器 \(tv != nil)，焦点 \(String(describing: window?.firstResponder))，选区 \(String(describing: tv?.selectedRange())) / \((tv?.string as NSString?)?.length ?? -1)）")
     }
     await snapshot(app, "edit")
     pass("编辑 / 预览切换：预览只读，切回编辑光标在正文末尾")
+  }
+
+  // MARK: - N2-02 写成卡片、卡片底部摘录
+
+  private static func n202(_ app: AppStore, _ svc: any NoteService, articleId: Int64) async {
+    let notes = app.notes
+    // 阅读页划词浮层「写成卡片」：建好后切到卡片分段的编辑态，光标在正文末尾
+    app.select(app.lastArticleScope)
+    app.list.select(articleId)
+    await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
+    try? await Task.sleep(for: .milliseconds(500))
+    guard await SmokeNotes.select(app, block: 0) != nil else { return fail("造不出选区") }
+    app.readerNotes.open(.writeCard)
+    do throws(VersoError) { try await app.readerNotes.writeCard(title: prefix + "写成卡片", body: "自己的话") } catch { return fail("写成卡片失败：\(error.message)") }
+    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "写成卡片") { return fail("浮层写成卡片后：" + failure) }
+    pass("划词浮层写成卡片：切到卡片分段、编辑态、光标在正文末尾")
+
+    // 待整理顶栏「写成卡片」
+    guard let e2 = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 待整理里的一句"), note: "SC 想法")) else {
+      return fail("建摘录失败")
+    }
+    await notes.setSegment(.inbox)
+    notes.select(e2.id)
+    do throws(VersoError) { try await notes.writeCard(from: e2, title: prefix + "从待整理", body: "") } catch { return fail("待整理写成卡片失败：\(error.message)") }
+    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "从待整理") { return fail("待整理写成卡片后：" + failure) }
+    pass("待整理顶栏写成卡片：同上")
+
+    // 卡片里「+ 关联已有摘录」：按关联时间排在后面
+    guard let cardId = notes.selectedId, let first = notes.cardDetail?.excerpts.first else { return fail("卡片里没有摘录") }
+    guard let other = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 另一篇的印证"))) else {
+      return fail("建第二条摘录失败")
+    }
+    let candidates = await notes.searchExcerptsForCard("SC 另一篇")
+    guard candidates.map(\.id) == [other.id] else { return fail("选择器没搜到摘录：\(candidates.map(\.id))") }
+    await notes.linkExcerptToCurrentCard(other)
+    await Smoke.waitUntil { notes.cardDetail?.excerpts.count == 2 }
+    guard notes.cardDetail?.excerpts.map(\.id) == [first.id, other.id] else { return fail("关联已有摘录后顺序不对") }
+    pass("卡片里关联已有摘录：按关联时间排在后面")
+
+    // 卡片分段搜索：摘录原文、想法都能找到卡片
+    for q in ["另一篇的印证", "SC 想法"] {
+      notes.query = q
+      await notes.reload()
+      guard notes.cards.contains(where: { $0.id == cardId }) else { return fail("卡片分段搜「\(q)」没找到卡片") }
+    }
+    notes.query = ""
+    await notes.reload()
+    pass("卡片分段搜索：通过摘录原文、想法找到卡片")
+  }
+
+  private static func expectEditingAtBodyEnd(_ app: AppStore, title: String) async -> String? {
+    let notes = app.notes
+    await Smoke.waitUntil { app.selection == .notes && notes.titleDraft == title }
+    await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
+    guard app.selection == .notes, notes.segment == .cards, notes.cardMode == .edit, notes.titleDraft == title else {
+      return "没有打开新卡片的编辑态（页面 \(app.selection)，分段 \(notes.segment)，模式 \(notes.cardMode)，标题 \(notes.titleDraft)）"
+    }
+    guard let tv = bodyEditor(app), tv.window?.firstResponder === tv else {
+      return "焦点不在正文（编辑器 \(bodyEditor(app) != nil)，焦点 \(String(describing: window?.firstResponder))，待放焦点 \(String(describing: notes.pendingFocus))，页面 \(app.selection)，选中 \(String(describing: notes.selectedId))，详情 \(String(describing: notes.cardDetail?.id))，编辑中 \(String(describing: notes.editingCardId))，模式 \(notes.cardMode)，窗口可见 \(window?.occlusionState.contains(.visible) ?? false)）"
+    }
+    guard tv.selectedRange().location == (tv.string as NSString).length else { return "光标不在正文末尾（\(tv.selectedRange())）" }
+    return nil
   }
 
   // MARK: - 辅助
@@ -95,8 +159,11 @@ enum SmokeCards {
     return fe
   }
 
+  /// 先走一遍布局和绘制：窗口被别的窗口完全挡住时 AppKit 会跳过绘制，SwiftUI 跟着不建新视图（同坑 30）
   private static func bodyEditor(_ app: AppStore) -> CardTextView? {
-    window?.contentView.flatMap { find($0) }
+    window?.contentView?.layoutSubtreeIfNeeded()
+    window?.displayIfNeeded()
+    return window?.contentView.flatMap { find($0) }
   }
 
   private static func find(_ v: NSView) -> CardTextView? {
