@@ -13,6 +13,8 @@ final class AppStore {
   let env: AppEnvironment
   let list: ArticleListStore
   let reader: ReaderStore
+  let notes: NotesStore
+  let readerNotes: ReaderNotesStore
   let updater = AppUpdater()
 
   // MARK: - 数据（只由观察流写入）
@@ -26,6 +28,8 @@ final class AppStore {
 
   // MARK: - 界面状态
   private(set) var selection: SidebarItem = .all
+  /// 最近一个文章范围（从笔记页「跳回原文」时回到这里）
+  private(set) var lastArticleScope: SidebarItem = .all
   /// 「只看未读」开关；在「未读」「星标」范围里不生效
   private(set) var unreadOnly = true
   var skimMode = false
@@ -75,8 +79,13 @@ final class AppStore {
       articles: env.kit?.articles, translation: coordinator,
       blockHashes: coordinator.map { t in { id in try? await t.blockHashes(id) } })
     scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
+    notes = NotesStore(service: env.notes)
+    readerNotes = ReaderNotesStore(service: env.notes)
     list.app = self
     reader.app = self
+    notes.app = self
+    readerNotes.app = self
+    wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
     Task { await self.observeAll() }
   }
@@ -102,6 +111,7 @@ final class AppStore {
       group.addTask { for await c in kit.counts.observe() { await self.apply(counts: c) } }
       group.addTask { for await s in settingsService.observe() { await self.apply(settings: s) } }
       group.addTask { for await e in self.env.events.stream() { await self.handle(e) } }
+      group.addTask { await self.observeNotes() }
     }
   }
 
@@ -161,7 +171,12 @@ final class AppStore {
   func select(_ item: SidebarItem) {
     guard item != selection else { return }
     selection = item
-    list.reload()
+    if item == .notes {
+      notes.activate()
+    } else {
+      lastArticleScope = item
+      list.reload()
+    }
   }
 
   func setUnreadOnly(_ on: Bool) {
@@ -176,6 +191,7 @@ final class AppStore {
     case .starred: "星标"
     case .folder(let id): tree.folders.first { $0.id == id }?.name ?? "文件夹"
     case .feed(let id): tree.feeds.first { $0.id == id }?.title ?? "订阅"
+    case .notes: "笔记"
     }
   }
 
@@ -282,10 +298,10 @@ final class AppStore {
   // MARK: - 全部标为已读 + 撤销
 
   func markAllRead(_ item: SidebarItem) {
-    guard let articles = env.kit?.articles else { return }
+    guard let articles = env.kit?.articles, let scope = item.scope else { return }
     Task {
       do throws(VersoError) {
-        let r = try await articles.markAllRead(item.scope)
+        let r = try await articles.markAllRead(scope)
         let restore = list.markReadLocally(in: item)
         guard r.count > 0 else { return show("没有未读的文章") }
         show("已标为已读（\(r.count) 篇）", action: "撤销", duration: .seconds(10)) {

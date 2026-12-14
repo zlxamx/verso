@@ -51,8 +51,8 @@ final class ArticleListStore {
   }
 
   private var query: ListQuery? {
-    guard let app else { return nil }
-    return ListQuery(scope: app.selection.scope, unreadOnly: app.effectiveUnreadOnly)
+    guard let app, let scope = app.selection.scope else { return nil }
+    return ListQuery(scope: scope, unreadOnly: app.effectiveUnreadOnly)
   }
 
   // MARK: - 加载
@@ -426,6 +426,7 @@ final class ArticleListStore {
     case .starred: it.isStarred
     case .feed(let id): it.feedId == id
     case .folder(let id): feeds[it.feedId]?.folderId == id
+    case .notes: false
     }
   }
 }

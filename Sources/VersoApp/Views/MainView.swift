@@ -24,18 +24,7 @@ struct MainView: View {
         )
       }
 
-      if app.skimMode {
-        ArticleListColumn(app: app, skim: true)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        ArticleListColumn(app: app, skim: false)
-          .frame(width: listWidth)
-        ColumnResizer(
-          width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
-        )
-        ReaderColumn(app: app)
-          .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-      }
+      contentColumns
     }
     .ignoresSafeArea(.all, edges: .top)
     .background(VersoPalette.bg(isDark))
@@ -67,6 +56,30 @@ struct MainView: View {
       KeyboardShortcuts.shared.mainWindow = window
       Self.configureWindow(window)
     })
+  }
+
+  /// 侧栏右边的栏：笔记页 / 速览 / 列表 + 正文
+  @ViewBuilder private var contentColumns: some View {
+    if app.selection == .notes {
+      NotesListColumn(app: app)
+        .frame(width: listWidth)
+      ColumnResizer(
+        width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
+      )
+      NoteDetailColumn(app: app)
+        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+    } else if app.skimMode {
+      ArticleListColumn(app: app, skim: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else {
+      ArticleListColumn(app: app, skim: false)
+        .frame(width: listWidth)
+      ColumnResizer(
+        width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
+      )
+      ReaderColumn(app: app)
+        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+    }
   }
 
   @ViewBuilder private var toast: some View {

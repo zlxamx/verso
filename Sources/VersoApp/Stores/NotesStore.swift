@@ -1,0 +1,499 @@
+// 笔记页（N1-04，设计方案 §4）：三段「待整理 / 卡片 / 摘录」、只搜当前分段、选中项、处理后的流转与撤销、删除分级。
+// 列表在这里预先映射成值类型行（NoteListRows 只接收值）；订阅 NoteService.observe()，任何笔记写入后重读当前列表。
+// 卡片在 Phase 1 只读预览；编辑、[[ 补全、返回栈是 Phase 2。
+
+import Foundation
+import VersoModels
+
+@MainActor
+@Observable
+final class NotesStore {
+  weak var app: AppStore?
+  private let service: (any NoteService)?
+
+  // MARK: 列表
+  private(set) var segment: NoteSegment = .inbox
+  /// 搜索框文字（改动后防抖重查）
+  var query = "" {
+    didSet { if query != oldValue { scheduleSearch() } }
+  }
+  private(set) var totals = NoteTotals(inbox: 0, cards: 0, excerpts: 0)
+  /// 当前分段的摘录（待整理 / 摘录分段）
+  private(set) var excerpts: [Excerpt] = []
+  private(set) var excerptRows: [ExcerptRowModel] = []
+  /// 当前分段的卡片（卡片分段）
+  private(set) var cards: [CardSummary] = []
+  private(set) var cardRows: [CardRowModel] = []
+  private(set) var loadedOnce = false
+  private(set) var error: String?
+  /// 最近一次查询用的搜索词（空状态「没有找到「…」」用，避免打字过程中文案闪动）
+  private(set) var searchedQuery = ""
+
+  // MARK: 选中
+  /// 摘录分段里是摘录 id，卡片分段里是卡片 id
+  private(set) var selectedId: Int64?
+  /// 选中项在列表里的位置：它从列表里消失（关联、标为已整理、删除）后，选同一位置上的那条（= 下一条，没有就上一条）
+  @ObservationIgnored private var selectedIndex = 0
+  /// 撤销后要选回的那条：等它真的出现在列表里（之前开始的重读可能还是旧数据）
+  @ObservationIgnored private var wantedId: Int64?
+  /// 卡片分段里选中卡片的详情（只读预览）
+  private(set) var cardDetail: CardDetail?
+
+  /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
+  private(set) var pendingUndo: UndoEntry?
+
+  @ObservationIgnored private var searchTask: Task<Void, Never>?
+  @ObservationIgnored private var reloadSeq = 0
+  /// 已经上屏的那次重读的序号：比它新的结果都上屏（写操作之后的每次重读拿到的都是新数据），比它旧的丢掉
+  @ObservationIgnored private var appliedSeq = 0
+
+  struct UndoEntry {
+    let message: String
+    /// 撤销；返回撤销后要重新选中的摘录 / 卡片
+    let run: () async throws(VersoError) -> Int64?
+  }
+
+  init(service: (any NoteService)?) {
+    self.service = service
+  }
+
+  var isExcerptSegment: Bool { segment != .cards }
+
+  var selectedExcerpt: Excerpt? {
+    guard isExcerptSegment, let selectedId else { return nil }
+    return excerpts.first { $0.id == selectedId }
+  }
+
+  /// 搜索框占位符带当前分段的总数（§4.2）
+  var placeholder: String { Self.placeholder(segment, totals) }
+
+  static func placeholder(_ segment: NoteSegment, _ t: NoteTotals) -> String {
+    switch segment {
+    case .inbox: "在 \(t.inbox) 条待整理中搜索"
+    case .cards: "在 \(t.cards) 张卡片中搜索"
+    case .excerpts: "在 \(t.excerpts) 条摘录中搜索"
+    }
+  }
+
+  /// 列表为空时的文案（§4.6）；不空时为 nil
+  var emptyText: String? {
+    guard loadedOnce else { return nil }
+    let isEmpty = isExcerptSegment ? excerpts.isEmpty : cards.isEmpty
+    guard isEmpty else { return nil }
+    return Self.emptyText(segment, totals: totals, query: searchedQuery)
+  }
+
+  static let neverExcerptedText = "读文章时选中打动你的句子，高亮或写下一句回应。"
+  static let noCardsText = "还没有卡片。用自己的话写下一个想法，或者从摘录开始。"
+
+  static func emptyText(_ segment: NoteSegment, totals: NoteTotals, query: String) -> String {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !q.isEmpty { return "没有找到「\(q)」。" }
+    switch segment {
+    case .inbox: return totals.excerpts == 0 ? neverExcerptedText : "没有待整理的摘录。"
+    case .excerpts: return neverExcerptedText
+    case .cards: return noCardsText
+    }
+  }
+
+  // MARK: - 进入 / 订阅
+
+  /// 切到笔记页时调用：重读总数和当前列表
+  func activate() {
+    Task { await reload() }
+  }
+
+  /// 收到 NoteService.observe() 推送的总数（AppStore.observeNotes 订阅）
+  func applyTotals(_ t: NoteTotals) { totals = t }
+
+  // MARK: - 分段与搜索
+
+  func setSegment(_ s: NoteSegment) async {
+    guard s != segment else { return }
+    segment = s
+    wantedId = nil
+    query = ""
+    searchTask?.cancel()
+    selectedId = nil
+    selectedIndex = 0
+    cardDetail = nil
+    excerpts = []
+    excerptRows = []
+    cards = []
+    cardRows = []
+    loadedOnce = false
+    await reload()
+  }
+
+  private func scheduleSearch() {
+    searchTask?.cancel()
+    searchTask = Task {
+      try? await Task.sleep(for: .milliseconds(150))
+      guard !Task.isCancelled else { return }
+      await reload()
+    }
+  }
+
+  /// 重读总数和当前分段（按搜索词）；选中项不在新列表里时按位置补选
+  func reload() async {
+    guard let service else { return }
+    reloadSeq += 1
+    let seq = reloadSeq
+    let seg = segment
+    let q = query
+    do throws(VersoError) {
+      let t = try await service.totals()
+      let hits = try await service.search(seg, q)
+      guard seq > appliedSeq, seg == segment else { return }
+      appliedSeq = seq
+      totals = t
+      apply(hits)
+      searchedQuery = q
+      error = nil
+    } catch {
+      guard seq > appliedSeq else { return }
+      self.error = error.message
+    }
+    loadedOnce = true
+    await reselect()
+  }
+
+  private func apply(_ hits: [NoteSearchHit]) {
+    let now = EpochMillis(Date().timeIntervalSince1970 * 1000)
+    excerpts = hits.compactMap { if case .excerpt(let e) = $0 { e } else { nil } }
+    cards = hits.compactMap { if case .card(let c) = $0 { c } else { nil } }
+    excerptRows = excerpts.map { ExcerptRowModel($0, now: now) }
+    cardRows = cards.map { CardRowModel($0, now: now) }
+  }
+
+  private var ids: [Int64] { isExcerptSegment ? excerpts.map(\.id) : cards.map(\.id) }
+
+  /// 选中项还在：记下位置；不在了：选同一位置的那条（下一条，没有就上一条，都没有就空）
+  private func reselect() async {
+    let ids = ids
+    if let w = wantedId, let i = ids.firstIndex(of: w) {
+      selectedId = w
+      selectedIndex = i
+      wantedId = nil
+    } else if let id = selectedId, let i = ids.firstIndex(of: id) {
+      selectedIndex = i
+    } else if ids.isEmpty {
+      selectedId = nil
+      selectedIndex = 0
+    } else {
+      let i = min(selectedId == nil ? 0 : selectedIndex, ids.count - 1)
+      selectedId = ids[i]
+      selectedIndex = i
+    }
+    await loadCardDetail()
+  }
+
+  func select(_ id: Int64?) {
+    guard id != selectedId else { return }
+    wantedId = nil
+    selectedId = id
+    if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
+    Task { await loadCardDetail() }
+  }
+
+  private func loadCardDetail() async {
+    guard segment == .cards, let id = selectedId, let service else {
+      if segment != .cards || selectedId == nil { cardDetail = nil }
+      return
+    }
+    do throws(VersoError) {
+      let d = try await service.card(id)
+      if selectedId == id { cardDetail = d }
+    } catch {
+      if selectedId == id { cardDetail = nil }
+    }
+  }
+
+  /// 切到卡片分段并选中这张卡片（写成卡片后、点高亮面板里的卡片胶囊、撞名时「打开它」）
+  func showCard(_ id: Int64) async {
+    if segment != .cards {
+      await setSegment(.cards)
+    } else if !query.isEmpty {
+      query = ""
+      searchTask?.cancel()
+      await reload()
+    }
+    if cards.contains(where: { $0.id == id }) == false { await reload() }
+    selectedId = id
+    if let i = ids.firstIndex(of: id) { selectedIndex = i }
+    await loadCardDetail()
+  }
+
+  // MARK: - 处理摘录（§4.3）
+
+  /// 待整理 → 标为已整理；已整理 → 移回待整理
+  func toggleProcessed(_ e: Excerpt) async {
+    let archive = e.status == .inbox
+    let done = await perform { (s: any NoteService) async throws(VersoError) in
+      _ = try await s.updateExcerpt(e.id, ExcerptPatch(status: archive ? .archived : .inbox))
+    }
+    guard done else { return }
+    if archive {
+      offerUndo("已标为已整理") { [service] () async throws(VersoError) -> Int64? in
+        _ = try await service?.updateExcerpt(e.id, ExcerptPatch(status: .inbox))
+        return e.id
+      }
+    } else {
+      app?.show("已移回待整理")
+    }
+    await reload()
+  }
+
+  /// 把摘录挂进卡片（可顺手写想法）；摘录变成已整理，从待整理移除
+  func link(_ e: Excerpt, to card: CardRef, note: String? = nil) async {
+    let newNote = note.flatMap { $0 == e.note ? nil : $0 }
+    let done = await perform { (s: any NoteService) async throws(VersoError) in
+      if let newNote { _ = try await s.updateExcerpt(e.id, ExcerptPatch(note: newNote)) }
+      try await s.link(excerptId: e.id, cardId: card.id)
+    }
+    guard done else { return }
+    let wasInbox = e.status == .inbox
+    let alreadyLinked = e.cards.contains { $0.id == card.id }
+    offerUndo("已关联到『\(card.title)』") { [service] () async throws(VersoError) -> Int64? in
+      guard let service else { return nil }
+      if !alreadyLinked { try await service.unlink(excerptId: e.id, cardId: card.id) }
+      if wasInbox { _ = try await service.updateExcerpt(e.id, ExcerptPatch(status: .inbox)) }
+      if newNote != nil { _ = try await service.updateExcerpt(e.id, ExcerptPatch(note: e.note)) }
+      return e.id
+    }
+    await reload()
+  }
+
+  func unlink(excerpt e: Excerpt, card: CardRef) async {
+    let done = await perform { (s: any NoteService) async throws(VersoError) in try await s.unlink(excerptId: e.id, cardId: card.id) }
+    guard done else { return }
+    let status = e.status
+    offerUndo("已解除与『\(card.title)』的关联") { [service] () async throws(VersoError) -> Int64? in
+      guard let service else { return nil }
+      try await service.link(excerptId: e.id, cardId: card.id)
+      if status == .inbox { _ = try await service.updateExcerpt(e.id, ExcerptPatch(status: .inbox)) }
+      return nil
+    }
+    await reload()
+  }
+
+  func setColor(_ e: Excerpt, _ color: HighlightColor) async {
+    guard color != e.color else { return }
+    _ = await perform { (s: any NoteService) async throws(VersoError) in _ = try await s.updateExcerpt(e.id, ExcerptPatch(color: color)) }
+    await reload()
+  }
+
+  /// 想法自动保存（停顿 500ms / 切走时由视图调用）
+  func saveNote(_ excerptId: Int64, _ note: String) async -> Bool {
+    let done = await perform { (s: any NoteService) async throws(VersoError) in _ = try await s.updateExcerpt(excerptId, ExcerptPatch(note: note)) }
+    if done, let i = excerpts.firstIndex(where: { $0.id == excerptId }) { excerpts[i].note = note }
+    return done
+  }
+
+  /// 从摘录写成卡片：建好后切到卡片分段并选中它
+  func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
+    guard let service else { return }
+    let card = try await service.createCard(title: title, body: body, excerptId: e.id)
+    await showCard(card.id)
+  }
+
+  /// 从空白新建卡片（中栏「+」、卡片列表为空时的按钮）
+  func createCard(title: String, body: String) async throws(VersoError) {
+    guard let service else { return }
+    let card = try await service.createCard(title: title, body: body, excerptId: nil)
+    await showCard(card.id)
+  }
+
+  /// 撞名时「打开它」
+  func openCard(titled title: String) async {
+    guard let service, let id = try? await service.cardId(titled: title) else { return }
+    await showCard(id)
+  }
+
+  /// 关联选择器的搜索：只搜卡片
+  func searchCards(_ q: String) async -> [CardSummary] {
+    guard let service, let hits = try? await service.search(.cards, q) else { return [] }
+    return hits.compactMap { if case .card(let c) = $0 { c } else { nil } }
+  }
+
+  // MARK: - 删除（§4.5）
+
+  enum DeleteLevel: Equatable {
+    /// 纯高亮：直接删，Toast 可撤销
+    case immediate
+    /// 带想法或已关联卡片的摘录：先确认
+    case confirmExcerpt
+    /// 卡片：先确认，写清不会连带删除什么
+    case confirmCard(title: String, excerptCount: Int)
+  }
+
+  static func deleteLevel(_ e: Excerpt) -> DeleteLevel {
+    e.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && e.cards.isEmpty ? .immediate : .confirmExcerpt
+  }
+
+  static func deleteLevel(_ c: CardDetail) -> DeleteLevel {
+    .confirmCard(title: c.card.title, excerptCount: c.excerpts.count)
+  }
+
+  static let confirmExcerptText = "删除这条摘录？你写的想法会一起删除，所在卡片里也会去掉它。"
+
+  static func confirmCardText(title: String, excerptCount: Int) -> String {
+    "删除卡片『\(title)』？挂在它下面的 \(excerptCount) 条摘录会保留；其他卡片里指向它的 [[链接]] 会变成未链接的文字。"
+  }
+
+  /// 等待确认的删除（视图据此弹确认框）
+  var confirmingDelete: DeleteLevel?
+  @ObservationIgnored private var confirmingTarget: Int64?
+
+  /// 点删除：纯高亮直接删，其余先确认
+  func requestDelete(_ e: Excerpt) async {
+    switch Self.deleteLevel(e) {
+    case .immediate: await deleteExcerpt(e)
+    default:
+      confirmingTarget = e.id
+      confirmingDelete = .confirmExcerpt
+    }
+  }
+
+  func requestDelete(_ c: CardDetail) {
+    confirmingTarget = c.id
+    confirmingDelete = Self.deleteLevel(c)
+  }
+
+  /// 确认框点了「删除」
+  func confirmDelete() async {
+    guard let level = confirmingDelete, let id = confirmingTarget else { return }
+    confirmingDelete = nil
+    confirmingTarget = nil
+    switch level {
+    case .confirmCard:
+      if await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteCard(id) }) { app?.show("已删除卡片") }
+      await reload()
+    default:
+      var target = excerpts.first { $0.id == id }
+      if target == nil { target = try? await service?.excerpt(id) }
+      if let target { await deleteExcerpt(target) }
+    }
+  }
+
+  func cancelDelete() {
+    confirmingDelete = nil
+    confirmingTarget = nil
+  }
+
+  /// 删除摘录。纯高亮可撤销：用原锚点、颜色重新建一条（新 id）；原文章已删除时无法重建，不给撤销
+  func deleteExcerpt(_ e: Excerpt) async {
+    guard await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteExcerpt(e.id) }) else { return }
+    if Self.deleteLevel(e) == .immediate, let articleId = e.articleId {
+      let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color)
+      offerUndo("已删除高亮") { [service] () async throws(VersoError) -> Int64? in
+        guard let service else { return nil }
+        let restored = try await service.createExcerpt(input)
+        if e.status == .archived { _ = try await service.updateExcerpt(restored.id, ExcerptPatch(status: .archived)) }
+        return restored.id
+      }
+    } else {
+      app?.show(Self.deleteLevel(e) == .immediate ? "已删除高亮" : "已删除摘录")
+    }
+    await reload()
+  }
+
+  // MARK: - 撤销
+
+  private func offerUndo(_ message: String, run: @escaping () async throws(VersoError) -> Int64?) {
+    pendingUndo = UndoEntry(message: message, run: run)
+    app?.show(message, action: "撤销", duration: .seconds(8)) { [weak self] in
+      Task { await self?.undo() }
+    }
+  }
+
+  func undo() async {
+    guard let u = pendingUndo else { return }
+    pendingUndo = nil
+    do throws(VersoError) {
+      if let id = try await u.run() {
+        selectedId = id
+        wantedId = id
+      }
+    } catch {
+      app?.show(error.message)
+    }
+    await reload()
+  }
+
+  // MARK: - 跳回原文（§4.3 的三种情况）
+
+  enum SourceJump: Equatable {
+    /// 原文章还在库里：打开并滚到高亮处（找不到原句时打开文章并提示）
+    case article(Int64)
+    /// 原文章已删除，有原文链接：用默认浏览器打开
+    case browser(URL)
+    /// 原文章已删除，也没有原文链接：按钮置灰
+    case unavailable
+  }
+
+  static func sourceJump(_ e: Excerpt) -> SourceJump {
+    if let id = e.articleId { return .article(id) }
+    if let s = e.sourceUrl, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") { return .browser(u) }
+    return .unavailable
+  }
+
+  static let unavailableHelp = "原文章已删除，也没有原文链接"
+
+  // MARK: - 内部
+
+  /// 执行写操作；失败时提示并返回 false
+  private func perform(_ op: (any NoteService) async throws(VersoError) -> Void) async -> Bool {
+    guard let service else { return false }
+    do throws(VersoError) {
+      try await op(service)
+      return true
+    } catch {
+      app?.show(error.message)
+      return false
+    }
+  }
+}
+
+/// 摘录列表行（待整理 / 全部摘录）：高亮色竖条 + 原文（只有译文时显示译文）+ 想法 + 来源与时间 + 已关联卡片数
+struct ExcerptRowModel: Identifiable, Equatable {
+  let id: Int64
+  let color: HighlightColor
+  let quote: String
+  /// 只有译文（原文为空）
+  let translatedOnly: Bool
+  let note: String
+  let meta: String
+  let cardCount: Int
+  let archived: Bool
+
+  init(_ e: Excerpt, now: EpochMillis) {
+    id = e.id
+    color = e.color
+    let original = e.anchor.quoteText
+    translatedOnly = original.isEmpty
+    quote = original.isEmpty ? (e.quoteTranslated ?? "") : original
+    note = e.note
+    var parts = [e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle]
+    if translatedOnly { parts.append("译文") }
+    parts.append(TimeText.relative(e.createdAt, now: now))
+    meta = parts.joined(separator: " · ")
+    cardCount = e.cards.count
+    archived = e.status == .archived
+  }
+}
+
+/// 卡片列表行：标题 + 正文前两行 + 「X 条摘录 · Y 条链接 · 更新时间」
+struct CardRowModel: Identifiable, Equatable {
+  let id: Int64
+  let title: String
+  let preview: String
+  let meta: String
+
+  init(_ c: CardSummary, now: EpochMillis) {
+    id = c.id
+    title = c.title
+    preview = c.bodyPreview
+    meta = "\(c.excerptCount) 条摘录 · \(c.linkCount) 条链接 · \(TimeText.relative(c.updatedAt, now: now))"
+  }
+}

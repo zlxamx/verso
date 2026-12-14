@@ -101,6 +101,8 @@ final class ReaderStore {
   private(set) var missingHighlightIds: [Int64] = []
   /// 按文章取要画的高亮（集成时接上笔记服务）；打开文章后自动调用
   @ObservationIgnored var highlightSource: ((Int64) async -> [HighlightAnchor])?
+  /// 从笔记库跳回原文：这篇文章打开、高亮画好后滚到这条摘录
+  @ObservationIgnored private var pendingReveal: (articleId: Int64, excerptId: Int64)?
 
   struct HighlightClick: Equatable {
     var excerptId: Int64
@@ -197,10 +199,12 @@ final class ReaderStore {
       blockHashMap = BlockHashMap(hashes)
       selection = nil
       clickedHighlight = nil
+      app?.readerNotes.articleChanged()
       lastOpenMs = millis(since: t0)
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
       await refreshHighlights()
+      await revealIfPending(id)
       await refreshEstimate(id)
       prefetchNeighbor(of: id)
       if allowAutoFullText {
@@ -507,6 +511,25 @@ final class ReaderStore {
     await bridge.scrollToHighlight(excerptId)
   }
 
+  /// 笔记库「跳回原文」：文章已打开就直接滚过去，否则等打开后再滚
+  func reveal(_ excerptId: Int64, inArticle articleId: Int64) {
+    pendingReveal = (articleId, excerptId)
+    if article?.id == articleId, loadingId == nil {
+      Task { await revealIfPending(articleId) }
+    }
+  }
+
+  private func revealIfPending(_ articleId: Int64) async {
+    guard let p = pendingReveal, p.articleId == articleId else { return }
+    pendingReveal = nil
+    // 从笔记页切回来时正文栏刚挂回窗口，等一拍布局再滚
+    try? await Task.sleep(for: .milliseconds(120))
+    guard article?.id == articleId else { return }
+    var found = false
+    if !missingHighlightIds.contains(p.excerptId) { found = await scrollToHighlight(p.excerptId) }
+    if !found { app?.show("原文已变更，找不到这段了") }
+  }
+
   /// 保存摘录后：清掉缓存的选区和网页里的选区
   func clearSelection() {
     selection = nil
@@ -548,10 +571,13 @@ final class ReaderStore {
       retryBlock(id)
     case .selectionChanged(let sel):
       selection = sel
+      app?.readerNotes.selectionChanged(sel, articleId: article?.id)
     case .selectionCleared:
       if selection != nil { selection = nil }
+      app?.readerNotes.selectionCleared()
     case .highlightClicked(let excerptId, let rect):
       clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
+      app?.readerNotes.highlightClicked(excerptId, rect: rect)
     }
   }
 }

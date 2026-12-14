@@ -104,6 +104,7 @@ struct ArticleListColumn: View {
         ) {
           app.markAllRead(app.selection)
         }
+        .disabled(app.selection.scope == nil)
       }
       .fixedSize()
     }

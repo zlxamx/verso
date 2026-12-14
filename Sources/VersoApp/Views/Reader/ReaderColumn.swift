@@ -27,6 +27,7 @@ struct ReaderColumn: View {
             .accessibilityLabel("正文")
         }
         placeholder
+        if reader.article != nil { ReaderNotesOverlay(app: app) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

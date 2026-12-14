@@ -46,6 +46,8 @@ let package = Package(
       swiftSettings: strict
     ),
     .testTarget(name: "VersoDOMTests", dependencies: ["VersoDOM"], swiftSettings: strict),
+    // 界面层 Store 的流转（NotesStore 等），用假的服务，不起窗口
+    .testTarget(name: "VersoAppTests", dependencies: ["VersoApp", "VersoModels"], swiftSettings: strict + [.defaultIsolation(MainActor.self)]),
     .testTarget(
       name: "VersoTranslationTests",
       dependencies: ["VersoTranslation", "VersoDOM", "VersoStorage", .product(name: "GRDB", package: "GRDB.swift")], swiftSettings: strict),
