@@ -486,8 +486,23 @@ struct ColumnResizer: View {
   @State private var hovered = false
   @State private var dragging = false
   @State private var startWidth: CGFloat?
+  /// 本视图压进 NSCursor 栈的调宽光标（最多一个）。拖动时分隔条比鼠标慢一帧，会反复报「移出 / 移入」，
+  /// 直接按事件 push / pop 会多压几层，松手后光标一直是调宽样式。
+  @State private var cursorPushed = false
 
   private var isDark: Bool { scheme == .dark }
+
+  /// 悬停或拖动中显示调宽光标；只在状态变化时 push / pop，保证成对
+  private func syncCursor() {
+    let want = hovered || dragging
+    if want, !cursorPushed {
+      NSCursor.resizeLeftRight.push()
+      cursorPushed = true
+    } else if !want, cursorPushed {
+      NSCursor.pop()
+      cursorPushed = false
+    }
+  }
 
   var body: some View {
     ZStack {
@@ -507,7 +522,7 @@ struct ColumnResizer: View {
     .contentShape(Rectangle().inset(by: -4))
     .onHover { isOver in
       hovered = isOver
-      if isOver { NSCursor.resizeLeftRight.push() } else if !dragging { NSCursor.pop() }
+      syncCursor()
     }
     .onTapGesture(count: 2) {
       width = defaultWidth
@@ -519,17 +534,26 @@ struct ColumnResizer: View {
           if startWidth == nil {
             startWidth = width
             dragging = true
+            syncCursor()
           }
           let raw = (startWidth ?? width) + value.translation.width
           width = min(maxWidth, max(minWidth, raw.rounded()))
         }
-        .onEnded { _ in
+        .onEnded { value in
+          // 拖到最小 / 最大宽度后鼠标已经离开分隔条，拖动中的悬停事件不可靠，按位置重新判断
+          let raw = (startWidth ?? width) + value.translation.width
+          hovered = abs(raw - width) <= 5
           startWidth = nil
           dragging = false
-          if !hovered { NSCursor.pop() }
+          syncCursor()
           UserDefaults.standard.set(Double(width), forKey: storageKey)
         }
     )
+    .onDisappear {
+      hovered = false
+      dragging = false
+      syncCursor()
+    }
     .zIndex(20)
   }
 }
