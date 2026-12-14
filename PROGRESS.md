@@ -795,3 +795,18 @@ macos/Scripts/s5-perf-check.sh
 - #15 选择器慢查询回来时已取消就丢掉；片段取第一个在正文里命中的词。
 - #16 空状态「新建卡片」按 `searchedQuery` 去空白判断，与文案一致。
 - 测试：`NotesStoreTests` +5、新增 `ReaderNotesStoreTests` 5 条（共 25 条）；`make build`、`make test`、`make test-js`（31）、`make smoke-notes`（10 项）全过。
+
+### Gemini 审查（Phase 1 存储层与桥接，11 条）处理结果（2026-12-14）
+
+修了 8 条，跳过 2 条（#8、#11），#4 按低优先级处理：
+- #1 `LiveNoteService.observe` 改用自己的串行队列（GRDB 要求 `.async(onQueue:)` 串行；并发队列上旧总数可能晚于新总数推出）。`Observation.swift` 里同样的旧写法不动。
+- #2 / #3 与界面层 #4 合成一套代次方案：`ReaderStore.contentGen`（换文章、重载正文时 +1，并立即清掉 `selection`、`clickedHighlight`、`missingHighlightIds`，让 `ReaderNotesStore` 收起浮层、作废点高亮请求）；`highlightSeq`（重画高亮在取摘录前后、画完后都核对，只认同一代里最后发起的那次）；`pendingSelectionClears`（`clearSelection()` 执行完前到达的 `selectionChanged` 丢掉，执行完再置空一次）；`ReaderNotesStore.clickSeq`（界面层 #4）。新正文的 `blockHashMap` 在 `loadArticle` 之前换上。
+- #4 `BlockHashMap` 同 hash 的段落按文中先后排序（`b2` 在 `b10` 前），`==` 稳定；只划在译文上的摘录遇到重复段落时退而取第一处（有原文的仍交给 JS 按原文和前后缀找）。新增 `BlockHashMapTests` 2 条。
+- #5 只看译文模式下，选区中间夹着看不见的原文段落时，只取第一段连续可见的原文。Vitest +1。
+- #6 入库前规范化：全是空白的原文存成空串、空白译文存成 NULL。`NoteServiceTests` +1。
+- #7 `loadArticle`、`clearSelection` 一起作废上一篇的「滚动中」状态和计时器。Vitest +1（改前这条会失败：新文章的选区要等旧计时器才上报）。
+- #8 **跳过**（触发不了）：译文 HTML 经 DOMPurify 只留 `a/strong/em/code/sup/sub`（`reader-bridge.js:75`），`.verso-zh` 里不会有 `<br>` 和块级元素；试写的用例证实 `<br>` 在入页时已被去掉。
+- #9 浮层贴的矩形先找有宽有高的行，再退回到有宽或有高的。jsdom 不算布局，没有 Vitest。
+- #10 反链片段用 `isNewline` 判断换行（`\r\n` 在 Swift 里是一个字符），返回前去掉首尾换行。`NoteServiceTests` +1。
+- #11 **跳过**（启动会话已核实）：抓全文成功后走 `load(…)`，重算 `blockHashMap` 并重画高亮。
+- 测试：`make build`、`make test`（VersoAppTests 27 条，NoteServiceTests 20 条）、`make test-js`（33）、`make smoke-notes`（10 项）全过。

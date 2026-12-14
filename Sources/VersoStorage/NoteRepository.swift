@@ -21,6 +21,9 @@ enum NoteRepository {
         arguments: [input.articleId])
     else { throw VersoError(.validation, "找不到这篇文章。", detail: "article id=\(input.articleId)") }
     let a = input.anchor
+    // 规范化后入库：全是空白的原文存成空串、空白译文存成 NULL，与 JS（normText 为空 = 只划在译文上）和 Swift 的 isEmpty 判断一致
+    let quote = a.quoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : a.quoteText
+    let translated = input.quoteTranslated.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     try db.execute(
       sql: """
         INSERT INTO excerpts (article_id, source_title, source_url, feed_title, quote_text, quote_translated, note, color, status,
@@ -29,7 +32,7 @@ enum NoteRepository {
         """,
       arguments: [
         input.articleId, src["title"] as String, src["url"] as String?, src["feed_title"] as String,
-        a.quoteText, input.quoteTranslated, input.note, input.color.rawValue,
+        quote, translated, input.note, input.color.rawValue,
         a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now
       ])
     return db.lastInsertedRowID
@@ -292,17 +295,19 @@ enum NoteRepository {
         foldASCII($0.1.trimmingCharacters(in: .whitespacesAndNewlines)) == key
       })
     else { return "" }
-    let stops: Set<Character> = ["\n", "。", "！", "？", "!", "?", "；", ";"]
+    // 换行用 isNewline 判断：Swift 里 "\r\n" 是一个字符，和 "\n" 不相等
+    let stops: Set<Character> = ["。", "！", "？", "!", "?", "；", ";"]
+    func isStop(_ ch: Character) -> Bool { ch.isNewline || stops.contains(ch) }
     var start = m.range.lowerBound
-    while start > body.startIndex, !stops.contains(body[body.index(before: start)]) { start = body.index(before: start) }
+    while start > body.startIndex, !isStop(body[body.index(before: start)]) { start = body.index(before: start) }
     var end = m.range.upperBound
-    while end < body.endIndex, !stops.contains(body[end]) { end = body.index(after: end) }
-    if end < body.endIndex, body[end] != "\n" { end = body.index(after: end) }
+    while end < body.endIndex, !isStop(body[end]) { end = body.index(after: end) }
+    if end < body.endIndex, !body[end].isNewline { end = body.index(after: end) }
     let sentence = body[start..<end]
-    guard sentence.count > 120 else { return sentence.trimmingCharacters(in: .whitespaces) }
+    guard sentence.count > 120 else { return sentence.trimmingCharacters(in: .whitespacesAndNewlines) }
     let lo = body.index(m.range.lowerBound, offsetBy: -50, limitedBy: start) ?? start
     let hi = body.index(m.range.upperBound, offsetBy: 50, limitedBy: end) ?? end
-    return (lo > start ? "…" : "") + body[lo..<hi].trimmingCharacters(in: .whitespaces) + (hi < end ? "…" : "")
+    return (lo > start ? "…" : "") + body[lo..<hi].trimmingCharacters(in: .whitespacesAndNewlines) + (hi < end ? "…" : "")
   }
 
   /// 卡片列表摘要：前两个非空行，最多 200 字符

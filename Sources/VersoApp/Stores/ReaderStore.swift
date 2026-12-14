@@ -101,6 +101,12 @@ final class ReaderStore {
   private(set) var missingHighlightIds: [Int64] = []
   /// 按文章取要画的高亮（集成时接上笔记服务）；打开文章后自动调用
   @ObservationIgnored var highlightSource: ((Int64) async -> [HighlightAnchor])?
+  /// 正文代次：换文章、重载正文（抓全文、刷新换正文）时 +1。之前发起的重画高亮、点高亮请求、选区上报都按它作废
+  @ObservationIgnored private(set) var contentGen = 0
+  /// 重画高亮的请求序号：只认同一代里最后发起的那次
+  @ObservationIgnored private var highlightSeq = 0
+  /// 还没执行完的 clearSelection()：这期间到达的 selectionChanged 是清除之前排进来的，丢掉
+  @ObservationIgnored private var pendingSelectionClears = 0
   /// 从笔记库跳回原文：这篇文章打开、高亮画好后滚到这条摘录
   @ObservationIgnored private var pendingReveal: (articleId: Int64, excerptId: Int64)?
 
@@ -145,6 +151,7 @@ final class ReaderStore {
     error = nil
     headerSticky = false
     scrollPercent = 0
+    beginNewContent()
     guard let id else {
       article = nil
       loadingId = nil
@@ -192,14 +199,13 @@ final class ReaderStore {
       let payload = ReaderBridge.LoadPayload(
         articleId: a.id, segmentedHtml: v.segmentedHtml, blocks: v.blocks, running: v.status == .running, mode: mode.rawValue,
         lang: v.counts.total > 0 ? "en" : "zh", header: header(for: a, titleZh: v.titleZh))
+      // 网页内容要换了：先作废旧的高亮、选区、点高亮状态，并换上新正文的段落 hash
+      beginNewContent()
+      blockHashMap = BlockHashMap(hashes)
       await bridge.loadArticle(payload)
       guard !Task.isCancelled else { return }
       article = a
       loadingId = nil
-      blockHashMap = BlockHashMap(hashes)
-      selection = nil
-      clickedHighlight = nil
-      app?.readerNotes.articleChanged()
       lastOpenMs = millis(since: t0)
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
@@ -505,16 +511,28 @@ final class ReaderStore {
   /// 按 highlightSource 重画当前文章的高亮：打开文章后自动调用；摘录增删改后也调用
   func refreshHighlights() async {
     guard let a = article, let highlightSource else { return }
+    highlightSeq += 1
+    let seq = highlightSeq
+    let gen = contentGen
     let anchors = await highlightSource(a.id)
-    guard article?.id == a.id else { return }
-    await setHighlights(anchors)
+    guard seq == highlightSeq, gen == contentGen, article?.id == a.id else { return }
+    await setHighlights(anchors, seq: seq, gen: gen)
   }
 
-  /// 把 hash 版锚点换成当前段落 id 交给阅读页画；记下找不到原句的摘录
-  func setHighlights(_ anchors: [HighlightAnchor]) async {
-    let id = article?.id
+  /// 把 hash 版锚点换成当前段落 id 交给阅读页画；记下找不到原句的摘录（被更新的请求或换了正文时作废）
+  private func setHighlights(_ anchors: [HighlightAnchor], seq: Int, gen: Int) async {
     let missing = await bridge.setHighlights(anchors.map { blockHashMap.highlight($0) })
-    if article?.id == id { missingHighlightIds = missing }
+    guard seq == highlightSeq, gen == contentGen else { return }
+    missingHighlightIds = missing
+  }
+
+  /// 换文章 / 重载正文：代次 +1，立即清掉选区、点到的高亮、找不到的列表，浮层与高亮面板一起收起
+  private func beginNewContent() {
+    contentGen += 1
+    selection = nil
+    clickedHighlight = nil
+    missingHighlightIds = []
+    app?.readerNotes.articleChanged()
   }
 
   /// 从笔记库跳回原文：滚到高亮处并脉冲；当前文章里找不到返回 false
@@ -550,7 +568,12 @@ final class ReaderStore {
   /// 保存摘录后：清掉缓存的选区和网页里的选区
   func clearSelection() {
     selection = nil
-    Task { await bridge.clearSelection() }
+    pendingSelectionClears += 1
+    Task {
+      await bridge.clearSelection()
+      pendingSelectionClears -= 1
+      selection = nil
+    }
   }
 
   func scrollPage(up: Bool) {
@@ -587,6 +610,8 @@ final class ReaderStore {
     case .retryBlock(let id):
       retryBlock(id)
     case .selectionChanged(let sel):
+      // 清选区还没执行完时到达的，是清除之前排进来的旧上报
+      guard pendingSelectionClears == 0 else { return }
       selection = sel
       app?.readerNotes.selectionChanged(sel, articleId: article?.id)
     case .selectionCleared:

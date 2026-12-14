@@ -1,6 +1,7 @@
 // NoteService 的实现（设计方案 §5）：每个写操作一个事务，任何一步出错整体回滚；SQL 与双链规则在 NoteRepository。
 
 public import VersoModels
+import Dispatch
 import GRDB
 
 public struct LiveNoteService: NoteService {
@@ -142,9 +143,11 @@ public struct LiveNoteService: NoteService {
     let observation = ValueObservation.tracking(
       regions: [Table("excerpts"), Table("cards"), Table("card_excerpts"), Table("card_links")], fetch: NoteRepository.totals)
     let writer = db.writer
+    // GRDB 要求 .async(onQueue:) 用串行队列：并发队列上回调会乱序，旧总数可能晚于新总数推出去
+    let queue = DispatchQueue(label: "verso.notes.observe", qos: .userInitiated)
     return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
       let cancellable = observation.start(
-        in: writer, scheduling: .async(onQueue: .global(qos: .userInitiated)),
+        in: writer, scheduling: .async(onQueue: queue),
         onError: { _ in continuation.finish() },
         onChange: { continuation.yield($0) })
       continuation.onTermination = { _ in cancellable.cancel() }

@@ -343,3 +343,25 @@ struct ReaderNotesStoreTests {
     #expect(rn.highlight?.cards.map(\.id) == [cardId], "面板里的关联不会被晚到的保存覆盖")
   }
 }
+
+@MainActor
+struct BlockHashMapTests {
+  private func anchor(_ quote: String, hash: String) -> HighlightAnchor {
+    HighlightAnchor(
+      excerptId: 1, color: "yellow", hasNote: false, quoteText: quote, prefixText: "", suffixText: "", startBlockHash: hash, startOffset: nil,
+      endBlockHash: hash, endOffset: nil)
+  }
+
+  @Test func equalityIsDeterministicWithDuplicateParagraphs() {
+    let ids = Dictionary(uniqueKeysWithValues: (0..<40).map { ("b\($0)", $0 % 3 == 0 ? "dup" : "h\($0)") })
+    for _ in 0..<20 { #expect(BlockHashMap(ids) == BlockHashMap(ids)) }
+    #expect(BlockHashMap(ids).firstBlockId(ofHash: "dup") == "b0")
+  }
+
+  @Test func duplicateHashOnlyFallsBackForTranslationOnlyExcerpts() {
+    let map = BlockHashMap(["b10": "dup", "b2": "dup", "b3": "u"])
+    #expect(map.highlight(anchor("quote", hash: "dup")).startBlockId == nil, "有原文：交给 JS 按原文和前后缀找")
+    #expect(map.highlight(anchor("", hash: "dup")).startBlockId == "b2", "只有译文：取文中第一处")
+    #expect(map.highlight(anchor("quote", hash: "u")).startBlockId == "b3")
+  }
+}

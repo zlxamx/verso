@@ -1121,7 +1121,9 @@
     var r = null
     try {
       var rects = range.getClientRects ? range.getClientRects() : []
-      for (var i = rects.length - 1; i >= 0 && !r; i--) if (rects[i].width > 0 || rects[i].height > 0) r = rects[i]
+      // 先找有宽有高的行：三击选整段时末尾常多一个落在下一段行首的零宽矩形，不能贴着它放
+      for (var i = rects.length - 1; i >= 0 && !r; i--) if (rects[i].width > 0 && rects[i].height > 0) r = rects[i]
+      for (var j = rects.length - 1; j >= 0 && !r; j--) if (rects[j].width > 0 || rects[j].height > 0) r = rects[j]
       if (!r && range.getBoundingClientRect) r = range.getBoundingClientRect()
     } catch (e) {}
     return rectOf(r)
@@ -1144,6 +1146,14 @@
     // 去掉首尾空白；只看译文模式下首尾落在看不见的原文上的部分也去掉（选区只剩译文时走下面的译文分支）
     while (s < e && (m.text.charAt(s) === ' ' || hiddenOriginalAt(m, s))) s++
     while (e > s && (m.text.charAt(e - 1) === ' ' || hiddenOriginalAt(m, e - 1))) e--
+    // 中间夹着看不见的原文（只看译文模式下已译的段落）：只取第一段连续可见的原文，不带上屏幕上看不到的字
+    for (var h = s; h < e; h++) {
+      if (hiddenOriginalAt(m, h)) {
+        e = h
+        while (e > s && m.text.charAt(e - 1) === ' ') e--
+        break
+      }
+    }
     if (e > s) {
       var sb = blockAt(m, s)
       var eb = blockAt(m, e - 1)
@@ -1206,6 +1216,13 @@
       return
     }
     selTimer = setTimeout(reportSelection, SEL_DEBOUNCE_MS)
+  }
+
+  /** 换文章、清选区时：上一篇滚动留下的「滚动中」状态和计时器一起作废 */
+  function clearSelScroll() {
+    clearTimeout(selScrollTimer)
+    selScrollTimer = 0
+    selScrolling = false
   }
 
   /** 滚动开始时收起浮层，停下来且选区还在时重新上报 */
@@ -1496,6 +1513,7 @@
       hlItems.clear()
       clearTimeout(selTimer)
       selTimer = 0
+      clearSelScroll()
       if (selReported) {
         selReported = false
         post({ type: 'selectionCleared' })
@@ -1615,6 +1633,7 @@
     clearSelection: function () {
       clearTimeout(selTimer)
       selTimer = 0
+      clearSelScroll()
       selReported = false
       var sel = window.getSelection ? window.getSelection() : null
       if (sel) sel.removeAllRanges()
