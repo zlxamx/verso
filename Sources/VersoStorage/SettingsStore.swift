@@ -33,6 +33,7 @@ public enum SettingsCodec {
     if let v = en("readerLineHeight", ReaderLineHeight.self) { s.readerLineHeight = v }
     if let v = bool("sidebarShowUnreadCount") { s.sidebarShowUnreadCount = v }
     if let v = bool("hideReadFeeds") { s.hideReadFeeds = v }
+    if let v = en("feedSortOrder", FeedSortOrder.self) { s.feedSortOrder = v }
     if let v = bool("showDockBadge") { s.showDockBadge = v }
     if let v = bool("launchAtLogin") { s.launchAtLogin = v }
     if let v = bool("reduceMotion") { s.reduceMotion = v }
@@ -76,6 +77,7 @@ public enum SettingsCodec {
     put("readerLineHeight", old.readerLineHeight, new.readerLineHeight, new.readerLineHeight.rawValue)
     put("sidebarShowUnreadCount", old.sidebarShowUnreadCount, new.sidebarShowUnreadCount, new.sidebarShowUnreadCount)
     put("hideReadFeeds", old.hideReadFeeds, new.hideReadFeeds, new.hideReadFeeds)
+    put("feedSortOrder", old.feedSortOrder, new.feedSortOrder, new.feedSortOrder.rawValue)
     put("showDockBadge", old.showDockBadge, new.showDockBadge, new.showDockBadge)
     put("launchAtLogin", old.launchAtLogin, new.launchAtLogin, new.launchAtLogin)
     put("reduceMotion", old.reduceMotion, new.reduceMotion, new.reduceMotion)

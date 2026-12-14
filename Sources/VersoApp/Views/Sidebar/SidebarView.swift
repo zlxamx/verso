@@ -211,6 +211,7 @@ private struct SubscriptionsHeader: View {
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(VersoPalette.faint(isDark))
       Spacer()
+      FeedSortMenu(app: app)
       VersoIconButton(systemImage: "folder.badge.plus", helpText: "新建文件夹", size: 24, iconSize: 13) {
         app.creatingFolder = true
       }
@@ -229,6 +230,48 @@ private struct SubscriptionsHeader: View {
       return true
     } isTargeted: { targeted = $0 }
     .help("把订阅拖到这里可以移出文件夹")
+  }
+}
+
+/// 订阅源在文件夹内的排序方式（文件夹本身的顺序不变）
+private struct FeedSortMenu: View {
+  let app: AppStore
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovered = false
+
+  private var isDark: Bool { scheme == .dark }
+  private var order: Binding<FeedSortOrder> {
+    Binding(get: { app.settings.feedSortOrder }, set: { v in app.updateSettings { $0.feedSortOrder = v } })
+  }
+
+  var body: some View {
+    Menu {
+      Picker("订阅排序", selection: order) {
+        ForEach(FeedSortOrder.allCases, id: \.self) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.inline)
+      .labelsHidden()
+      if app.settings.feedSortOrder == .mostRead {
+        Divider()
+        Text("按最近 60 天读过的篇数，每天更新一次")
+      }
+    } label: {
+      Image(systemName: "arrow.up.arrow.down")
+        .font(.system(size: 12, weight: .regular))
+        .foregroundStyle(hovered ? VersoPalette.ink(isDark) : VersoPalette.muted(isDark))
+        .frame(width: 24, height: 24)
+        .background(
+          RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(hovered ? VersoPalette.sel(isDark).opacity(0.65) : .clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .frame(width: 24, height: 24)
+    .onHover { hovered = $0 }
+    .help("订阅排序：\(app.settings.feedSortOrder.title)")
+    .accessibilityLabel("订阅排序")
   }
 }
 

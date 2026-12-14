@@ -182,6 +182,39 @@ public struct ArticleRepository: Sendable {
     }
   }
 
+  // MARK: - 阅读记录（侧栏「最常读」排序）
+
+  /// 记下文章最近一次被打开的时间；同一篇反复打开只更新时间。文章已被删除时什么也不做
+  public func recordOpen(_ id: Int64, at now: EpochMillis) throws(VersoError) {
+    try wrap("记录打开") {
+      try db.writer.write {
+        try $0.execute(
+          sql: """
+            INSERT INTO article_opens (article_id, opened_at) SELECT id, ? FROM articles WHERE id = ?
+            ON CONFLICT(article_id) DO UPDATE SET opened_at = excluded.opened_at
+            """,
+          arguments: [now, id])
+      }
+    }
+  }
+
+  /// 每个源自 since 以来打开过几篇（翻译过的再多算 1），没有记录的源不在结果里
+  public func readingScores(since: EpochMillis) throws(VersoError) -> [Int64: Int] {
+    try wrap("读取阅读记录") {
+      try db.writer.read { db in
+        let rows = try Row.fetchAll(
+          db,
+          sql: """
+            SELECT a.feed_id, COUNT(*) + SUM(a.translation_state != 'none') AS score
+            FROM article_opens o JOIN articles a ON a.id = o.article_id
+            WHERE o.opened_at >= ? GROUP BY a.feed_id
+            """,
+          arguments: [since])
+        return Dictionary(uniqueKeysWithValues: rows.map { (row: Row) -> (Int64, Int) in (row["feed_id"], row["score"]) })
+      }
+    }
+  }
+
   // MARK: - 刷新入库
 
   /// refresh.ts 的入库事务：源已被删就什么也不做；更新源信息、INSERT OR IGNORE 新文章、正文进冷表、清理播客

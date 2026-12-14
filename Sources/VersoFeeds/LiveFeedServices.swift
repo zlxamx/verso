@@ -113,6 +113,10 @@ public actor LiveArticleService: ArticleService {
   public nonisolated func get(_ id: Int64) async throws(VersoError) -> Article { try repo.get(id) }
   public nonisolated func markRead(_ ids: [Int64], _ read: Bool) async throws(VersoError) { try repo.setRead(ids, read) }
   public nonisolated func star(_ id: Int64, _ starred: Bool) async throws(VersoError) { try repo.star(id, starred) }
+  public nonisolated func recordOpen(_ id: Int64) async throws(VersoError) { try repo.recordOpen(id, at: clock.now()) }
+  public nonisolated func readingScores(days: Int) async throws(VersoError) -> [Int64: Int] {
+    try repo.readingScores(since: clock.now() - EpochMillis(days) * 86_400_000)
+  }
 
   public func markAllRead(_ scope: Scope) async throws(VersoError) -> (count: Int, undoToken: String) {
     let now = clock.now()

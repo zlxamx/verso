@@ -1,8 +1,8 @@
-// 由脚本从 src/main/db/migrations.ts 逐字复制（契约 §6.1：v1、v2 冻结，不能改）。
-// MigrationTests 会把这里和 TS 源文件逐字节比对。
+// v1、v2 由脚本从 src/main/db/migrations.ts 逐字复制（契约 §6.1：冻结，不能改）。
+// MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2]
+  static let all: [String] = [v1, v2, v3]
 
   static let v1 = #"""
 
@@ -119,5 +119,20 @@ enum Migrations {
     UPDATE articles SET content_html = '' WHERE id = NEW.id;
   END;
   
+"""#
+
+  /// v3：记录每篇文章最近一次被打开的时间，用于侧栏「最常读」排序。新表，不改已有表。
+  static let v3 = #"""
+  CREATE TABLE article_opens (
+    article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    opened_at  INTEGER NOT NULL
+  );
+  CREATE INDEX idx_article_opens_at ON article_opens (opened_at);
+
+  -- 老库回填：翻译过、加过星标的文章都算真读过，升级当天「最常读」就有依据
+  INSERT OR IGNORE INTO article_opens (article_id, opened_at)
+  SELECT article_id, MAX(created_at) FROM translations GROUP BY article_id;
+  INSERT OR IGNORE INTO article_opens (article_id, opened_at)
+  SELECT id, fetched_at FROM articles WHERE is_starred = 1;
 """#
 }

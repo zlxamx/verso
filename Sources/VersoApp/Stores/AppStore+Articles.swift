@@ -13,6 +13,7 @@ extension AppStore {
   }
 
   func openArticleExternal(_ id: Int64) {
+    noteRead(id)
     withArticle(id) { [weak self] a in self?.openExternal(a.url) }
   }
 

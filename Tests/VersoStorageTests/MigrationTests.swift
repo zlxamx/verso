@@ -36,14 +36,17 @@ struct MigrationTests {
     var objects: [SchemaObject]
   }
 
-  @Test("S1-01：新建空库的表结构与 Electron 版（openDb）逐字相同")
+  @Test("S1-01：新建空库里 v1、v2 的表结构与 Electron 版（openDb）逐字相同；v3 起只多出新增的表和索引")
   func newDatabaseSchema() throws {
     let golden = try JSONDecoder().decode(SchemaGolden.self, from: Data(contentsOf: StoragePaths.golden.appending(path: "schema/schema.json")))
     let path = StoragePaths.tempDB()
     defer { try? FileManager.default.removeItem(atPath: path) }
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == golden.userVersion)
-    #expect(try schema(db) == golden.objects)
+    #expect(golden.userVersion == 2)
+    #expect(try db.userVersion() == Migrations.all.count)
+    let objects = try schema(db)
+    #expect(objects.filter { golden.objects.map(\.name).contains($0.name) } == golden.objects)
+    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == ["article_opens", "idx_article_opens_at"])
     // 不能有 GRDB 自己的迁移表
     #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
   }
@@ -67,7 +70,7 @@ struct MigrationTests {
     let db = try LibraryDatabase.open(path: path)
     #expect(try db.userVersion() == Migrations.all.count)
     let tables = try db.writer.read { try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") }
-    #expect(tables == ["article_bodies", "articles", "feeds", "folders", "settings", "translations", "usage_log"])
+    #expect(tables == ["article_bodies", "article_opens", "articles", "feeds", "folders", "settings", "translations", "usage_log"])
     try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name) VALUES ('x')") }
     // 再打开一次：不重跑迁移（重跑 v1 会因为表已存在而失败），数据还在
     let again = try LibraryDatabase.open(path: path)
@@ -90,7 +93,7 @@ struct MigrationTests {
     }
   }
 
-  @Test("S1-02：v1 老库升级到 v2：正文搬进冷表，其他数据不变，结构与新建库相同")
+  @Test("S1-02：v1 老库升级到最新：正文搬进冷表，其他数据不变，结构与新建库相同")
   func upgradeFromV1() throws {
     let path = StoragePaths.tempDB()
     defer { try? FileManager.default.removeItem(atPath: path) }
@@ -106,7 +109,7 @@ struct MigrationTests {
       }
     }
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == 2)
+    #expect(try db.userVersion() == Migrations.all.count)
     let fresh = try LibraryDatabase.inMemory()
     #expect(try schema(db) == schema(fresh))
     try db.writer.read { db in

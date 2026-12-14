@@ -374,6 +374,19 @@ public enum Theme: String, Codable, Sendable, CaseIterable { case system, light,
 public enum AccentColor: String, Codable, Sendable, CaseIterable { case blue, orange, teal, purple, pink, amber, slate }
 public enum ReaderFont: String, Codable, Sendable, CaseIterable { case sans, serif }
 public enum ReaderLineHeight: String, Codable, Sendable, CaseIterable { case compact, normal, relaxed }
+/// 侧栏订阅源在各自文件夹内的排序；文件夹本身的顺序不变
+public enum FeedSortOrder: String, Codable, Sendable, CaseIterable {
+  case added, name
+  case mostRead = "most-read"
+
+  public var title: String {
+    switch self {
+    case .added: "添加顺序"
+    case .name: "名称"
+    case .mostRead: "最常读"
+    }
+  }
+}
 
 /// 可自定义的单键快捷键（主窗口、不在输入框时生效）。空格 / Esc / Enter 固定不可改。
 public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
@@ -433,6 +446,7 @@ public struct Settings: Equatable, Sendable {
   public var readerLineHeight: ReaderLineHeight = .normal
   public var sidebarShowUnreadCount = true
   public var hideReadFeeds = false
+  public var feedSortOrder: FeedSortOrder = .added
   public var showDockBadge = true
   public var launchAtLogin = false
   public var reduceMotion = false

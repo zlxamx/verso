@@ -20,6 +20,9 @@ final class AppStore {
   private(set) var counts = Counts(unread: 0, starred: 0, byFeed: [:], byFolder: [:])
   private(set) var treeLoaded = false
   private(set) var settings = VersoModels.Settings()
+  /// 「最常读」排序用的阅读分：只在启动、每天第一次刷新、切到「最常读」时更新，当天侧栏位置不跳
+  private(set) var readingScores: [Int64: Int] = [:]
+  @ObservationIgnored private var readingScoresDay: Date?
 
   // MARK: - 界面状态
   private(set) var selection: SidebarItem = .all
@@ -121,6 +124,26 @@ final class AppStore {
     reader.applyAppearance(s)
     DockBadge.update(unread: counts.unread, enabled: s.showDockBadge)
     if old.refreshIntervalMin != s.refreshIntervalMin || !scheduleStarted { applySchedule(s) }
+    if s.feedSortOrder == .mostRead { updateReadingScores(force: old.feedSortOrder != .mostRead) }
+  }
+
+  /// 只在「最常读」时取；同一天不重算，除非刚切到「最常读」（force）
+  func updateReadingScores(force: Bool = false) {
+    guard settings.feedSortOrder == .mostRead, let articles = env.kit?.articles else { return }
+    let day = Calendar.current.startOfDay(for: Date())
+    guard force || readingScoresDay != day else { return }
+    readingScoresDay = day
+    Task {
+      do throws(VersoError) { readingScores = try await articles.readingScores(days: 60) } catch { Log.error("读取阅读记录失败：\(error.message)") }
+    }
+  }
+
+  /// 文章被真正读到：停留几秒，或翻译 / 加星标 / 浏览器打开。失败不打扰用户
+  func noteRead(_ id: Int64) {
+    guard let articles = env.kit?.articles else { return }
+    Task {
+      do throws(VersoError) { try await articles.recordOpen(id) } catch { Log.error("记录打开失败：\(error.message)") }
+    }
   }
 
   func updateSettings(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) {
@@ -227,6 +250,7 @@ final class AppStore {
     case .refreshDone(let summary):
       refreshDoneCount += 1
       refreshing = nil
+      updateReadingScores()
       list.mergeNewArticles()
       reader.refreshIfBodyChanged()
       let manual = manualRefresh

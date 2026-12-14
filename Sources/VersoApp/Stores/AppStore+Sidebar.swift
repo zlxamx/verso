@@ -19,9 +19,33 @@ extension AppStore {
     !hideRead || unread(feed: f) > 0 || selection == .feed(f.id)
   }
 
+  /// 只在文件夹内部排序；同分时按名称，再按添加顺序，保证每次结果一样
+  private func sorted(_ feeds: [Feed]) -> [Feed] {
+    func byName(_ a: Feed, _ b: Feed) -> Bool {
+      let r = a.title.localizedStandardCompare(b.title)
+      return r == .orderedSame ? false : r == .orderedAscending
+    }
+    switch settings.feedSortOrder {
+    case .added: return feeds
+    case .name: return stableSorted(feeds, byName)
+    case .mostRead:
+      return stableSorted(feeds) { a, b in
+        let sa = readingScores[a.id] ?? 0, sb = readingScores[b.id] ?? 0
+        return sa != sb ? sa > sb : byName(a, b)
+      }
+    }
+  }
+
+  /// 比较相等的保持原来的添加顺序
+  private func stableSorted(_ feeds: [Feed], _ less: (Feed, Feed) -> Bool) -> [Feed] {
+    feeds.enumerated().sorted { x, y in
+      less(x.element, y.element) || (!less(y.element, x.element) && x.offset < y.offset)
+    }.map(\.element)
+  }
+
   var sidebarFolders: [FolderRowModel] {
     tree.folders.compactMap { folder in
-      let all = tree.feeds.filter { $0.folderId == folder.id }
+      let all = sorted(tree.feeds.filter { $0.folderId == folder.id })
       let children = all.filter(visible).map(row)
       let unread = counts.byFolder[folder.id] ?? folder.unread
       if hideRead, children.isEmpty, unread <= 0, selection != .folder(folder.id), renamingFolder != folder.id { return nil }
@@ -30,7 +54,7 @@ extension AppStore {
   }
 
   var looseFeeds: [FeedRowModel] {
-    tree.feeds.filter { $0.folderId == nil && visible($0) }.map(row)
+    sorted(tree.feeds.filter { $0.folderId == nil && visible($0) }).map(row)
   }
 
   func folder(_ id: Int64) -> Folder? { tree.folders.first { $0.id == id } }

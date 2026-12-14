@@ -76,6 +76,10 @@ public protocol ArticleService: Sendable {
   func undo(_ token: String) async throws(VersoError)
   func star(_ id: Int64, _ starred: Bool) async throws(VersoError)
   func fetchFullText(_ id: Int64) async throws(VersoError) -> Article
+  /// 文章被真正读到（停留几秒，或翻译 / 星标 / 浏览器打开）时调用，供「最常读」排序
+  func recordOpen(_ id: Int64) async throws(VersoError)
+  /// 每个源最近 days 天的阅读分（打开篇数，翻译过的多算 1）
+  func readingScores(days: Int) async throws(VersoError) -> [Int64: Int]
 }
 
 /// §2.4

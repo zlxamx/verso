@@ -392,6 +392,7 @@ final class ArticleListStore {
 
   func setStarred(_ id: Int64, _ starred: Bool) {
     patch(id, starred: starred)
+    if starred { app?.noteRead(id) }
     guard let articles else { return }
     Task {
       do throws(VersoError) { try await articles.star(id, starred) } catch { app?.show(error.message) }

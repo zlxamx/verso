@@ -65,6 +65,8 @@ final class ReaderStore {
   /// 最近一次打开的耗时（S2-16 记录）
   private(set) var lastOpenMs: Double?
   private var openTask: Task<Void, Never>?
+  /// 打开后停留够久才算读过（j / k 扫过去的不算）
+  @ObservationIgnored private var dwellTask: Task<Void, Never>?
   @ObservationIgnored private var prefetchTask: Task<Void, Never>?
   @ObservationIgnored private var autoFullTextTask: Task<Void, Never>?
   /// 本次会话已自动尝试过抓全文的文章（articleId → feedId），避免反复失败造成重复请求
@@ -110,6 +112,7 @@ final class ReaderStore {
   func open(_ id: Int64?) {
     stopIfLeaving(for: id)
     openTask?.cancel()
+    dwellTask?.cancel()
     prefetchTask?.cancel()
     autoFullTextTask?.cancel()
     autoFullTextTask = nil
@@ -123,6 +126,14 @@ final class ReaderStore {
     }
     loadingId = id
     openTask = Task { await load(id, markRead: true) }
+  }
+
+  private func noteReadAfterDwell(_ id: Int64) {
+    dwellTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(4))
+      guard !Task.isCancelled else { return }
+      self?.app?.noteRead(id)
+    }
   }
 
   /// 切走时正在翻译：停止，已翻好的段落保留（S3-10）
@@ -159,6 +170,7 @@ final class ReaderStore {
       article = a
       loadingId = nil
       lastOpenMs = millis(since: t0)
+      if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
       await refreshEstimate(id)
       prefetchNeighbor(of: id)
@@ -304,6 +316,7 @@ final class ReaderStore {
     guard let a = article, let translation else { return }
     banner = nil
     firstDoneBlockId = nil
+    app?.noteRead(a.id)
     Task {
       let ids = await bridge.visibleBlockIds()
       do throws(VersoError) {
