@@ -284,6 +284,51 @@ struct NoteServiceTests {
     #expect(try await env.notes.card(again.id).backlinks.map(\.sourceCardId) == [a.id])
   }
 
+  // MARK: - N2-03 验收（§6）
+
+  @Test("N2-03：改名后所有引用处的 [[旧标题]]（含大小写不同）都变成新标题，反链不丢，预览里仍解析到这张卡片")
+  func n203RenameKeepsLinks() async throws {
+    let env = try await Env()
+    let target = try await env.card("Spaced Repetition")
+    let a = try await env.card("A", "先看 [[Spaced Repetition]]，再看 [[spaced repetition]]。")
+    let b = try await env.card("B", "[[SPACED REPETITION]]")
+    _ = try await env.notes.saveCard(target.id, title: "间隔重复", body: "")
+    for id in [a.id, b.id] {
+      let d = try await env.notes.card(id)
+      #expect(!d.card.body.localizedCaseInsensitiveContains("spaced"))
+      #expect(d.links == [CardRef(id: target.id, title: "间隔重复")])
+      #expect(CardLinkSyntax.previewInline(d.card.body, links: d.links).contains("(verso-card://\(target.id))"))
+    }
+    #expect(try await env.notes.card(a.id).card.body == "先看 [[间隔重复]]，再看 [[间隔重复]]。")
+    #expect(Set(try await env.notes.card(target.id).backlinks.map(\.sourceCardId)) == [a.id, b.id])
+  }
+
+  @Test("N2-03：先写 [[还没有的卡]]、再建这张卡，反链里立刻出现，写链接的那张预览也解析到它")
+  func n203DanglingThenCreate() async throws {
+    let env = try await Env()
+    let a = try await env.card("A", "以后展开：[[还没有的卡]]")
+    let before = try await env.notes.card(a.id)
+    #expect(CardLinkSyntax.previewInline(before.card.body, links: before.links).contains("verso-card-new:"), "建卡前是悬空链接")
+    let created = try await env.card("还没有的卡")
+    #expect(try await env.notes.card(created.id).backlinks.map(\.sourceCardId) == [a.id])
+    let after = try await env.notes.card(a.id)
+    #expect(after.links.map(\.id) == [created.id])
+    #expect(CardLinkSyntax.previewInline(after.card.body, links: after.links).contains("(verso-card://\(created.id))"))
+  }
+
+  @Test("N2-03：删除卡片后，引用它的卡片正文不变，预览里显示为悬空链接")
+  func n203DeleteLeavesDangling() async throws {
+    let env = try await Env()
+    let target = try await env.card("要删的卡")
+    let a = try await env.card("A", "参见 [[要删的卡]]。")
+    try await env.notes.deleteCard(target.id)
+    let d = try await env.notes.card(a.id)
+    #expect(d.card.body == "参见 [[要删的卡]]。")
+    #expect(d.links.isEmpty)
+    let md = CardLinkSyntax.previewInline(d.card.body, links: d.links)
+    #expect(md == "参见 [要删的卡](\(CardLinkSyntax.url(.newCard("要删的卡")).absoluteString))。")
+  }
+
   // MARK: - 关联
 
   @Test("关联：摘录变已整理、离开待整理；解除关联不改状态；卡片详情按关联时间排列；摘录上看得到所属卡片")

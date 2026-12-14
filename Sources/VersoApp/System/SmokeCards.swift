@@ -13,6 +13,7 @@ enum SmokeCards {
     await cleanup(svc, articleId: articleId)
     await n201(app, svc)
     await n202(app, svc, articleId: articleId)
+    await n203(app, svc)
     await cleanup(svc, articleId: articleId)
   }
 
@@ -145,6 +146,85 @@ enum SmokeCards {
     }
     guard tv.selectedRange().location == (tv.string as NSString).length else { return "光标不在正文末尾（\(tv.selectedRange())）" }
     return nil
+  }
+
+  // MARK: - N2-03 双链
+
+  private static func n203(_ app: AppStore, _ svc: any NoteService) async {
+    let notes = app.notes
+    guard let idA = try? await svc.cardId(titled: prefix + "卡片甲"), let idB = try? await svc.cardId(titled: prefix + "卡片乙") else {
+      return fail("找不到卡片甲、乙")
+    }
+    await notes.showCard(idB, editing: true, focus: .bodyEnd)
+    await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
+    guard let tv = bodyEditor(app) else { return fail("卡片乙没有编辑器") }
+    // 输入 [[ 弹出补全，↩ 插入 [[标题]]
+    tv.insertText("见 [[" + prefix + "卡片", replacementRange: tv.selectedRange())
+    try? await Task.sleep(for: .milliseconds(200))
+    await snapshot(app, "completion")
+    press(125, "\u{F701}")  // ↓：候选里切一下再切回来（只有一张时停在原处）
+    press(126, "\u{F700}")
+    press(36, "\r")
+    try? await Task.sleep(for: .milliseconds(200))
+    guard tv.string.hasSuffix("见 [[" + prefix + "卡片甲]]") else { return fail("↩ 没有插入 [[标题]]：「\(tv.string)」") }
+    // Esc 关掉补全后 ↩ 是换行
+    tv.insertText("，以及 [[sc·卡片甲]] 和 [[" + prefix + "悬空]] [[不补", replacementRange: tv.selectedRange())
+    press(53, "\u{1B}")
+    press(36, "\r")
+    try? await Task.sleep(for: .milliseconds(200))
+    guard tv.string.hasSuffix("[[不补\n") else { return fail("Esc 关掉补全后 ↩ 不是换行：「\(tv.string.suffix(20))」") }
+    pass("[[ 补全：↓↑ 选择、↩ 插入 [[标题]]，Esc 关闭后 ↩ 换行")
+
+    // 预览：能解析的是链接、悬空的是淡色链接；点双链跳转、返回栈
+    await notes.setCardMode(.preview)
+    await Smoke.waitUntil { notes.cardMode == .preview && notes.cardDetail?.links.isEmpty == false }
+    guard notes.cardMode == .preview, let d = notes.cardDetail, d.links.map(\.id) == [idA] else {
+      return fail("没进预览或双链没解析（\(String(describing: notes.cardDetail?.links))）")
+    }
+    await snapshot(app, "links")
+    let md = CardLinkSyntax.previewInline(notes.bodyDraft, links: d.links)
+    guard md.contains("[\(prefix)卡片甲](verso-card://\(idA))"), md.contains("[sc·卡片甲](verso-card://\(idA))"), md.contains("verso-card-new:") else {
+      return fail("预览改写不对：\(md.suffix(160))")
+    }
+    if !notes.backStack.isEmpty { return fail("直接打开的卡片不该有返回") }
+    notes.openCardLink(CardLinkSyntax.url(.card(idA)))
+    await Smoke.waitUntil { notes.selectedId == idA && notes.cardDetail?.id == idA }
+    guard notes.backStack == [idB], notes.cardDetail?.backlinks.map(\.sourceCardId) == [idB] else {
+      return fail("点双链后返回栈 / 反链不对（\(notes.backStack)，\(String(describing: notes.cardDetail?.backlinks.map(\.sourceCardId)))）")
+    }
+    await snapshot(app, "backlinks")
+    await notes.followLink(to: idB)
+    guard notes.selectedId == idB, notes.backStack == [idB, idA] else { return fail("点反链没进返回栈") }
+    await notes.goBack()
+    await notes.goBack()
+    guard notes.selectedId == idB, notes.backStack.isEmpty else { return fail("返回没有回到卡片乙") }
+    pass("预览双链：跳转、反链直达、返回栈")
+
+    // 改名同步（含大小写不同的写法），反链不丢
+    await notes.showCard(idA, editing: true)
+    notes.titleEdited(prefix + "卡片丙")
+    await notes.commitTitle()
+    guard let bodyB = try? await svc.card(idB).card.body, !bodyB.contains("卡片甲"), bodyB.components(separatedBy: "[[" + prefix + "卡片丙]]").count == 3,
+      (try? await svc.card(idA))?.backlinks.map(\.sourceCardId) == [idB]
+    else { return fail("改名没有同步引用处") }
+    pass("改名后引用处的 [[旧标题]]（含大小写不同）都换成新标题，反链不丢")
+
+    // 悬空链接：点击以它为标题新建卡片，反链立刻出现
+    await notes.showCard(idB)
+    notes.openCardLink(CardLinkSyntax.url(.newCard(prefix + "悬空")))
+    await Smoke.waitUntil { notes.titleDraft == prefix + "悬空" && notes.cardDetail?.card.title == prefix + "悬空" }
+    guard notes.cardMode == .edit, notes.backStack == [idB], notes.cardDetail?.backlinks.map(\.sourceCardId) == [idB] else {
+      return fail("点悬空链接没有新建卡片（\(notes.titleDraft)，\(notes.cardMode)，\(notes.backStack)）")
+    }
+    pass("点悬空链接：以它为标题新建卡片、进编辑态，反链立刻出现")
+
+    // 删卡后引用处正文不变，预览里变回悬空
+    let before = try? await svc.card(idB).card.body
+    try? await svc.deleteCard(idA)
+    guard let after = try? await svc.card(idB), after.card.body == before, !after.links.contains(where: { $0.id == idA }),
+      CardLinkSyntax.previewInline(after.card.body, links: after.links).contains("verso-card-new:")
+    else { return fail("删卡后引用处变了或没有变成悬空") }
+    pass("删卡后引用它的正文不变，预览里显示为悬空链接")
   }
 
   // MARK: - 辅助

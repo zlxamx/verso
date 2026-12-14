@@ -147,7 +147,66 @@ struct CardEditingTests {
     #expect(await svc.excerptsById[free]?.status == .archived)
   }
 
+  // MARK: - N2-03
 
+  @Test func followLinksBuildBackStackAndListSelectionClearsIt() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("A", body: "去 [[B]]")
+    let b = await svc.seedCard("B", body: "去 [[C]]")
+    let c = await svc.seedCard("C")
+    await store.showCard(a)
+    #expect(store.backStack.isEmpty, "从列表直接打开：没有返回")
+    #expect(store.openCardLink(CardLinkSyntax.url(.card(b))))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(store.selectedId == b)
+    await store.followLink(to: c)
+    #expect(store.backStack == [a, b])
+    await store.goBack()
+    #expect(store.selectedId == b)
+    #expect(store.backStack == [a])
+    store.select(c)
+    #expect(store.backStack.isEmpty)
+  }
+
+  @Test func goBackSkipsDeletedCards() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("A")
+    let b = await svc.seedCard("B")
+    let c = await svc.seedCard("C")
+    await store.showCard(a)
+    await store.followLink(to: b)
+    await store.followLink(to: c)
+    try await svc.deleteCard(b)
+    await store.reload()
+    await store.goBack()
+    #expect(store.selectedId == a)
+    #expect(store.backStack.isEmpty)
+  }
+
+  @Test func danglingLinkCreatesCardInEditMode() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("A", body: "以后写 [[还没有的卡]]")
+    await store.showCard(a)
+    #expect(store.openCardLink(CardLinkSyntax.url(.newCard("还没有的卡"))))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(store.titleDraft == "还没有的卡")
+    #expect(store.cardMode == .edit)
+    #expect(store.backStack == [a])
+    #expect(await svc.cardsById.count == 2)
+    #expect(store.openCardLink(URL(string: "https://example.com")!) == false, "别的链接交给系统")
+  }
+
+  @Test func completionCreatesBlankCardWithoutLeaving() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("A")
+    _ = await svc.seedCard("输出倒逼输入")
+    await store.showCard(a, editing: true)
+    #expect(store.linkSuggestions("输出").map(\.title) == ["输出倒逼输入"])
+    #expect(store.linkSuggestions("").map(\.id).contains(a) == false, "不链接自己")
+    #expect(await store.createCardForLink(" 新想法 ") == "新想法")
+    #expect(store.selectedId == a)
+    #expect(store.linkSuggestions("新").map(\.title) == ["新想法"])
+  }
 }
 
 struct CardLinkSyntaxTests {
