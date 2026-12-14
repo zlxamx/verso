@@ -23,7 +23,7 @@ struct ExcerptDetailView: View {
             ColorSwatches(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
           }
           .padding(.top, 12)
-          ExcerptNoteEditor(notes: app.notes, excerpt: excerpt).padding(.top, 28)
+          ExcerptNoteEditor(notes: app.notes).padding(.top, 28)
           LinkedCardsSection(app: app, excerpt: excerpt).padding(.top, 28)
         }
         .frame(maxWidth: 620, alignment: .leading)
@@ -90,7 +90,7 @@ private struct ExcerptToolbar: View {
       },
       onWriteCard: { title in
         picking = false
-        openWriter(title: title, body: pickerNote == excerpt.note ? "" : pickerNote)
+        openWriter(title: title, body: pickerNote == app.notes.noteDraft ? "" : pickerNote)
       },
       onCancel: { picking = false })
       .padding(4)
@@ -113,7 +113,7 @@ private struct ExcerptToolbar: View {
 
   private func openPicker() {
     pickerQuery = ""
-    pickerNote = excerpt.note
+    pickerNote = notes.noteDraft
     picking = true
   }
 
@@ -155,14 +155,9 @@ struct ExcerptQuoteBlock: View {
   }
 }
 
-/// 我的想法：停顿 500ms 自动保存，切到别的摘录或离开时立即保存
+/// 我的想法：草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）
 private struct ExcerptNoteEditor: View {
   let notes: NotesStore
-  let excerpt: Excerpt
-  @State private var text = ""
-  @State private var loadedId: Int64?
-  @State private var saved = false
-  @State private var saver = Debouncer()
   @FocusState private var focused: Bool
   @Environment(\.colorScheme) private var scheme
 
@@ -172,28 +167,14 @@ private struct ExcerptNoteEditor: View {
       HStack {
         Text("我的想法").fontWeight(.semibold).foregroundStyle(VersoPalette.muted(dark))
         Spacer()
-        Text(saved ? "已自动保存" : "自动保存").foregroundStyle(VersoPalette.faint(dark))
+        Text(notes.noteSaved ? "已自动保存" : "自动保存").foregroundStyle(VersoPalette.faint(dark))
       }
       .font(.system(size: 12))
-      NoteTextEditor(text: $text, placeholder: "写下你的回应…", minLines: 3, maxHeight: 400, fontSize: 14, focus: $focused)
+      NoteTextEditor(
+        text: Binding(get: { notes.noteDraft }, set: { notes.noteEdited($0) }), placeholder: "写下你的回应…", minLines: 3,
+        maxHeight: 400, fontSize: 14, focus: $focused)
     }
-    .onAppear(perform: load)
-    .onChange(of: excerpt.id) { _, _ in
-      saver.flush()
-      load()
-    }
-    .onChange(of: text) { _, new in
-      guard loadedId == excerpt.id, new != excerpt.note else { return }
-      let id = excerpt.id
-      saver.schedule { Task { saved = await notes.saveNote(id, new) || saved } }
-    }
-    .onDisappear { saver.flush() }
-  }
-
-  private func load() {
-    loadedId = excerpt.id
-    text = excerpt.note
-    saved = false
+    .onDisappear { notes.noteSaver.flushSoon() }
   }
 }
 
@@ -273,9 +254,13 @@ struct FlowLayout: Layout {
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     for row in arrange(bounds.width, subviews) {
       for (i, x) in row.items {
-        subviews[i].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + row.y), proposal: .unspecified)
+        subviews[i].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + row.y), proposal: Self.proposal(bounds.width))
       }
     }
+  }
+
+  private static func proposal(_ width: CGFloat) -> ProposedViewSize {
+    ProposedViewSize(width: width.isFinite ? width : nil, height: nil)
   }
 
   private struct Row {
@@ -288,7 +273,8 @@ struct FlowLayout: Layout {
   private func arrange(_ maxWidth: CGFloat, _ subviews: Subviews) -> [Row] {
     var rows = [Row()]
     for (i, v) in subviews.enumerated() {
-      let s = v.sizeThatFits(.unspecified)
+      // 按可用宽度量：长标题的胶囊在这里截断，不撑破面板
+      let s = v.sizeThatFits(Self.proposal(maxWidth))
       if !rows[rows.count - 1].items.isEmpty, rows[rows.count - 1].width + spacing + s.width > maxWidth {
         let last = rows[rows.count - 1]
         rows.append(Row(y: last.y + last.height + spacing))

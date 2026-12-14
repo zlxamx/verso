@@ -363,6 +363,25 @@ struct NoteServiceTests {
     #expect(try await env.notes.excerpts(.cards).isEmpty)
   }
 
+  @Test("入库前规范化：全是空白的原文存成空串，空白译文存成 NULL")
+  func excerptNormalization() async throws {
+    let env = try await Env()
+    let zh = try await env.notes.createExcerpt(
+      NewExcerpt(articleId: env.articles[0], anchor: ExcerptAnchor(quoteText: "  \n "), quoteTranslated: "译文"))
+    #expect(zh.anchor.quoteText == "" && zh.quoteTranslated == "译文")
+    let en = try await env.notes.createExcerpt(NewExcerpt(articleId: env.articles[0], anchor: ExcerptAnchor(quoteText: "a quote"), quoteTranslated: "  "))
+    #expect(en.quoteTranslated == nil)
+    #expect(try await env.db.writer.read { try Bool.fetchOne($0, sql: "SELECT quote_translated IS NULL FROM excerpts WHERE id = ?", arguments: [en.id]) } == true)
+  }
+
+  @Test("反链片段在 \\r\\n 换行处截断，不带换行符")
+  func backlinkSnippetCRLF() async throws {
+    let env = try await Env()
+    let b = try await env.card("B")
+    _ = try await env.card("A", "第一行\r\n这里提到 [[B]] 的一行\r\n第三行")
+    #expect(try await env.notes.card(b.id).backlinks.first?.snippet == "这里提到 [[B]] 的一行")
+  }
+
   @Test("卡片列表摘要取前两个非空行")
   func cardPreview() async throws {
     let env = try await Env()

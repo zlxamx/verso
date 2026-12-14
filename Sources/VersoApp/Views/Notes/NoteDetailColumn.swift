@@ -13,7 +13,8 @@ struct NoteDetailColumn: View {
   var body: some View {
     Group {
       if let e = notes.selectedExcerpt {
-        ExcerptDetailView(app: app, excerpt: e)
+        // 换一条摘录就整个重建（顶栏弹出框里的表单不会带到下一条）
+        ExcerptDetailView(app: app, excerpt: e).id(e.id)
       } else if notes.segment == .cards, let d = notes.cardDetail, d.id == notes.selectedId {
         CardPreviewView(app: app, detail: d)
       } else {
@@ -29,7 +30,7 @@ struct NoteDetailColumn: View {
       Button("删除", role: .destructive) { Task { await notes.confirmDelete() } }
       Button("取消", role: .cancel) { notes.cancelDelete() }
     } message: { level in
-      Text(Self.split(Self.text(level)).message)
+      Text(NotesStore.confirmText(level).message)
     }
   }
 
@@ -37,20 +38,7 @@ struct NoteDetailColumn: View {
     Binding(get: { notes.confirmingDelete != nil }, set: { if !$0 { notes.cancelDelete() } })
   }
 
-  private var alertTitle: String { notes.confirmingDelete.map { Self.split(Self.text($0)).title } ?? "" }
-
-  static func text(_ level: NotesStore.DeleteLevel) -> String {
-    switch level {
-    case .confirmCard(let title, let n): NotesStore.confirmCardText(title: title, excerptCount: n)
-    default: NotesStore.confirmExcerptText
-    }
-  }
-
-  /// 「删除这条摘录？你写的想法……」拆成确认框的标题（问句）和说明
-  static func split(_ s: String) -> (title: String, message: String) {
-    guard let r = s.firstIndex(of: "？") else { return (s, "") }
-    return (String(s[...r]), String(s[s.index(after: r)...]))
-  }
+  private var alertTitle: String { notes.confirmingDelete.map { NotesStore.confirmText($0).title } ?? "" }
 }
 
 /// 摘录、卡片的日期：今天 14:32 / 昨天 / 12 月 9 日 / 2025 年 3 月 1 日

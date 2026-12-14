@@ -1,6 +1,6 @@
 // 阅读页划词浮层与高亮面板（N1-03，设计方案 §3.2，视觉稿 Main.dc.html）：原生 SwiftUI 叠在正文栏上，
 // 位置来自 JS 上报的矩形（视口 CSS 像素 = WKWebView 坐标，正文栏里 WebView 铺满），默认在选区下方，贴底时翻到上方。
-// 收起：Esc、点正文其他处、在正文上滚动（本地事件监视器按命中的视图判断）、换文章。
+// 收起：Esc、在窗口里点浮层以外的任何地方（正文、侧栏、列表、顶栏）、在正文上滚动、换文章。
 
 import AppKit
 import SwiftUI
@@ -23,15 +23,22 @@ struct ReaderNotesOverlay: View {
           SelectionPopover(app: app)
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { selectionSize = $0 }
+            // 在 offset 里面量：offset 不改外层量到的布局位置
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.selectionFrame = $0 }
             .offset(Self.place(sel.rect.cgRect, size: selectionSize, in: geo.size))
+            .onDisappear { monitor.selectionFrame = .null }
         }
         if rn.highlight != nil, let r = rn.highlightRect {
           HighlightPanel(app: app)
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { panelSize = $0 }
+            // 在 offset 里面量：offset 不改外层量到的布局位置
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.panelFrame = $0 }
             .offset(Self.place(r.cgRect, size: panelSize, in: geo.size))
+            .onDisappear { monitor.panelFrame = .null }
         }
       }
+      .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.containerFrame = $0 }
     }
     .onChange(of: rn.hasOverlay, initial: true) { _, on in
       if on {
@@ -40,22 +47,24 @@ struct ReaderNotesOverlay: View {
         monitor.stop()
       }
     }
+    .onAppear { rn.overlayMonitor = monitor }
     .onDisappear { monitor.stop() }
-    .alert("删除这条摘录？", isPresented: Bindable(rn).confirmDelete) {
+    .alert(NotesStore.confirmText(.confirmExcerpt).title, isPresented: Bindable(rn).confirmDelete) {
       Button("删除", role: .destructive) { Task { await rn.deleteHighlight(confirmed: true) } }
       Button("取消", role: .cancel) {}
     } message: {
-      Text(NoteDetailColumn.split(NotesStore.confirmExcerptText).message)
+      Text(NotesStore.confirmText(.confirmExcerpt).message)
     }
   }
 
-  /// 选区下方 8pt；放不下就翻到选区上方；左右不出界
+  /// 选区下方 8pt；放不下就翻到选区上方；上下都放不下时贴着底边（面板比正文栏还高时贴顶）；左右不出界
   static func place(_ anchor: CGRect, size: CGSize, in box: CGSize) -> CGSize {
     let margin: CGFloat = 12
     let x = min(max(margin, anchor.minX), max(margin, box.width - size.width - margin))
     var y = anchor.maxY + 8
-    if y + size.height > box.height - margin, anchor.minY - 8 - size.height >= margin {
-      y = anchor.minY - 8 - size.height
+    if y + size.height > box.height - margin {
+      let above = anchor.minY - 8 - size.height
+      y = above >= margin ? above : box.height - margin - size.height
     }
     return CGSize(width: x, height: max(margin, y))
   }
@@ -229,27 +238,51 @@ private struct HighlightMain: View {
   }
 }
 
-/// 浮层显示期间：在正文（WKWebView）上按下鼠标或滚动 → 收起。点在浮层自己身上的不算
+/// 浮层显示期间：在主窗口里按下鼠标、且不在浮层自己身上 → 收起；在正文（WKWebView）上滚动 → 收起。
+/// 浮层的位置用 SwiftUI 的 .global 坐标（窗口内容区左上角为原点）记下，和事件坐标（左下角为原点）换算后比较。
 @MainActor
 final class OutsideEventMonitor {
-  private var token: Any?
+  private nonisolated(unsafe) var token: Any?
+  var selectionFrame = CGRect.null
+  var panelFrame = CGRect.null
+  /// 浮层容器（= 正文栏里 WebView 的区域），smoke 用它核对坐标换算
+  var containerFrame = CGRect.null
 
   func start(webView: WKWebView, onOutside: @escaping () -> Void) {
     stop()
-    token = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel]) { [weak webView] event in
+    token = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel]) { [weak self, weak webView] event in
       nonisolated(unsafe) let e = event
       MainActor.assumeIsolated {
-        guard let webView, let win = webView.window, e.window === win,
-          let hit = win.contentView?.hitTest(e.locationInWindow), hit.isDescendant(of: webView)
-        else { return }
-        onOutside()
+        guard let self, let webView, let win = webView.window, e.window === win else { return }
+        if e.type == .scrollWheel {
+          guard let hit = win.contentView?.hitTest(e.locationInWindow), hit.isDescendant(of: webView) else { return }
+          onOutside()
+        } else if !self.isOnOverlay(e.locationInWindow, in: win) {
+          onOutside()
+        }
       }
       return event
     }
   }
 
+  /// 事件坐标（窗口左下角原点）换成内容区左上角原点
+  static func topLeft(_ p: CGPoint, in win: NSWindow) -> CGPoint {
+    guard let content = win.contentView else { return p }
+    let q = content.convert(p, from: nil)
+    return content.isFlipped ? q : CGPoint(x: q.x, y: content.bounds.height - q.y)
+  }
+
+  func isOnOverlay(_ p: CGPoint, in win: NSWindow) -> Bool {
+    let q = Self.topLeft(p, in: win)
+    return selectionFrame.contains(q) || panelFrame.contains(q)
+  }
+
   func stop() {
     if let token { NSEvent.removeMonitor(token) }
     token = nil
+  }
+
+  deinit {
+    if let token { NSEvent.removeMonitor(token) }
   }
 }

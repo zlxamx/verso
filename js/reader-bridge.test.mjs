@@ -676,6 +676,33 @@ describe('reader-bridge.js', () => {
       expect(article(ctx).querySelector('.katex mark, pre mark')).toBeNull()
     })
 
+    it('只看译文模式下，选区中间夹着看不见的原文段落时，只取第一段连续可见的原文', () => {
+      const ctx = setup()
+      load(ctx, '<p data-block-id="b0">Alpha shown</p><p data-block-id="b1">Bravo hidden</p><p data-block-id="b2">Charlie shown</p>')
+      ctx.reader.applyBlock('b1', { status: 'done', html: '第二段' }, false)
+      ctx.reader.setMode('zh')
+      select(ctx, block(ctx, 'b0'), 'Alpha', block(ctx, 'b2'), 'Charlie')
+      const p = ctx.reader.selectionPayload()
+      expect(p.quoteText).toBe('Alpha shown')
+      expect(p.quoteText).not.toContain('Bravo')
+      expect(p).toMatchObject({ startBlockId: 'b0', endBlockId: 'b0' })
+    })
+
+    it('换文章、清选区时作废上一篇的「滚动中」状态：新文章的选区照常防抖上报，旧计时器不再上报', async () => {
+      const ctx = setup()
+      load(ctx, '<p data-block-id="b0">Alpha beta gamma.</p>')
+      const fire = () => ctx.document.dispatchEvent(new ctx.window.Event('selectionchange'))
+      ctx.document.dispatchEvent(new ctx.window.Event('scroll'))
+      load(ctx, '<p data-block-id="b0">Delta epsilon.</p>')
+      ctx.posted.length = 0
+      select(ctx, block(ctx, 'b0'), 'epsilon')
+      fire()
+      await wait(170)
+      expect(ctx.posted.filter((m) => m.type === 'selectionChanged').map((m) => m.quoteText)).toEqual(['epsilon'])
+      await wait(150)
+      expect(ctx.posted.filter((m) => m.type === 'selectionChanged').length).toBe(1)
+    })
+
     it('selectionchange 防抖后上报；收起、滚动时发 selectionCleared；头部选区不上报', async () => {
       const ctx = setup()
       load(ctx, '<p data-block-id="b0">Alpha beta gamma.</p>', {

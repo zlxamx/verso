@@ -24,6 +24,15 @@ struct BlockHashMap: Equatable {
   init(_ hashById: [String: String] = [:]) {
     self.hashById = hashById
     for (id, hash) in hashById { idsByHash[hash, default: []].append(id) }
+    // 字典遍历无序：同 hash 的段落按文中先后排好（b2 在 b10 前），== 和「取第一个」才确定
+    for k in idsByHash.keys { idsByHash[k]?.sort(by: Self.documentOrder) }
+  }
+
+  static func documentOrder(_ a: String, _ b: String) -> Bool {
+    switch (Int(a.dropFirst()), Int(b.dropFirst())) {
+    case let (x?, y?): x < y
+    default: a < b
+    }
   }
 
   /// 上报 / 存库用：当前段落 id → hash
@@ -37,10 +46,17 @@ struct BlockHashMap: Equatable {
     return ids[0]
   }
 
+  /// 第一个内容是这个 hash 的段落（只划在译文上的摘录没有原文可找，重复段落时退而取第一处）
+  func firstBlockId(ofHash hash: String?) -> String? {
+    hash.flatMap { idsByHash[$0]?.first }
+  }
+
   func highlight(_ a: HighlightAnchor) -> ReaderBridge.Highlight {
-    ReaderBridge.Highlight(
+    let translatedOnly = a.quoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let lookup: (String?) -> String? = translatedOnly ? firstBlockId(ofHash:) : blockId(ofHash:)
+    return ReaderBridge.Highlight(
       excerptId: a.excerptId, color: a.color, hasNote: a.hasNote, quoteText: a.quoteText, prefixText: a.prefixText,
-      suffixText: a.suffixText, startBlockId: blockId(ofHash: a.startBlockHash), startOffset: a.startOffset,
-      endBlockId: blockId(ofHash: a.endBlockHash), endOffset: a.endOffset)
+      suffixText: a.suffixText, startBlockId: lookup(a.startBlockHash), startOffset: a.startOffset,
+      endBlockId: lookup(a.endBlockHash), endOffset: a.endOffset)
   }
 }

@@ -774,3 +774,39 @@ macos/Scripts/s5-perf-check.sh
 - 撤销的 Toast 显示 8 秒。
 
 **没能在真实界面里确认的（需要手动点一次）**：浮层和面板的实际样子（smoke 截图把 WebView 快照盖在整个正文区上，看不到原生浮层；笔记页截图正常）；鼠标拖选、双击、Shift+方向键弹出浮层（走的是 N1-02 已测的 `selectionchange`）；中文输入法在记想法框里组字；选择器的 `↑↓` / `Tab` / `↩`；贴底时翻到上方；抓全文后高亮仍在原句上（锚点机制 N1-02 已测，这里没在界面里抓一次）。
+
+### Gemini 审查（Phase 1 界面层，16 条）处理结果（2026-12-14）
+
+修了 14 条、部分修 1 条（#6）、跳过 1 条（#7）：
+- #1 面板按键监视器：只处理面板所在窗口的按键，窗口挂着确认框（SwiftUI alert 是 sheet）或有模态窗口时放行；闭包每次刷新都换成最新的。点外收起改为「在主窗口里按下鼠标且不在浮层上」（侧栏、列表、顶栏都算），在正文上滚动仍收起；浮层位置用 `.global` 坐标记下，`make smoke-notes` 新增一项核对它和 WebView 的真实位置一致（这项当场查出量位置放在 `.offset` 外面会量错）。
+- #2 `Debouncer` 加 `cancel()`、可等待的 `flush()`；删回已保存的内容时丢掉排队的保存（笔记页和高亮面板两处）。
+- #3 笔记页「我的想法」草稿和自动保存收进 `NotesStore`：删除分级按未存的想法判断，确认删除时作废排队的保存；关联卡片用选择器里的想法并作废排队的保存；外面改了想法（关联、撤销）且没有待存内容时输入框跟着刷新；「已自动保存」只对当前这条生效。
+- #4 点高亮加请求序号（关面板、换文章、新划选区、再点别的都作废旧请求）；再点同一条只更新位置不抹掉正在写的想法；换一条时先等上一条的想法存完并重置子面板字段；删除前作废排队保存，关联前等保存完成。
+- #5 撤销返回的摘录 id 只在摘录分段里用来选中。
+- #6 自动抓全文：打开文章后马上要自动抓全文时先不报「找不到」，抓完重画后（或抓取失败后）再判定。**跳过**「跳回原文时切到 .all」：文章列表的 `selectedId` 只由 `select()` 改，重读不会冲掉，阅读页独立打开文章；只是列表里可能看不到这一行。
+- #7 **跳过**（与代码不符）：纯译文摘录必须交给 JS，JS 不画行内高亮，但记下段落锚点，`scrollToHighlight` 会滚到该段并返回 true；只有段落本身不在了才报找不到。在 Swift 里过滤掉反而会让跳回原文失效。
+- #8 确认框标题和说明分开给（`NotesStore.confirmText`），不再按「？」拆字符串。
+- #9 上下都放不下时面板贴底（比正文栏还高时贴顶）。
+- #10 阅读页删除纯高亮的撤销恢复已整理状态；关联卡片第二步失败时删掉刚建的摘录；写成卡片期间禁用工具条。
+- #11 右栏摘录详情按摘录 id 重建（弹出框里的表单不会带到下一条）。
+- #12 重读的出错分支同样按序号和分段丢弃旧结果；卡片详情加请求序号。
+- #13 胶囊按可用宽度量和放，长标题截断。
+- #14 点外监视器弱引用自己，`deinit` 里移除。
+- #15 选择器慢查询回来时已取消就丢掉；片段取第一个在正文里命中的词。
+- #16 空状态「新建卡片」按 `searchedQuery` 去空白判断，与文案一致。
+- 测试：`NotesStoreTests` +5、新增 `ReaderNotesStoreTests` 5 条（共 25 条）；`make build`、`make test`、`make test-js`（31）、`make smoke-notes`（10 项）全过。
+
+### Gemini 审查（Phase 1 存储层与桥接，11 条）处理结果（2026-12-14）
+
+修了 8 条，跳过 2 条（#8、#11），#4 按低优先级处理：
+- #1 `LiveNoteService.observe` 改用自己的串行队列（GRDB 要求 `.async(onQueue:)` 串行；并发队列上旧总数可能晚于新总数推出）。`Observation.swift` 里同样的旧写法不动。
+- #2 / #3 与界面层 #4 合成一套代次方案：`ReaderStore.contentGen`（换文章、重载正文时 +1，并立即清掉 `selection`、`clickedHighlight`、`missingHighlightIds`，让 `ReaderNotesStore` 收起浮层、作废点高亮请求）；`highlightSeq`（重画高亮在取摘录前后、画完后都核对，只认同一代里最后发起的那次）；`pendingSelectionClears`（`clearSelection()` 执行完前到达的 `selectionChanged` 丢掉，执行完再置空一次）；`ReaderNotesStore.clickSeq`（界面层 #4）。新正文的 `blockHashMap` 在 `loadArticle` 之前换上。
+- #4 `BlockHashMap` 同 hash 的段落按文中先后排序（`b2` 在 `b10` 前），`==` 稳定；只划在译文上的摘录遇到重复段落时退而取第一处（有原文的仍交给 JS 按原文和前后缀找）。新增 `BlockHashMapTests` 2 条。
+- #5 只看译文模式下，选区中间夹着看不见的原文段落时，只取第一段连续可见的原文。Vitest +1。
+- #6 入库前规范化：全是空白的原文存成空串、空白译文存成 NULL。`NoteServiceTests` +1。
+- #7 `loadArticle`、`clearSelection` 一起作废上一篇的「滚动中」状态和计时器。Vitest +1（改前这条会失败：新文章的选区要等旧计时器才上报）。
+- #8 **跳过**（触发不了）：译文 HTML 经 DOMPurify 只留 `a/strong/em/code/sup/sub`（`reader-bridge.js:75`），`.verso-zh` 里不会有 `<br>` 和块级元素；试写的用例证实 `<br>` 在入页时已被去掉。
+- #9 浮层贴的矩形先找有宽有高的行，再退回到有宽或有高的。jsdom 不算布局，没有 Vitest。
+- #10 反链片段用 `isNewline` 判断换行（`\r\n` 在 Swift 里是一个字符），返回前去掉首尾换行。`NoteServiceTests` +1。
+- #11 **跳过**（启动会话已核实）：抓全文成功后走 `load(…)`，重算 `blockHashMap` 并重画高亮。
+- 测试：`make build`、`make test`（VersoAppTests 27 条，NoteServiceTests 20 条）、`make test-js`（33）、`make smoke-notes`（10 项）全过。

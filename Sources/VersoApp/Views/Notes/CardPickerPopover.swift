@@ -42,7 +42,10 @@ struct CardPickerPanel: View {
     .task(id: query) {
       try? await Task.sleep(for: .milliseconds(80))
       guard !Task.isCancelled else { return }
-      results = Array(await search(query).prefix(8))
+      let found = Array(await search(query).prefix(8))
+      // 慢查询回来时用户已经接着输入了：丢掉
+      guard !Task.isCancelled else { return }
+      results = found
       highlighted = min(highlighted, max(0, rowCount - 1))
     }
     .onChange(of: query) { _, _ in highlighted = 0 }
@@ -182,7 +185,8 @@ private struct PickerCardRow: View {
   private func subtitle(_ dark: Bool) -> AttributedString {
     let lowerTitle = card.title.lowercased()
     let titleHit = !terms.isEmpty && terms.allSatisfy { lowerTitle.contains($0.lowercased()) }
-    if !titleHit, let t = terms.first, let r = card.bodyPreview.range(of: t, options: .caseInsensitive) {
+    // 片段取第一个在正文里命中的词（多词搜索时首词可能只命中标题）
+    if !titleHit, let r = terms.lazy.compactMap({ card.bodyPreview.range(of: $0, options: .caseInsensitive) }).first {
       let start = card.bodyPreview.index(r.lowerBound, offsetBy: -12, limitedBy: card.bodyPreview.startIndex) ?? card.bodyPreview.startIndex
       let snippet = (start > card.bodyPreview.startIndex ? "……" : "") + card.bodyPreview[start...].replacingOccurrences(of: "\n", with: " ")
       return Self.marked(snippet, terms, accent.color(dark: dark))
