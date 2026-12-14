@@ -192,9 +192,12 @@ private struct UpdateStatusRow: View {
 
 private struct UpdateReleaseNotesRow: View {
   let release: AppReleaseInfo
+  @State private var contentHeight: CGFloat = 0
+
+  private static let maxNotesHeight: CGFloat = 220
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 8) {
       HStack {
         Text("更新说明")
           .font(.subheadline.weight(.medium))
@@ -204,15 +207,31 @@ private struct UpdateReleaseNotesRow: View {
       }
       if !release.notes.isEmpty {
         ScrollView {
-          Text(release.notes)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          MarkdownView(markdown: release.notes)
+            .equatable()
+            .padding(.trailing, 8)
+            .background(
+              GeometryReader { geo in
+                Color.clear.preference(key: ReleaseNotesHeightKey.self, value: geo.size.height)
+              }
+            )
         }
-        .frame(maxHeight: 120)
+        .onPreferenceChange(ReleaseNotesHeightKey.self) { height in
+          if height > 0, abs(height - contentHeight) > 0.5 {
+            contentHeight = height
+          }
+        }
+        .frame(height: contentHeight > 0 ? min(contentHeight, Self.maxNotesHeight) : nil)
+        .frame(maxHeight: Self.maxNotesHeight)
       }
     }
     .padding(.vertical, 2)
+  }
+}
+
+private struct ReleaseNotesHeightKey: PreferenceKey {
+  nonisolated static let defaultValue: CGFloat = 0
+  nonisolated static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+    value = max(value, nextValue())
   }
 }
