@@ -1,0 +1,190 @@
+// 内存里的 NoteService：只实现 NotesStore 流转测试用到的语义（分段、按更新时间倒序、关联变已整理、搜索都包含）。
+
+import Foundation
+import VersoModels
+
+actor FakeNoteService: NoteService {
+  private var tick: EpochMillis = 1_000
+  private var nextId: Int64 = 1
+  private(set) var excerptsById: [Int64: Excerpt] = [:]
+  private var cardsById: [Int64: Card] = [:]
+  /// cardId → 按关联先后的摘录 id
+  private var links: [Int64: [Int64]] = [:]
+  /// 记录调用，断言用
+  private(set) var calls: [String] = []
+
+  private func now() -> EpochMillis {
+    tick += 1
+    return tick
+  }
+
+  private func newId() -> Int64 {
+    defer { nextId += 1 }
+    return nextId
+  }
+
+  // MARK: - 造数据
+
+  @discardableResult
+  func seedExcerpt(_ quote: String, note: String = "", status: ExcerptStatus = .inbox, articleId: Int64? = 7, url: String? = nil) -> Int64 {
+    let id = newId()
+    let t = now()
+    excerptsById[id] = Excerpt(
+      id: id, articleId: articleId, sourceTitle: "文章 \(id)", sourceUrl: url, feedTitle: "源", anchor: ExcerptAnchor(quoteText: quote),
+      quoteTranslated: nil, note: note, color: .yellow, status: status, createdAt: t, updatedAt: t, cards: [])
+    return id
+  }
+
+  @discardableResult
+  func seedCard(_ title: String, body: String = "") -> Int64 {
+    let id = newId()
+    let t = now()
+    cardsById[id] = Card(id: id, title: title, body: body, createdAt: t, updatedAt: t)
+    return id
+  }
+
+  // MARK: - 摘录
+
+  func createExcerpt(_ input: NewExcerpt) async throws(VersoError) -> Excerpt {
+    calls.append("createExcerpt")
+    let id = newId()
+    let t = now()
+    let e = Excerpt(
+      id: id, articleId: input.articleId, sourceTitle: "文章", sourceUrl: nil, feedTitle: "源", anchor: input.anchor,
+      quoteTranslated: input.quoteTranslated, note: input.note, color: input.color, status: .inbox, createdAt: t, updatedAt: t, cards: [])
+    excerptsById[id] = e
+    return e
+  }
+
+  func updateExcerpt(_ id: Int64, _ patch: ExcerptPatch) async throws(VersoError) -> Excerpt {
+    calls.append("updateExcerpt")
+    guard var e = excerptsById[id] else { throw VersoError(.validation, "摘录不存在") }
+    if let n = patch.note { e.note = n }
+    if let c = patch.color { e.color = c }
+    if let s = patch.status { e.status = s }
+    e.updatedAt = now()
+    excerptsById[id] = e
+    return withCards(e)
+  }
+
+  func deleteExcerpt(_ id: Int64) async throws(VersoError) {
+    calls.append("deleteExcerpt")
+    excerptsById[id] = nil
+    for k in links.keys { links[k]?.removeAll { $0 == id } }
+  }
+
+  func excerpt(_ id: Int64) async throws(VersoError) -> Excerpt {
+    guard let e = excerptsById[id] else { throw VersoError(.validation, "摘录不存在") }
+    return withCards(e)
+  }
+
+  func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt] {
+    excerptsById.values.filter { $0.articleId == articleId }.sorted { $0.createdAt < $1.createdAt }.map(withCards)
+  }
+
+  func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt] {
+    try await search(segment, "").compactMap { if case .excerpt(let e) = $0 { e } else { nil } }
+  }
+
+  private func withCards(_ e: Excerpt) -> Excerpt {
+    var e = e
+    e.cards = links.filter { $0.value.contains(e.id) }.compactMap { cardsById[$0.key] }.map { CardRef(id: $0.id, title: $0.title) }
+    return e
+  }
+
+  // MARK: - 卡片
+
+  func createCard(title: String, body: String, excerptId: Int64?) async throws(VersoError) -> Card {
+    calls.append("createCard")
+    let t = title.trimmingCharacters(in: .whitespaces)
+    if cardsById.values.contains(where: { $0.title.lowercased() == t.lowercased() }) { throw VersoError(.duplicate, "已有同名卡片。") }
+    let id = seedCard(t, body: body)
+    if let excerptId { try await link(excerptId: excerptId, cardId: id) }
+    return cardsById[id]!
+  }
+
+  func writeCard(from excerpt: NewExcerpt, title: String, body: String) async throws(VersoError) -> CardDetail {
+    let e = try await createExcerpt(excerpt)
+    let c = try await createCard(title: title, body: body, excerptId: e.id)
+    return try await card(c.id)
+  }
+
+  func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
+    cardsById[id]!.title = title
+    cardsById[id]!.body = body
+    return cardsById[id]!
+  }
+
+  func deleteCard(_ id: Int64) async throws(VersoError) {
+    calls.append("deleteCard")
+    cardsById[id] = nil
+    links[id] = nil
+  }
+
+  func card(_ id: Int64) async throws(VersoError) -> CardDetail {
+    guard let c = cardsById[id] else { throw VersoError(.validation, "卡片不存在") }
+    let ex = (links[id] ?? []).compactMap { excerptsById[$0] }.map(withCards)
+    return CardDetail(card: c, excerpts: ex, links: [], backlinks: [])
+  }
+
+  func cards() async throws(VersoError) -> [CardSummary] {
+    cardsById.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }.map(summary)
+  }
+
+  private func summary(_ c: Card) -> CardSummary {
+    CardSummary(
+      id: c.id, title: c.title, bodyPreview: c.body, excerptCount: links[c.id]?.count ?? 0, linkCount: 0, createdAt: c.createdAt,
+      updatedAt: c.updatedAt)
+  }
+
+  func cardId(titled title: String) async throws(VersoError) -> Int64? {
+    cardsById.values.first { $0.title.lowercased() == title.trimmingCharacters(in: .whitespaces).lowercased() }?.id
+  }
+
+  func randomCardId(excluding: Int64?) async throws(VersoError) -> Int64? {
+    cardsById.keys.first { $0 != excluding }
+  }
+
+  // MARK: - 关联
+
+  func link(excerptId: Int64, cardId: Int64) async throws(VersoError) {
+    calls.append("link")
+    if !(links[cardId] ?? []).contains(excerptId) { links[cardId, default: []].append(excerptId) }
+    excerptsById[excerptId]?.status = .archived
+    excerptsById[excerptId]?.updatedAt = now()
+  }
+
+  func unlink(excerptId: Int64, cardId: Int64) async throws(VersoError) {
+    calls.append("unlink")
+    links[cardId]?.removeAll { $0 == excerptId }
+  }
+
+  // MARK: - 搜索与计数
+
+  func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit] {
+    let words = query.split(separator: " ").map { $0.lowercased() }
+    func hit(_ fields: [String]) -> Bool {
+      let text = fields.joined(separator: "\n").lowercased()
+      return words.allSatisfy { text.contains($0) }
+    }
+    switch segment {
+    case .cards:
+      return try await cards().filter { hit([$0.title, $0.bodyPreview]) }.map { .card($0) }
+    case .inbox, .excerpts:
+      return excerptsById.values
+        .filter { segment == .excerpts || $0.status == .inbox }
+        .filter { hit([$0.anchor.quoteText, $0.quoteTranslated ?? "", $0.note, $0.sourceTitle]) }
+        .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+        .map { .excerpt(withCards($0)) }
+    }
+  }
+
+  func totals() async throws(VersoError) -> NoteTotals {
+    NoteTotals(
+      inbox: excerptsById.values.filter { $0.status == .inbox }.count, cards: cardsById.count, excerpts: excerptsById.count)
+  }
+
+  nonisolated func observe() -> AsyncStream<NoteTotals> {
+    AsyncStream { $0.finish() }
+  }
+}

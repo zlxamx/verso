@@ -1,0 +1,59 @@
+// 笔记与阅读页之间的接线（N1-03 / N1-04）：阅读页按 NoteService 画高亮、摘录变更后重画、从笔记库跳回原文。
+
+import AppKit
+import VersoModels
+
+extension AppStore {
+  var noteService: (any NoteService)? { env.notes }
+
+  /// 阅读页的高亮来源：本文全部摘录映射成 hash 版锚点
+  func wireNotes() {
+    guard let svc = env.notes else { return }
+    reader.highlightSource = { articleId in
+      let list = (try? await svc.excerpts(forArticle: articleId)) ?? []
+      return list.map(HighlightAnchor.init)
+    }
+  }
+
+  /// 任何笔记写入后：笔记页更新总数并重读列表，阅读页重画高亮
+  func observeNotes() async {
+    guard let svc = env.notes else { return }
+    if let t = try? await svc.totals() { notes.applyTotals(t) }
+    for await t in svc.observe() {
+      notes.applyTotals(t)
+      if selection == .notes { await notes.reload() }
+      await reader.refreshHighlights()
+    }
+  }
+
+  /// 从笔记库「跳回原文」（§4.3）：文章在库里就回到文章范围打开它并滚到高亮处；已删除就用浏览器打开原文链接
+  func jumpToSource(_ e: Excerpt) {
+    switch NotesStore.sourceJump(e) {
+    case .article(let articleId):
+      select(lastArticleScope)
+      if skimMode { skimMode = false }
+      reader.reveal(e.id, inArticle: articleId)
+      list.select(articleId)
+    case .browser(let url):
+      NSWorkspace.shared.open(url)
+    case .unavailable:
+      show(NotesStore.unavailableHelp)
+    }
+  }
+
+  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并选中它
+  func openCardInNotes(_ id: Int64) {
+    select(.notes)
+    Task { await notes.showCard(id) }
+  }
+}
+
+extension HighlightAnchor {
+  init(_ e: Excerpt) {
+    self.init(
+      excerptId: e.id, color: e.color.rawValue, hasNote: !e.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      quoteText: e.anchor.quoteText, prefixText: e.anchor.prefixText, suffixText: e.anchor.suffixText,
+      startBlockHash: e.anchor.startBlockHash, startOffset: e.anchor.startOffset,
+      endBlockHash: e.anchor.endBlockHash, endOffset: e.anchor.endOffset)
+  }
+}

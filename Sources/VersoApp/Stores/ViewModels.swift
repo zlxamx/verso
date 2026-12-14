@@ -3,12 +3,14 @@
 import Foundation
 import VersoModels
 
-/// 侧栏选中项，与契约 §1 的 Scope 一一对应
+/// 侧栏选中项：文章范围与契约 §1 的 Scope 一一对应；「笔记」（N1-04）不是文章范围，scope 为 nil
 enum SidebarItem: Hashable, Sendable {
-  case all, unread, starred, folder(Int64), feed(Int64)
+  case all, unread, starred, folder(Int64), feed(Int64), notes
 
-  var scope: Scope {
+  /// nil = 笔记页：文章列表不查询，「全部标为已读」不可用
+  var scope: Scope? {
     switch self {
+    case .notes: nil
     case .all: .all
     case .unread: .unread
     case .starred: .starred

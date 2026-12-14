@@ -45,6 +45,7 @@ struct SidebarView: View {
       SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
       SmartRow(app: app, item: .unread, title: "未读", icon: "record.circle", count: app.counts.unread)
       SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
+      SmartRow(app: app, item: .notes, title: "笔记", icon: "note.text", count: nil)
     }
     .padding(.horizontal, 8)
     .padding(.bottom, 8)
@@ -190,7 +191,7 @@ private struct SmartRow: View {
     .onHover { hovered = $0 }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
     .contextMenu {
-      if item != .starred {
+      if item != .starred && item != .notes {
         Button("全部标为已读") { app.markAllRead(item) }.disabled(app.counts.unread <= 0)
       }
     }

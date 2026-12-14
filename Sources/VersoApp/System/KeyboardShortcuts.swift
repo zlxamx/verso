@@ -48,6 +48,12 @@ final class KeyboardShortcuts {
   }
 
   private func dispatch(_ e: NSEvent, _ app: AppStore) -> Bool {
+    // 笔记页没有文章列表和正文：只留收起侧栏
+    if app.selection == .notes {
+      guard app.settings.shortcutKey(.toggleSidebar) == e.charactersIgnoringModifiers?.lowercased() else { return false }
+      app.toggleSidebar()
+      return true
+    }
     let list = app.list
     let current = list.selectedId
     switch e.keyCode {

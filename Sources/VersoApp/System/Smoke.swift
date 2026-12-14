@@ -34,6 +34,7 @@ enum Smoke {
     if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
     if let pdf = env["VERSO_SMOKE_PDF"] { await exportPDF(app, to: URL(filePath: pdf)) }
     if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }
+    if env["VERSO_SMOKE_NOTES"] != nil { await SmokeNotes.run(app) }
     try? await Task.sleep(for: .seconds(2))
     await capture(app: app, output: output)
   }
@@ -207,11 +208,16 @@ enum Smoke {
   }
 
   static func capture(app: AppStore, output: String) async {
+    exit(await snapshot(app: app, output: output) ? 0 : 1)
+  }
+
+  /// 把窗口（含 WKWebView 内容）画到 PNG，不退出
+  static func snapshot(app: AppStore, output: String) async -> Bool {
     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }), let content = window.contentView else {
       Log.error("smoke：没有窗口")
-      exit(1)
+      return false
     }
-    guard let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { exit(1) }
+    guard let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
     content.cacheDisplay(in: content.bounds, to: rep)
     // cacheDisplay 画不出 WKWebView 的内容，单独截一张再叠上去
     let web = app.reader.bridge.webView
@@ -229,10 +235,10 @@ enum Smoke {
     do {
       try rep.representation(using: .png, properties: [:])?.write(to: url)
       Log.info("smoke 截图：\(output)（\(app.list.rows.count) 行，打开 \(app.reader.lastOpenMs.map { String(format: "%.0f ms", $0) } ?? "-")）")
-      exit(0)
+      return true
     } catch {
       Log.error("smoke 截图失败：\(error)")
-      exit(1)
+      return false
     }
   }
 }
