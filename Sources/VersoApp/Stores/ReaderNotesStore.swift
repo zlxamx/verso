@@ -62,6 +62,10 @@ final class ReaderNotesStore {
   /// 带想法或已关联卡片的高亮，删除前确认（§4.5）
   var confirmDelete = false
   @ObservationIgnored let noteSaver = Debouncer()
+  /// 点高亮的请求序号：查询期间关面板、换文章、新划选区、又点了别的高亮，旧请求的结果作废
+  @ObservationIgnored private var clickSeq = 0
+  /// 浮层的点外收起监视器（make smoke-notes 核对坐标换算用）
+  @ObservationIgnored weak var overlayMonitor: OutsideEventMonitor?
 
   init(service: (any NoteService)?) {
     self.service = service
@@ -199,14 +203,22 @@ final class ReaderNotesStore {
     guard let input = newExcerpt(note: note) else { return }
     let ok = await save { s throws(VersoError) in
       let e = try await s.createExcerpt(input)
-      try await s.link(excerptId: e.id, cardId: card.id)
+      do throws(VersoError) {
+        try await s.link(excerptId: e.id, cardId: card.id)
+      } catch {
+        // 第二步失败（如卡片刚被删）：去掉刚建的摘录，不留半截
+        try? await s.deleteExcerpt(e.id)
+        throw error
+      }
     }
     if ok { app?.show("已关联到『\(card.title)』") }
   }
 
   /// 「写成卡片」：新摘录 + 新卡片 + 关联一个事务。撞名抛 DUPLICATE，由面板提示「已有同名卡片」
   func writeCard(title: String, body: String) async throws(VersoError) {
-    guard let service, let input = newExcerpt() else { return }
+    guard let service, !saving, let input = newExcerpt() else { return }
+    saving = true
+    defer { saving = false }
     let detail = try await service.writeCard(from: input, title: title, body: body)
     finishSelection()
     offerOpenCard(detail.card)
@@ -263,14 +275,31 @@ final class ReaderNotesStore {
 
   func highlightClicked(_ excerptId: Int64, rect: ReaderBridge.Rect) {
     dismissSelection()
+    clickSeq += 1
+    let seq = clickSeq
+    let articleId = app?.reader.article?.id
+    if highlight?.id == excerptId {
+      // 再点一次同一条：只更新位置，不动正在写的想法
+      highlightRect = rect
+      return
+    }
     Task {
+      await noteSaver.flush()
       guard let service, let e = try? await service.excerpt(excerptId) else { return }
-      if highlight?.id != e.id { noteSaver.flush() }
+      guard seq == clickSeq, app?.reader.article?.id == articleId, selection == nil else { return }
+      resetHighlightFields()
       highlight = e
       highlightRect = rect
-      highlightMode = .main
       highlightNote = e.note
     }
+  }
+
+  private func resetHighlightFields() {
+    highlightMode = .main
+    confirmDelete = false
+    highlightPickerQuery = ""
+    highlightCardTitle = ""
+    highlightCardBody = ""
   }
 
   /// 面板内切换：主面板 / 「+ 关联卡片」/ 「+ 写成卡片」
@@ -282,15 +311,12 @@ final class ReaderNotesStore {
   }
 
   func closeHighlightPanel() {
-    noteSaver.flush()
+    clickSeq += 1
+    noteSaver.flushSoon()
     if app?.reader.clickedHighlight != nil { app?.reader.clickedHighlight = nil }
     highlight = nil
     highlightRect = nil
-    highlightMode = .main
-    confirmDelete = false
-    highlightPickerQuery = ""
-    highlightCardTitle = ""
-    highlightCardBody = ""
+    resetHighlightFields()
   }
 
   /// 面板里换了内容后重读这条摘录（颜色、想法、关联）
@@ -306,11 +332,11 @@ final class ReaderNotesStore {
 
   /// 想法：停顿 500ms 自动保存，关面板时立即保存
   func highlightNoteEdited(_ text: String) {
-    guard let e = highlight, text != e.note else { return }
+    guard let e = highlight else { return }
+    // 删回已保存的内容：丢掉排队的保存
+    guard text != e.note else { return noteSaver.cancel() }
     let id = e.id
-    noteSaver.schedule { [weak self] in
-      Task { await self?.saveHighlightNote(id, text) }
-    }
+    noteSaver.schedule { [weak self] in await self?.saveHighlightNote(id, text) }
   }
 
   private func saveHighlightNote(_ id: Int64, _ text: String) async {
@@ -332,7 +358,8 @@ final class ReaderNotesStore {
   /// 「+ 关联卡片」选好卡片
   func linkHighlight(to card: CardRef) async {
     guard let e = highlight else { return }
-    noteSaver.flush()
+    // 先等想法存完，再关联（否则晚到的保存结果会用旧的关联覆盖面板）
+    await noteSaver.flush()
     let ok = await mutate { s throws(VersoError) in try await s.link(excerptId: e.id, cardId: card.id) }
     if ok {
       highlightMode = .main
@@ -358,13 +385,15 @@ final class ReaderNotesStore {
 
   /// 删除：纯高亮直接删（可撤销），带想法或已关联卡片的先确认
   func deleteHighlight(confirmed: Bool = false) async {
-    noteSaver.flush()
+    // 分级按面板里正在写的想法判断（可能还没存）
     guard let e = highlight.map({ var x = $0; x.note = highlightNote; return x }), let service else { return }
     let level = NotesStore.deleteLevel(e)
     if level == .confirmExcerpt && !confirmed {
       confirmDelete = true
       return
     }
+    // 要删了，排队的想法不用再存
+    noteSaver.cancel()
     do throws(VersoError) {
       try await service.deleteExcerpt(e.id)
     } catch {
@@ -380,7 +409,9 @@ final class ReaderNotesStore {
     let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color)
     app?.show("已删除高亮", action: "撤销", duration: .seconds(8)) { [weak self] in
       Task {
-        _ = try? await service.createExcerpt(input)
+        if let restored = try? await service.createExcerpt(input), e.status == .archived {
+          _ = try? await service.updateExcerpt(restored.id, ExcerptPatch(status: .archived))
+        }
         await self?.app?.reader.refreshHighlights()
       }
     }

@@ -102,8 +102,10 @@ struct NotesStoreTests {
     #expect(NotesStore.deleteLevel(ex(note: "", cards: [CardRef(id: 2, title: "t")])) == .confirmExcerpt)
     let card = CardDetail(card: Card(id: 2, title: "T", body: "", createdAt: 0, updatedAt: 0), excerpts: [ex(note: "", cards: [])], links: [], backlinks: [])
     #expect(NotesStore.deleteLevel(card) == .confirmCard(title: "T", excerptCount: 1))
-    #expect(NotesStore.confirmCardText(title: "T", excerptCount: 1)
-      == "删除卡片『T』？挂在它下面的 1 条摘录会保留；其他卡片里指向它的 [[链接]] 会变成未链接的文字。")
+    let t = NotesStore.confirmText(.confirmCard(title: "为什么要复述？", excerptCount: 1))
+    #expect(t.title == "删除卡片『为什么要复述？』？", "标题里的「？」不截断")
+    #expect(t.message == "挂在它下面的 1 条摘录会保留；其他卡片里指向它的 [[链接]] 会变成未链接的文字。")
+    #expect(NotesStore.confirmText(.confirmExcerpt) == ("删除这条摘录？", "你写的想法会一起删除，所在卡片里也会去掉它。"))
   }
 
   @Test func pureHighlightDeletesImmediatelyWithUndo() async throws {
@@ -206,5 +208,138 @@ struct NotesStoreTests {
     #expect(store.selectedId == store.cardDetail?.id)
     #expect(store.cardDetail?.excerpts.map(\.id) == [ids[0]])
     await #expect(throws: VersoError.self) { try await store.writeCard(from: e, title: "新卡", body: "") }
+  }
+
+  // MARK: - Gemini 审查后补的用例
+
+  @Test func typingBackToSavedNoteCancelsPendingSave() async throws {
+    let (store, svc, _) = await makeStore()
+    store.noteEdited("abc")
+    store.noteEdited("")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.calls.contains("updateExcerpt") == false, "删回原值后不该再保存")
+    store.noteEdited("留下")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.excerptsById[store.selectedId!]?.note == "留下")
+    #expect(store.noteSaved)
+  }
+
+  @Test func unsavedDraftMakesDeleteAskFirstAndIsNotSavedAfterDelete() async throws {
+    let (store, svc, ids) = await makeStore()
+    store.noteEdited("还没存的想法")
+    await store.requestDelete(try #require(store.selectedExcerpt))
+    #expect(store.confirmingDelete == .confirmExcerpt, "按还没存的想法判分级")
+    await store.confirmDelete()
+    #expect(await svc.excerptsById[ids[0]] == nil)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.calls.contains("updateExcerpt") == false, "删掉后排队的保存作废")
+  }
+
+  @Test func linkUsesPickerNoteAndDropsPendingSave() async throws {
+    let (store, svc, ids) = await makeStore()
+    let cardId = await svc.seedCard("卡")
+    await store.reload()
+    store.noteEdited("草稿")
+    await store.link(try #require(store.selectedExcerpt), to: CardRef(id: cardId, title: "卡"), note: "选择器里的想法")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.excerptsById[ids[0]]?.note == "选择器里的想法", "晚到的草稿保存不能覆盖")
+    await store.undo()
+    #expect(store.noteDraft == "", "撤销后输入框跟着回到原来的想法")
+  }
+
+  @Test func undoAfterSwitchingToCardsKeepsCardSelection() async throws {
+    let (store, svc, ids) = await makeStore()
+    let cardId = await svc.seedCard("卡")
+    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.setSegment(.cards)
+    #expect(store.selectedId == cardId)
+    await store.undo()
+    #expect(store.selectedId == cardId, "摘录 id 不拿去选卡片")
+    #expect(await svc.excerptsById[ids[0]]?.status == .inbox)
+  }
+
+  @Test func popoverPlacement() {
+    let box = CGSize(width: 800, height: 600)
+    let size = CGSize(width: 380, height: 300)
+    // 下方放得下
+    #expect(ReaderNotesOverlay.place(CGRect(x: 100, y: 100, width: 50, height: 20), size: size, in: box) == CGSize(width: 100, height: 128))
+    // 下方放不下，上方放得下：翻上去
+    #expect(ReaderNotesOverlay.place(CGRect(x: 100, y: 500, width: 50, height: 20), size: size, in: box) == CGSize(width: 100, height: 192))
+    // 上下都放不下：贴底，不掉出窗口
+    let both = ReaderNotesOverlay.place(CGRect(x: 600, y: 250, width: 50, height: 20), size: CGSize(width: 380, height: 400), in: box)
+    #expect(both == CGSize(width: 408, height: 188))
+  }
+}
+
+@MainActor
+struct ReaderNotesStoreTests {
+  private func makeStore() async -> (ReaderNotesStore, FakeNoteService, Int64, Int64) {
+    let svc = FakeNoteService()
+    let a = await svc.seedExcerpt("alpha")
+    let b = await svc.seedExcerpt("bravo")
+    return (ReaderNotesStore(service: svc), svc, a, b)
+  }
+
+  private let rect = ReaderBridge.Rect(x: 0, y: 0, width: 10, height: 10)
+
+  private func waitFor(_ cond: () -> Bool) async {
+    for _ in 0..<50 where !cond() { try? await Task.sleep(for: .milliseconds(10)) }
+  }
+
+  @Test func laterClickWins() async {
+    let (rn, _, a, b) = await makeStore()
+    rn.highlightClicked(a, rect: rect)
+    rn.highlightClicked(b, rect: rect)
+    await waitFor { rn.highlight != nil }
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rn.highlight?.id == b)
+  }
+
+  @Test func closingBeforeFetchReturnsKeepsPanelClosed() async {
+    let (rn, _, a, _) = await makeStore()
+    rn.highlightClicked(a, rect: rect)
+    rn.closeHighlightPanel()
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(rn.highlight == nil)
+  }
+
+  @Test func reclickingSameHighlightKeepsTypedNote() async {
+    let (rn, _, a, _) = await makeStore()
+    rn.highlightClicked(a, rect: rect)
+    await waitFor { rn.highlight != nil }
+    rn.highlightNote = "正在写"
+    rn.highlightClicked(a, rect: rect)
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(rn.highlightNote == "正在写")
+  }
+
+  @Test func noteTypedBackIsNotSavedAndDraftCountsForDelete() async throws {
+    let (rn, svc, a, _) = await makeStore()
+    rn.highlightClicked(a, rect: rect)
+    await waitFor { rn.highlight != nil }
+    rn.highlightNoteEdited("abc")
+    rn.highlightNoteEdited("")
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.calls.contains("updateExcerpt") == false)
+    rn.highlightNote = "还没存"
+    rn.highlightNoteEdited("还没存")
+    await rn.deleteHighlight()
+    #expect(rn.confirmDelete, "带（未存的）想法要先确认")
+    await rn.deleteHighlight(confirmed: true)
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.excerptsById[a] == nil)
+    #expect(await svc.calls.filter { $0 == "updateExcerpt" }.isEmpty, "删除后不再保存想法")
+  }
+
+  @Test func linkWaitsForPendingNoteSave() async throws {
+    let (rn, svc, a, _) = await makeStore()
+    let cardId = await svc.seedCard("卡")
+    rn.highlightClicked(a, rect: rect)
+    await waitFor { rn.highlight != nil }
+    rn.highlightNote = "想法"
+    rn.highlightNoteEdited("想法")
+    await rn.linkHighlight(to: CardRef(id: cardId, title: "卡"))
+    #expect(rn.highlight?.note == "想法")
+    #expect(rn.highlight?.cards.map(\.id) == [cardId], "面板里的关联不会被晚到的保存覆盖")
   }
 }

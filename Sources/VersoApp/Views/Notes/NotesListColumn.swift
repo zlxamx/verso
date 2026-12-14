@@ -114,7 +114,7 @@ private struct NotesListContent: View {
     if let error = notes.error {
       PlaceholderView(systemImage: "exclamationmark.triangle", text: error, actionTitle: "重试") { Task { await notes.reload() } }
     } else if let empty = notes.emptyText {
-      NotesEmptyView(text: empty, showNewCard: notes.segment == .cards && notes.query.isEmpty, onNewCard: onNewCard)
+      NotesEmptyView(text: empty, showNewCard: notes.segment == .cards && notes.searchedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, onNewCard: onNewCard)
     } else {
       ScrollView(.vertical) {
         LazyVStack(spacing: 0) {

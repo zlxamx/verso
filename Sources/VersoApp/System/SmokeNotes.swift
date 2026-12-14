@@ -21,6 +21,7 @@ enum SmokeNotes {
       _ = await Smoke.snapshot(app: app, output: out.replacingOccurrences(of: ".png", with: "-popover.png"))
     }
     if rn.selection == nil { return fail("截图前后浮层的选区丢了") }
+    checkOverlayGeometry(app)
     await rn.highlightSelection()
     await Smoke.waitUntil { rn.selection == nil }
     if let t = app.toast?.message { Log.info("smoke-notes：提示条「\(t)」") }
@@ -153,6 +154,32 @@ enum SmokeNotes {
   }
 
   // MARK: - 辅助
+
+  /// 点外收起靠浮层的 .global 坐标判断「点在浮层上」：核对它和 WebView 在窗口里的真实位置一致，浮层在选区下方
+  private static func checkOverlayGeometry(_ app: AppStore) {
+    let web = app.reader.bridge.webView
+    guard let win = web.window, let m = app.readerNotes.overlayMonitor, let sel = app.readerNotes.selection else {
+      return fail("浮层监视器没起来")
+    }
+    let r = web.convert(web.bounds, to: nil)
+    let tl = OutsideEventMonitor.topLeft(CGPoint(x: r.minX, y: r.maxY), in: win)
+    let c = m.containerFrame
+    guard abs(c.minX - tl.x) < 2, abs(c.minY - tl.y) < 2, abs(c.width - r.width) < 2, abs(c.height - r.height) < 2 else {
+      return fail("浮层坐标和 WebView 对不上：容器 \(c)，WebView 左上 \(tl) 尺寸 \(r.size)")
+    }
+    let f = m.selectionFrame
+    let expectedTop = c.minY + sel.rect.y + sel.rect.height + 8
+    let flipped = abs(f.maxY - (c.minY + sel.rect.y - 8)) < 3
+    guard !f.isNull, abs(f.minY - expectedTop) < 3 || flipped else {
+      return fail("浮层不在选区下方（也没翻到上方）：浮层 \(f)，选区 \(sel.rect)，容器 \(c)")
+    }
+    // 浮层中心算「在浮层上」，WebView 左上角附近算「浮层外」
+    let center = CGPoint(x: f.midX, y: f.midY)
+    let inWin = CGPoint(x: center.x, y: (win.contentView?.bounds.height ?? 0) - center.y)
+    let outWin = CGPoint(x: r.minX + 2, y: r.maxY - 2)
+    guard m.isOnOverlay(inWin, in: win), !m.isOnOverlay(outWin, in: win) else { return fail("点外判断不对") }
+    pass("浮层坐标：容器与 WebView 重合，浮层在选区\(flipped ? "上" : "下")方，点外判断正确")
+  }
 
   /// 在第 n 个够长的正文段落里选中 30 个字符，等浮层收到 selectionChanged；返回选中的文字
   private static func select(_ app: AppStore, block n: Int) async -> String? {

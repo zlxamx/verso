@@ -39,6 +39,17 @@ final class NotesStore {
   /// 卡片分段里选中卡片的详情（只读预览）
   private(set) var cardDetail: CardDetail?
 
+  // MARK: 想法草稿（右栏「我的想法」）：放在这里而不是视图里，删除分级、关联卡片要看到还没存的内容
+  /// 正在编辑的想法（可能还没存）
+  private(set) var noteDraft = ""
+  /// 草稿属于哪条摘录
+  private(set) var noteDraftId: Int64?
+  /// 这条摘录的想法自动保存过
+  private(set) var noteSaved = false
+  @ObservationIgnored let noteSaver = Debouncer()
+  @ObservationIgnored private var noteSavesInFlight = 0
+  @ObservationIgnored private var detailSeq = 0
+
   /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
   private(set) var pendingUndo: UndoEntry?
 
@@ -110,6 +121,7 @@ final class NotesStore {
 
   func setSegment(_ s: NoteSegment) async {
     guard s != segment else { return }
+    noteSaver.flushSoon()
     segment = s
     wantedId = nil
     query = ""
@@ -151,7 +163,8 @@ final class NotesStore {
       searchedQuery = q
       error = nil
     } catch {
-      guard seq > appliedSeq else { return }
+      guard seq > appliedSeq, seg == segment else { return }
+      appliedSeq = seq
       self.error = error.message
     }
     loadedOnce = true
@@ -185,6 +198,7 @@ final class NotesStore {
       selectedId = ids[i]
       selectedIndex = i
     }
+    syncDraft()
     await loadCardDetail()
   }
 
@@ -193,20 +207,52 @@ final class NotesStore {
     wantedId = nil
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
+    syncDraft()
     Task { await loadCardDetail() }
   }
 
+  /// 卡片详情：只认最后一次请求（写操作和 observe 推送会同时触发重读）
   private func loadCardDetail() async {
+    detailSeq += 1
+    let seq = detailSeq
     guard segment == .cards, let id = selectedId, let service else {
-      if segment != .cards || selectedId == nil { cardDetail = nil }
+      cardDetail = nil
       return
     }
-    do throws(VersoError) {
-      let d = try await service.card(id)
-      if selectedId == id { cardDetail = d }
-    } catch {
-      if selectedId == id { cardDetail = nil }
+    let d = try? await service.card(id)
+    guard seq == detailSeq, segment == .cards, selectedId == id else { return }
+    cardDetail = d
+  }
+
+  // MARK: - 想法草稿
+
+  /// 选中项换了：先把上一条没存的想法存掉，再载入这一条；同一条在外面被改了（关联时改想法、撤销）且没有待存的内容时跟着刷新
+  private func syncDraft() {
+    guard let e = selectedExcerpt else { return }
+    if noteDraftId != e.id {
+      noteSaver.flushSoon()
+      noteDraftId = e.id
+      noteDraft = e.note
+      noteSaved = false
+    } else if !noteSaver.hasPending, noteSavesInFlight == 0, noteDraft != e.note {
+      noteDraft = e.note
     }
+  }
+
+  /// 想法输入框改了：停顿 500ms 自动保存；删回已保存的内容就丢掉排队的保存
+  func noteEdited(_ text: String) {
+    guard let id = noteDraftId, text != noteDraft else { return }
+    noteDraft = text
+    if text == excerpts.first(where: { $0.id == id })?.note { return noteSaver.cancel() }
+    noteSaver.schedule { [weak self] in _ = await self?.saveNote(id, text) }
+  }
+
+  /// 摘录带上还没存的想法（删除分级要按它判断）
+  func withDraft(_ e: Excerpt) -> Excerpt {
+    guard noteDraftId == e.id else { return e }
+    var x = e
+    x.note = noteDraft
+    return x
   }
 
   /// 切到卡片分段并选中这张卡片（写成卡片后、点高亮面板里的卡片胶囊、撞名时「打开它」）
@@ -246,12 +292,15 @@ final class NotesStore {
 
   /// 把摘录挂进卡片（可顺手写想法）；摘录变成已整理，从待整理移除
   func link(_ e: Excerpt, to card: CardRef, note: String? = nil) async {
+    // 选择器里的想法是最终值，排队中的保存作废
+    if noteDraftId == e.id, note != nil { noteSaver.cancel() }
     let newNote = note.flatMap { $0 == e.note ? nil : $0 }
     let done = await perform { (s: any NoteService) async throws(VersoError) in
       if let newNote { _ = try await s.updateExcerpt(e.id, ExcerptPatch(note: newNote)) }
       try await s.link(excerptId: e.id, cardId: card.id)
     }
     guard done else { return }
+    if let newNote, noteDraftId == e.id { noteDraft = newNote }
     let wasInbox = e.status == .inbox
     let alreadyLinked = e.cards.contains { $0.id == card.id }
     offerUndo("已关联到『\(card.title)』") { [service] () async throws(VersoError) -> Int64? in
@@ -283,10 +332,13 @@ final class NotesStore {
     await reload()
   }
 
-  /// 想法自动保存（停顿 500ms / 切走时由视图调用）
+  /// 想法自动保存
   func saveNote(_ excerptId: Int64, _ note: String) async -> Bool {
+    noteSavesInFlight += 1
+    defer { noteSavesInFlight -= 1 }
     let done = await perform { (s: any NoteService) async throws(VersoError) in _ = try await s.updateExcerpt(excerptId, ExcerptPatch(note: note)) }
     if done, let i = excerpts.firstIndex(where: { $0.id == excerptId }) { excerpts[i].note = note }
+    if noteDraftId == excerptId { noteSaved = done }
     return done
   }
 
@@ -335,10 +387,14 @@ final class NotesStore {
     .confirmCard(title: c.card.title, excerptCount: c.excerpts.count)
   }
 
-  static let confirmExcerptText = "删除这条摘录？你写的想法会一起删除，所在卡片里也会去掉它。"
-
-  static func confirmCardText(title: String, excerptCount: Int) -> String {
-    "删除卡片『\(title)』？挂在它下面的 \(excerptCount) 条摘录会保留；其他卡片里指向它的 [[链接]] 会变成未链接的文字。"
+  /// 确认框的标题（问句）和说明，分开给，不靠拆字符串（卡片标题里可能就有「？」）
+  static func confirmText(_ level: DeleteLevel) -> (title: String, message: String) {
+    switch level {
+    case .confirmCard(let title, let n):
+      ("删除卡片『\(title)』？", "挂在它下面的 \(n) 条摘录会保留；其他卡片里指向它的 [[链接]] 会变成未链接的文字。")
+    default:
+      ("删除这条摘录？", "你写的想法会一起删除，所在卡片里也会去掉它。")
+    }
   }
 
   /// 等待确认的删除（视图据此弹确认框）
@@ -347,6 +403,7 @@ final class NotesStore {
 
   /// 点删除：纯高亮直接删，其余先确认
   func requestDelete(_ e: Excerpt) async {
+    let e = withDraft(e)
     switch Self.deleteLevel(e) {
     case .immediate: await deleteExcerpt(e)
     default:
@@ -372,7 +429,7 @@ final class NotesStore {
     default:
       var target = excerpts.first { $0.id == id }
       if target == nil { target = try? await service?.excerpt(id) }
-      if let target { await deleteExcerpt(target) }
+      if let target { await deleteExcerpt(withDraft(target)) }
     }
   }
 
@@ -383,6 +440,8 @@ final class NotesStore {
 
   /// 删除摘录。纯高亮可撤销：用原锚点、颜色重新建一条（新 id）；原文章已删除时无法重建，不给撤销
   func deleteExcerpt(_ e: Excerpt) async {
+    // 要删的这条还有排队的想法：不用再存
+    if noteDraftId == e.id { noteSaver.cancel() }
     guard await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteExcerpt(e.id) }) else { return }
     if Self.deleteLevel(e) == .immediate, let articleId = e.articleId {
       let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color)
@@ -411,7 +470,8 @@ final class NotesStore {
     guard let u = pendingUndo else { return }
     pendingUndo = nil
     do throws(VersoError) {
-      if let id = try await u.run() {
+      // 撤销返回的都是摘录 id；已经切到卡片分段时不拿它去选卡片
+      if let id = try await u.run(), isExcerptSegment {
         selectedId = id
         wantedId = id
       }

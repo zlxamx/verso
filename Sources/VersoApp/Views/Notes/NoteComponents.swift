@@ -198,27 +198,42 @@ enum IMEState {
   }
 }
 
-/// 自动保存：停顿 500ms 后保存；flush() 立即保存还没存的
+/// 自动保存：停顿 500ms 后保存；flush() 立即保存还没存的（可以等它存完），cancel() 丢掉还没存的
 @MainActor
 final class Debouncer {
   private var task: Task<Void, Never>?
-  private var pending: (() -> Void)?
+  private var pending: (() async -> Void)?
 
-  func schedule(_ delay: Duration = .milliseconds(500), _ work: @escaping () -> Void) {
+  var hasPending: Bool { pending != nil }
+
+  func schedule(_ delay: Duration = .milliseconds(500), _ work: @escaping () async -> Void) {
     task?.cancel()
     pending = work
     task = Task { [weak self] in
       try? await Task.sleep(for: delay)
-      guard !Task.isCancelled else { return }
-      self?.flush()
+      guard !Task.isCancelled, let self else { return }
+      self.task = nil
+      await self.flush()
     }
   }
 
-  func flush() {
+  func flush() async {
     task?.cancel()
     task = nil
     let work = pending
     pending = nil
-    work?()
+    await work?()
+  }
+
+  /// 不等保存完成（视图消失、关面板时）
+  func flushSoon() {
+    guard hasPending else { return }
+    Task { await flush() }
+  }
+
+  func cancel() {
+    task?.cancel()
+    task = nil
+    pending = nil
   }
 }

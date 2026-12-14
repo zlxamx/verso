@@ -10,23 +10,16 @@ enum PanelKey { case up, down, tab, enter, commandEnter, escape }
 
 private struct PanelKeysModifier: ViewModifier {
   let handle: (PanelKey) -> Bool
-  @State private var monitor: Any?
+  @State private var box = PanelKeyBox()
 
   func body(content: Content) -> some View {
-    content
-      .onAppear {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-          nonisolated(unsafe) let e = event
-          return MainActor.assumeIsolated { Self.key(e).map(handle) == true } ? nil : event
-        }
-      }
-      .onDisappear {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-      }
+    // 每次刷新都换成最新的闭包（里面捕获的摘录、状态可能变了）
+    box.handle = handle
+    return content
+      .background(WindowAccessor { box.window = $0 })
+      .onAppear { box.start() }
+      .onDisappear { box.stop() }
   }
-
   static func key(_ e: NSEvent) -> PanelKey? {
     guard !IMEState.composing else { return nil }
     let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -38,6 +31,33 @@ private struct PanelKeysModifier: ViewModifier {
     case 125: return mods.isEmpty ? .down : nil
     default: return nil
     }
+  }
+}
+
+/// 按键监视器的状态：只处理面板所在窗口的按键，窗口上挂着确认框（SwiftUI 的 alert 是 sheet）或有模态窗口时一律放行
+@MainActor
+private final class PanelKeyBox {
+  var handle: (PanelKey) -> Bool = { _ in false }
+  weak var window: NSWindow?
+  private var monitor: Any?
+
+  func start() {
+    guard monitor == nil else { return }
+    monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+      nonisolated(unsafe) let e = event
+      let handled = MainActor.assumeIsolated { () -> Bool in
+        guard let self, let w = self.window, e.window === w, w.attachedSheet == nil, NSApp.modalWindow == nil,
+          let key = PanelKeysModifier.key(e)
+        else { return false }
+        return self.handle(key)
+      }
+      return handled ? nil : event
+    }
+  }
+
+  func stop() {
+    if let monitor { NSEvent.removeMonitor(monitor) }
+    monitor = nil
   }
 }
 

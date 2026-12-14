@@ -204,7 +204,8 @@ final class ReaderStore {
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
       await refreshHighlights()
-      await revealIfPending(id)
+      // 马上要自动抓全文时，原句可能只在全文里：先不报「找不到」，抓完重画后再判定
+      await revealIfPending(id, final: !(allowAutoFullText && autoFetchWouldRun(a)))
       await refreshEstimate(id)
       prefetchNeighbor(of: id)
       if allowAutoFullText {
@@ -454,6 +455,13 @@ final class ReaderStore {
   }
 
   /// 打开疑似摘要文章或开启了「总是抓取全文」的源时，后台自动尝试抓取全文；失败静默回退 RSS 原文
+  /// 与 maybeAutoFetchFullText 的判断相同（不含 forceRetry）
+  private func autoFetchWouldRun(_ a: Article) -> Bool {
+    let feedAlways = app?.feedsById[a.item.feedId]?.alwaysFullText ?? false
+    return articles != nil && FullTextPolicy.shouldAutoFetchOnOpen(article: a, feedAlwaysFullText: feedAlways)
+      && autoFullTextAttempted[a.id] == nil && fetchingFullTextId != a.id
+  }
+
   private func maybeAutoFetchFullText(
     for a: Article, delay: Duration, forceFeedAlwaysFullText: Bool = false, forceRetry: Bool = false
   ) {
@@ -480,11 +488,14 @@ final class ReaderStore {
         self.app?.list.fullTextSaved(articleId)
         if self.article?.id == articleId, self.status != .running {
           await self.load(articleId, markRead: false, allowAutoFullText: false)
+        } else {
+          await self.revealIfPending(articleId, final: true)
         }
       } catch {
         if error.code != .cancelled {
           Log.info("自动抓取全文未命中 article=\(articleId)：\(error.detail ?? error.message)")
         }
+        await self.revealIfPending(articleId, final: true)
       }
     }
   }
@@ -515,11 +526,12 @@ final class ReaderStore {
   func reveal(_ excerptId: Int64, inArticle articleId: Int64) {
     pendingReveal = (articleId, excerptId)
     if article?.id == articleId, loadingId == nil {
-      Task { await revealIfPending(articleId) }
+      Task { await revealIfPending(articleId, final: true) }
     }
   }
 
-  private func revealIfPending(_ articleId: Int64) async {
+  /// final 为 false：找不到时先不提示，留着等抓全文后的重载再试
+  private func revealIfPending(_ articleId: Int64, final: Bool) async {
     guard let p = pendingReveal, p.articleId == articleId else { return }
     pendingReveal = nil
     // 从笔记页切回来时正文栏刚挂回窗口，等一拍布局再滚
@@ -527,7 +539,12 @@ final class ReaderStore {
     guard article?.id == articleId else { return }
     var found = false
     if !missingHighlightIds.contains(p.excerptId) { found = await scrollToHighlight(p.excerptId) }
-    if !found { app?.show("原文已变更，找不到这段了") }
+    if found { return }
+    if final {
+      app?.show("原文已变更，找不到这段了")
+    } else if pendingReveal == nil {
+      pendingReveal = p
+    }
   }
 
   /// 保存摘录后：清掉缓存的选区和网页里的选区
