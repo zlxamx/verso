@@ -80,6 +80,19 @@ public struct LiveNoteService: NoteService {
     }
   }
 
+  public func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card {
+    let title = try NoteRepository.validTitle(title)
+    let now = clock.now()
+    return try wrap("写成卡片") {
+      try db.writer.write { db in
+        let cardId = try NoteRepository.insertCard(db, title: title, body: body, now: now)
+        try NoteRepository.link(db, excerptId: excerptId, cardId: cardId, now: now)
+        try NoteRepository.updateExcerpt(db, excerptId, ExcerptPatch(note: ""), now: now)
+        return try NoteRepository.card(db, cardId)
+      }
+    }
+  }
+
   public func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
     let title = try NoteRepository.validTitle(title)
     let now = clock.now()

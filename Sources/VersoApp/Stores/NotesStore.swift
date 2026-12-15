@@ -106,6 +106,13 @@ final class NotesStore {
   @ObservationIgnored let noteSaver = Debouncer()
   @ObservationIgnored private var noteSavesInFlight = 0
 
+  // MARK: 右键菜单（N6-03，逻辑在 NotesStore+Menus.swift）
+  /// 摘录行菜单里要借顶栏弹出框完成的操作（写成卡片、关联卡片…）：先选中那一条，等它的顶栏接住
+  var excerptToolbarRequest: ExcerptToolbarRequest?
+  /// 卡片分段里能「从这里连读」的卡片（正文里有指向别的卡片的链接）：卡片行菜单据此决定出不出现这一项
+  var chainableIds: Set<Int64> = []
+  @ObservationIgnored var chainableSeq = 0
+
   /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
   private(set) var pendingUndo: UndoEntry?
 
@@ -244,6 +251,7 @@ final class NotesStore {
       self.error = error.message
     }
     loadedOnce = true
+    if seg == .cards { Task { await refreshChainableIds() } }
     await reselect()
   }
 
@@ -320,7 +328,7 @@ final class NotesStore {
   /// 这条摘录眼下的想法：正在编辑的草稿优先，否则是库里存的
   func thought(of e: Excerpt) -> String { noteDraftId == e.id ? noteDraft : e.note }
 
-  /// 写成卡片的正文初值：按顺序取第一段非空的想法（想法升级为卡片时带过去接着写；摘录上的想法保留不动）
+  /// 写成卡片的正文初值：按顺序取第一段非空的想法（想法升级为卡片时带过去接着写；卡片建成后摘录上的想法清空，§4.11 搬家）
   static func cardBodySeed(_ candidates: String...) -> String {
     for c in candidates {
       let t = c.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -448,13 +456,31 @@ final class NotesStore {
     return done
   }
 
-  /// 从摘录写成卡片（没填标题按正文派生）：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）
+  /// 从摘录写成卡片（没填标题按正文派生）：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）。
+  /// §4.11 搬家，不复制：正文框预填的就是这条摘录的想法，建卡片、挂上、清空摘录的想法在服务层一个事务里完成
   func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
     guard let service else { return }
+    // 先把各处排队的想法存掉、等正在写的写完：清空之后不会再有旧想法写回去（失败时想法也已经存好，不丢）
+    if let app { await app.settleThoughtSaves() } else { await noteSaver.settle() }
     let card = try await Self.withCardTitle(title, body: body) { t throws(VersoError) in
-      try await service.createCard(title: t, body: body, excerptId: e.id)
+      try await service.writeCard(fromExcerpt: e.id, title: t, body: body)
     }
+    if let app { app.thoughtMoved(e.id) } else { thoughtMoved(e.id) }
     await showCard(card.id, editing: true, focus: .bodyEnd)
+  }
+
+  /// 这条摘录的想法已经搬进卡片（库里已清空）：草稿、列表跟着清空，排队的保存作废
+  func thoughtMoved(_ excerptId: Int64) {
+    if noteDraftId == excerptId {
+      noteSaver.cancel()
+      noteDraft = ""
+      noteSaved = false
+      noteComposing = false
+    }
+    if let i = excerpts.firstIndex(where: { $0.id == excerptId }) {
+      excerpts[i].note = ""
+      excerptRows[i] = ExcerptRowModel(excerpts[i], now: EpochMillis(Date().timeIntervalSince1970 * 1000))
+    }
   }
 
   /// 撞名时「打开它」

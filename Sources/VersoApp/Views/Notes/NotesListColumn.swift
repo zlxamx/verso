@@ -108,11 +108,15 @@ private struct NotesListContent: View {
         LazyVStack(spacing: 0) {
           if notes.isExcerptSegment {
             ForEach(notes.excerptRows) { row in
-              ExcerptListRow(row: row, selected: row.id == notes.selectedId).onTapGesture { notes.select(row.id) }
+              ExcerptListRow(row: row, selected: row.id == notes.selectedId)
+                .onTapGesture { notes.select(row.id) }
+                .contextMenu { ExcerptRowMenu(app: app, id: row.id) }
             }
           } else {
             ForEach(notes.cardRows) { row in
-              CardListRow(row: row, selected: row.id == notes.selectedId).onTapGesture { notes.select(row.id) }
+              CardListRow(row: row, selected: row.id == notes.selectedId)
+                .onTapGesture { notes.select(row.id) }
+                .contextMenu { CardRowMenu(app: app, id: row.id, chainable: notes.chainableIds.contains(row.id)) }
             }
           }
         }

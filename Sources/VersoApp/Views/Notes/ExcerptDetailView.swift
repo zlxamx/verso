@@ -57,7 +57,7 @@ private struct ExcerptToolbar: View {
       Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
         .buttonStyle(.verso(.soft))
         .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-      Button { openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt))) } label: { Text("写成卡片").fontWeight(.medium) }
+      Button { writeCardFromButton() } label: { Text("写成卡片").fontWeight(.medium) }
         .buttonStyle(.verso(.ghost))
         .foregroundStyle(VersoPalette.ink(scheme == .dark))
         .popover(isPresented: $writing, arrowEdge: .bottom) { writer }
@@ -80,6 +80,19 @@ private struct ExcerptToolbar: View {
     .padding(.trailing, 14)
     .frame(height: 52)
     .background(WindowDragArea())
+    // 摘录行右键菜单的「写成卡片」「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
+    .onChange(of: notes.excerptToolbarRequest, initial: true) { _, _ in
+      switch notes.takeExcerptToolbarRequest(for: excerpt.id) {
+      case .writeCard: DispatchQueue.main.async { writeCardFromButton() }
+      case .linkCard: DispatchQueue.main.async { openPicker() }
+      case nil: break
+      }
+    }
+  }
+
+  /// 顶栏「写成卡片」：正文框预填这条摘录的想法（含还没存的草稿）
+  private func writeCardFromButton() {
+    openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt)))
   }
 
   private var picker: some View {

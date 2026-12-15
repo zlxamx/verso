@@ -5,16 +5,18 @@ import Foundation
 import VersoModels
 
 extension NotesStore {
-  /// 当前卡片（卡片分段选中的那张）。存盘、读库回来后核对：还是这一次点击、还在卡片分段的同一张卡片上、没进连读页
+  /// 当前卡片（卡片分段选中的那张），或卡片行右键菜单里的那张（rowId，N6-03，不改变选中）。
+  /// 存盘、读库回来后核对：还是这一次点击、还在卡片分段；分享当前卡片时还要是同一张、没进连读页
   /// （摘录和卡片的 id 是两套，换到摘录分段后可能撞上同一个数字）
-  func cardShareSource() async -> ShareStore.Source? {
-    guard segment == .cards, chain == nil, let id = selectedId, let service = noteService else { return nil }
+  func cardShareSource(_ rowId: Int64? = nil) async -> ShareStore.Source? {
+    let current = rowId == nil
+    guard segment == .cards, !current || chain == nil, let id = rowId ?? selectedId, let service = noteService else { return nil }
     cardShareSeq += 1
     let seq = cardShareSeq
     await flushCardEdits()
     do throws(VersoError) {
       let d = try await service.card(id)
-      guard seq == cardShareSeq, segment == .cards, chain == nil, selectedId == id else { return nil }
+      guard seq == cardShareSeq, segment == .cards, !current || (chain == nil && selectedId == id) else { return nil }
       return .card(title: d.card.title, body: d.card.body, excerpts: d.excerpts)
     } catch {
       app?.show(error.message)

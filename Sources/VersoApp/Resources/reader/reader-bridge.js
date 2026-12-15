@@ -1592,6 +1592,66 @@
 
   // ---------- 事件 ----------
 
+  /**
+   * 点击 / 右键落在哪条已有高亮上：{ excerptId, rect }（rect 是这条高亮同一侧最后一个 mark 的最后一行，面板贴着它放）。
+   * 不在高亮上、在链接里（按链接处理）、对照模式下的译文侧高亮（只作对照，CSS 已不可点；脚本、无障碍点击也不认）返回 null
+   */
+  function highlightTarget(t) {
+    if (!t || !t.closest || !root) return null
+    if (t.closest('a[href]')) return null
+    var hl = t.closest('mark.verso-hl')
+    if (!hl || !root.contains(hl)) return null
+    var side = hl.classList.contains('verso-hl-zh')
+    if (side && !hl.classList.contains('verso-hl-solo') && !root.classList.contains('verso-only-zh')) return null
+    var hid = hl.getAttribute('data-excerpt-id')
+    var parts = Array.prototype.filter.call(root.querySelectorAll(hlSelector(hid)), function (mk) {
+      return mk.classList.contains('verso-hl-zh') === side
+    })
+    var last = parts[parts.length - 1] || hl
+    var rects = last.getClientRects ? last.getClientRects() : []
+    return { excerptId: Number(hid), rect: rectOf(rects.length ? rects[rects.length - 1] : last.getBoundingClientRect()) }
+  }
+
+  function sameRange(a, b) {
+    try {
+      return a.compareBoundaryPoints(Range.START_TO_START, b) === 0 && a.compareBoundaryPoints(Range.END_TO_END, b) === 0
+    } catch (e) {
+      return false
+    }
+  }
+
+  // N6-03：在高亮上右键 → 不出 WebKit 的菜单，把 excerptId 和位置交给 Swift 弹原生菜单；不在高亮上的右键照旧。
+  // 按下鼠标时记下选区：右键落在自己选中的文字里时 WebKit 不改选区，这时保留默认菜单（拷贝选中的文字）；
+  // 否则 WebKit 在派发 contextmenu 之前已经把右键处的词选中了，清掉它，免得弹出划词浮层。
+  var selAtMouseDown = null
+  document.addEventListener(
+    'mousedown',
+    function () {
+      var sel = window.getSelection ? window.getSelection() : null
+      selAtMouseDown = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null
+    },
+    true
+  )
+  document.addEventListener(
+    'contextmenu',
+    function (e) {
+      var hit = highlightTarget(e.target)
+      if (!hit) return
+      var sel = window.getSelection ? window.getSelection() : null
+      if (selAtMouseDown && sel && sel.rangeCount && !sel.isCollapsed && sameRange(selAtMouseDown, sel.getRangeAt(0))) return
+      e.preventDefault()
+      clearTimeout(selTimer)
+      selTimer = 0
+      if (sel) sel.removeAllRanges()
+      if (selReported) {
+        selReported = false
+        post({ type: 'selectionCleared' })
+      }
+      post({ type: 'highlightContextMenu', excerptId: hit.excerptId, x: e.clientX, y: e.clientY, rect: hit.rect })
+    },
+    true
+  )
+
   document.addEventListener(
     'click',
     function (e) {
@@ -1630,20 +1690,11 @@
       }
       var a = t.closest && t.closest('a[href]')
       // 点已有高亮（链接里的高亮仍按链接处理；拖选结束时的 click 不算）
-      var hl = !a && t.closest && t.closest('mark.verso-hl')
-      if (hl && root && root.contains(hl)) {
+      var hit = highlightTarget(t)
+      if (hit) {
         var cur = window.getSelection ? window.getSelection() : null
-        var side = hl.classList.contains('verso-hl-zh')
-        // 对照模式下译文侧高亮只作对照（CSS 已不可点）：脚本、无障碍点击也不认
-        var inert = side && !hl.classList.contains('verso-hl-solo') && !root.classList.contains('verso-only-zh')
-        if (!inert && (!cur || cur.isCollapsed)) {
-          var hid = hl.getAttribute('data-excerpt-id')
-          var parts = Array.prototype.filter.call(root.querySelectorAll(hlSelector(hid)), function (mk) {
-            return mk.classList.contains('verso-hl-zh') === side
-          })
-          var last = parts[parts.length - 1] || hl
-          var rects = last.getClientRects ? last.getClientRects() : []
-          post({ type: 'highlightClicked', excerptId: Number(hid), rect: rectOf(rects.length ? rects[rects.length - 1] : last.getBoundingClientRect()) })
+        if (!cur || cur.isCollapsed) {
+          post({ type: 'highlightClicked', excerptId: hit.excerptId, rect: hit.rect })
           return
         }
       }

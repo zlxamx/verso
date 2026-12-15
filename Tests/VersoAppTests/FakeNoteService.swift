@@ -121,6 +121,14 @@ actor FakeNoteService: NoteService {
     return try await card(c.id)
   }
 
+  func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card {
+    guard excerptsById[excerptId] != nil else { throw VersoError(.validation, "摘录不存在") }
+    let c = try await createCard(title: title, body: body, excerptId: excerptId)
+    calls.append("writeCard(fromExcerpt:)")
+    excerptsById[excerptId]?.note = ""
+    return c
+  }
+
   func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
     calls.append("saveCard")
     await slowWrite()
@@ -183,9 +191,15 @@ actor FakeNoteService: NoteService {
     return out
   }
 
+  /// 打开后卡片摘要的「链接 N」按正文里的 [[标题]] 数出来（与它有双链往来的其他卡片数）；默认不数，一律 0
+  var countsLinks = false
+  func setCountsLinks(_ on: Bool) { countsLinks = on }
+
   private func summary(_ c: Card) -> CardSummary {
-    CardSummary(
-      id: c.id, title: c.title, bodyPreview: c.body, excerptCount: links[c.id]?.count ?? 0, linkCount: 0, createdAt: c.createdAt,
+    let linked = countsLinks
+      ? cardsById.values.filter { o in o.id != c.id && (c.body.contains("[[\(o.title)]]") || o.body.contains("[[\(c.title)]]")) }.count : 0
+    return CardSummary(
+      id: c.id, title: c.title, bodyPreview: c.body, excerptCount: links[c.id]?.count ?? 0, linkCount: linked, createdAt: c.createdAt,
       updatedAt: c.updatedAt)
   }
 

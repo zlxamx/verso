@@ -1186,3 +1186,40 @@ macos/Scripts/s5-perf-check.sh
 - 深色模式下的标签颜色和补全浮层（只截了浅色）。
 - 导出的 `tags` 没有真的放进 Obsidian 打开（按 Obsidian 的 YAML 列表写法写）。
 - `smoke-share` 的「⌘C 写进剪贴板」这次没跑通（见上，main 同样失败）。
+
+## N6-02 / N6-03 想法搬进卡片、右键菜单（2026-12-15）
+
+**自查**：`make build`、`make test`（连跑 4 次：VersoAppTests 166 条，新增 `ThoughtMoveTests` 6 条、`NoteMenuTests` 8 条；`NoteServiceTests` +3；第 1 次 `CoordinatorTests` 几条翻译重试用例超时失败，与本次改动无关、之后 3 次全过，同机还有别的会话在跑测试）、`make test-js`（45 条，新增 5 条）全过。`smoke-notes`（新增 6 项，见下）、`smoke-cards`、`smoke-chain`、`smoke-p3` 在工作树的 `.local/work.db` 上通过；`smoke-share` 只有「⌘C 写剪贴板」一项不过，**改动前的代码（`14f6d12`）在同一环境下同样不过**（给后台窗口里的 sheet 发合成按键），临时跳过这一项后其余全过。用户的开发版开着，smoke 照上次的办法：`make app` 的包拷到 `build/smoke-app/`、Bundle ID 改成 `local.verso.reader.smoketest.n6`、ad-hoc 重签，带 `VERSO_NO_KEYCHAIN=1` 直接执行，跑完删掉拷贝。工作树的 work.db 副本里一篇未读都没有（`smoke-p3` 换文章要列表里有别的文章），把订阅源 13 最新 40 篇标成未读后再跑。
+
+**N6-02 写成卡片 = 搬家，不复制**（§4.11）
+- 服务层新增 `NoteService.writeCard(fromExcerpt:title:body:)`：建卡片 + 挂上摘录（变已整理）+ 清空摘录的想法，一个事务；撞名、摘录不存在、关联失败整体回滚（想法、状态都不变）。`createCard(excerptId:)` 不动（关联已有卡片、smoke 造数据仍用它）。没有加迁移。
+- 四个入口：待整理顶栏（`NotesStore.writeCard(from:)`，关联选择器最后一行「以「词」为标题写成卡片」也走这里）、高亮面板（`ReaderNotesStore.writeCardFromHighlight`，面板里的选择器最后一行同样）改调新方法；划词浮层建的是新摘录，`newExcerpt()` 的 note 本来就是空串（想法只进卡片正文），没改，smoke 补了核对。
+- **防抖竞态**：建卡片之前先 `AppStore.settleThoughtSaves()`——笔记页、高亮面板、本文笔记抽屉三个 `noteSaver` 都 `settle()`（排队的立即存、再等正在写的写完），之后在事务里清空；建好后 `AppStore.thoughtMoved(id)`：三处的想法草稿 / 想法框清空并作废排队的保存，摘录列表行、抽屉行里的想法清空，阅读页重画高亮（「有想法」小点消失）。写失败（如撞名）时想法已经存好，不丢。
+- `smoke-cards` 原来用「待整理写成卡片的那条摘录的想法」核对「按摘录想法能搜到卡片」，搬家以后那条想法清空了：改成核对写成卡片后摘录想法为空，搜索改用另一条**关联**（不是写成卡片）进来的摘录的想法。
+- 测试：`ThoughtMoveTests`——排队中的保存、**正在写的慢保存**（FakeNoteService 写入延迟，yield 循环等它真的开始写）都不会在清空后写回（去掉 settle 后这两条会失败，已验证）；想法为空照常写；撞名时想法保留；高亮面板入口；`thoughtMoved` 只动那一条。
+
+**N6-03 右键菜单**
+- 笔记页摘录行（待整理、摘录两段）：写成卡片、关联卡片…、标为已整理 / 移回待整理、跳回原文（原文章已删除时「在浏览器打开」，都没有时禁用）、分享为图片、删除（§4.5 分级：纯高亮直接删 + Toast 撤销，带想法或已关联卡片先确认）。卡片行：从这里连读（能连读时才出现）、分享为图片、导出 Markdown…、删除…（确认框同顶栏）。视图 `Views/Notes/NoteRowMenus.swift`，逻辑 `NotesStore+Menus.swift`。
+- **复用顶栏**：「写成卡片」「关联卡片…」要用顶栏的弹出框（正文预填想法、选择器里的想法框都在那里），菜单先选中那一行，再发 `excerptToolbarRequest`，新建的 `ExcerptToolbar` 用 `onChange(initial:)` 接住、调用按钮同一个函数打开弹出框；其余项直接调用顶栏按钮用的 store 方法（`toggleProcessed`、`jumpToSource`、`shareExcerpt`、`requestDelete`、`exportCardMarkdown`）。
+- **不改变选中**：除了上面两项和「从这里连读」（`openChain` 只从选中的卡片出发：先选中再打开），右键菜单都不动选中。卡片分享改成 `cardShareSource(rowId)`：传了行 id 时读那一张，不要求是选中的；删除卡片 `requestDeleteCard(id)` 先读出详情再走原来的确认。
+- **能不能连读**：`NotesStore.chainableIds`，卡片分段每次重读后算——正文里有指向**别的**卡片的链接（与提示条的 `walk.total > 1` 等价）。「链接 N」全为 0 时不读全部卡片（`ChainReviewFixTests` 那条「不读全部卡片」照样成立），否则读全部卡片交给 `chainIndex`（按正文缓存）。
+- **阅读页高亮**：`reader-bridge.js` 在 document 上（捕获阶段）听 `contextmenu`，落在可点的高亮上（规则与点击相同：链接里的不算、对照模式下的译文侧不算）就 `preventDefault()`，上报 `highlightContextMenu {excerptId, x, y, rect}`；Swift 读出这条摘录后在 WKWebView 上弹 `NSMenu`（`Views/Reader/HighlightContextMenu.swift`）：颜色（四色子菜单，当前色打勾）、记想法…（打开高亮面板、焦点进想法框）、写成卡片…（面板直接进写成卡片）、分享为图片、拷贝原文、删除高亮（分级同上，确认框与面板共用）。动作都在 `ReaderNotesStore.performHighlightMenu`，调用面板按钮的同一套方法；弹菜单前先 `settleThoughtSaves()`，分享和删除前再读一次摘录，按最新的想法分级。
+- **为什么用 JS + NSMenu，不用 WKUIDelegate / willOpenMenu**：macOS 上 WKUIDelegate 没有公开的右键菜单回调；`willOpenMenu` 拿到的是 WebKit 已经建好的菜单，要知道「这次右键是不是落在高亮上」还得异步问网页，菜单已经在弹了，容易错位。JS 在 `contextmenu` 里判断并拦下，WebKit 就不弹自己的菜单，不在高亮上的右键完全走原来的路（`ReaderWKWebView.willOpenMenu` 去掉重新载入等项的逻辑不变）。
+- **右键选词**：WebKit 在派发 `contextmenu` 之前会把右键处的词选中（Mac 的行为），不处理会弹出划词浮层。所以：mousedown（捕获）时记下当时的选区；contextmenu 时如果选区没变（右键落在自己选中的文字里，WebKit 不改选区）就**保留默认菜单**（能拷贝选中的文字）；否则清掉选区，之前上报过选区的补发 `selectionCleared`。
+- 弹菜单放到 `RunLoop.main.perform` 里：菜单的跟踪循环不占着主队列（同 N3 的 terminate 坑）。
+
+**smoke-notes 新增 6 项**（`System/SmokeMenus.swift`，卡片标题以「N6·」开头，开始和结束时删掉）：划词浮层写成卡片（摘录想法为空、正文是记想法里打的字）；高亮面板写成卡片（面板里改了想法还在防抖就写成卡片，等过防抖时间后摘录想法仍为空、正文是改过的、面板想法框清空、正文里这条高亮的想法小点消失）；待整理写成卡片（正文含还没存的草稿、摘录想法和草稿清空、打开新卡片编辑态）；摘录行菜单（写成卡片 / 关联卡片先选中那行并由真实的顶栏视图接住请求，标为已整理不改选中，分享为图片，纯高亮删除可撤销）；卡片行菜单（分享不改选中、导出 Markdown 写出文件、从这里连读只对能连读的、删除先确认且不改选中）；阅读页高亮右键（JS 派发 mousedown + contextmenu：高亮上被拦下、Swift 收到 excerptId、没弹出划词浮层；不在高亮上的不拦、Swift 收不到；菜单动作换成蓝色后库里和正文都变蓝；纯高亮直接删、带想法的先确认）。
+
+**自己决定的事**
+- 搬家只清空摘录的想法，不改原文、颜色；摘录已整理的照样能写成卡片（仍是已整理）。
+- 高亮右键时，右键落在自己选中的文字里保留 WebKit 菜单（见上）；链接里的高亮按链接处理（右键出 WebKit 的链接菜单），与点击一致。
+- 摘录行菜单的删除项写「删除」，卡片行写「删除…」（一定会弹确认）；高亮菜单的「删除高亮」没有标红（NSMenu 在 macOS 14 上没有破坏性样式）。
+- 子菜单里的颜色带一个小色点（按当前浅 / 深色取面板的同一组颜色）。
+- 「从这里连读」的判断用「链接 N」做预筛：链接 N 为 0 的卡片不可能连读，不用读全部卡片。
+
+**没能验证的**
+- 真正弹出的 `NSMenu`：smoke 里把弹出换成记下请求（`highlightMenuHook`），菜单的样子、在右键处出现的位置（WKWebView 坐标的翻转换算）、点菜单项都没有人手点过；SwiftUI `.contextMenu` 的两种行菜单也只调用了菜单项背后的方法，菜单本身没有弹出过。
+- 真实鼠标右键时 WebKit 的事件顺序（mousedown → 选词 → contextmenu）是按 WebKit 源码的顺序在 JS 里模拟的；真机上右键后划词浮层确实不出现、在自己的选区里右键仍出默认菜单，需要手动点一次。Ctrl+点按（左键）没有单独试。
+- 「拷贝原文」没有在测试里执行（会改用户的剪贴板）。
+- 「记想法…」把焦点放进想法框（`FocusState`）、「写成卡片…」打开后的面板样子，只核对了状态，没有截图。
+- 菜单项触发顶栏弹出框：smoke 核对了真实的 `ExcerptToolbar` 接住了请求，弹出框本身是否在后台窗口里弹出来没法确认。

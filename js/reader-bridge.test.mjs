@@ -937,3 +937,109 @@ describe('reader-bridge.js', () => {
     })
   })
 })
+
+// ---------- N6-03：高亮上的右键菜单 ----------
+
+describe('N6-03 高亮右键菜单', () => {
+  const marks = (ctx, id) => [...article(ctx).querySelectorAll(`mark.verso-hl[data-excerpt-id="${id}"]`)]
+  /** 选中 el 里第一个文本节点的 [from, to) */
+  function selectIn(ctx, el, from, to) {
+    const walker = ctx.document.createTreeWalker(el, 4)
+    const n = walker.nextNode()
+    const r = ctx.document.createRange()
+    r.setStart(n, from)
+    r.setEnd(n, to)
+    const sel = ctx.window.getSelection()
+    sel.removeAllRanges()
+    sel.addRange(r)
+  }
+  function mouseDown(ctx, el) {
+    el.dispatchEvent(new ctx.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 2 }))
+  }
+  function contextMenu(ctx, el, x = 30, y = 40) {
+    const ev = new ctx.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y })
+    el.dispatchEvent(ev)
+    return ev
+  }
+  // jsdom 自己的 DOMContentLoaded 晚于测试里手动派发的那次，会再发一次 ready：不算
+  const types = (ctx) => ctx.posted.map((m) => m.type).filter((t) => t !== 'ready')
+  function setupHighlights() {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">Plain words and <a href="https://ok.example/">linked words</a>.</p><p data-block-id="b1">Other text.</p>')
+    ctx.reader.setHighlights([
+      { excerptId: 11, color: 'green', hasNote: true, quoteText: 'Plain words', prefixText: '', suffixText: '' },
+      { excerptId: 12, color: 'yellow', hasNote: false, quoteText: 'linked words', prefixText: '', suffixText: '' }
+    ])
+    ctx.posted.length = 0
+    return ctx
+  }
+
+  it('在高亮上右键：拦下默认菜单，上报 excerptId、坐标和贴放面板的矩形；想法圆点上也算', () => {
+    const ctx = setupHighlights()
+    mouseDown(ctx, marks(ctx, 11)[0])
+    const ev = contextMenu(ctx, marks(ctx, 11)[0], 30, 40)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(ctx.posted).toEqual([
+      { type: 'highlightContextMenu', excerptId: 11, x: 30, y: 40, rect: { x: 0, y: 0, width: 0, height: 0 } }
+    ])
+    ctx.posted.length = 0
+    const dot = article(ctx).querySelector('.verso-hl-note')
+    mouseDown(ctx, dot)
+    expect(contextMenu(ctx, dot, 5, 6).defaultPrevented).toBe(true)
+    expect(ctx.posted).toEqual([{ type: 'highlightContextMenu', excerptId: 11, x: 5, y: 6, rect: { x: 0, y: 0, width: 0, height: 0 } }])
+  })
+
+  it('不在高亮上、链接里的高亮：保持 WebKit 默认菜单，什么也不发', () => {
+    const ctx = setupHighlights()
+    const other = article(ctx).querySelector('[data-block-id="b1"]')
+    mouseDown(ctx, other)
+    expect(contextMenu(ctx, other).defaultPrevented).toBe(false)
+    mouseDown(ctx, marks(ctx, 12)[0])
+    expect(contextMenu(ctx, marks(ctx, 12)[0]).defaultPrevented).toBe(false)
+    expect(ctx.posted).toEqual([])
+  })
+
+  it('WebKit 右键时顺手选中的词被清掉，不弹划词浮层；之前上报过选区的补发 selectionCleared', async () => {
+    const ctx = setupHighlights()
+    // 先有一个已经上报过的选区（浮层开着）
+    selectIn(ctx, article(ctx).querySelector('[data-block-id="b1"]'), 0, 5)
+    ctx.document.dispatchEvent(new ctx.window.Event('selectionchange'))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(types(ctx)).toEqual(['selectionChanged'])
+    ctx.posted.length = 0
+    // 右键按下（记下当时的选区），WebKit 再把右键处的词选中，然后派发 contextmenu
+    mouseDown(ctx, marks(ctx, 11)[0])
+    selectIn(ctx, marks(ctx, 11)[0], 0, 5)
+    expect(contextMenu(ctx, marks(ctx, 11)[0]).defaultPrevented).toBe(true)
+    expect(ctx.window.getSelection().isCollapsed).toBe(true)
+    expect(types(ctx)).toEqual(['selectionCleared', 'highlightContextMenu'])
+    // 之后排进来的 selectionchange 不会再上报选区
+    ctx.document.dispatchEvent(new ctx.window.Event('selectionchange'))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(types(ctx)).toEqual(['selectionCleared', 'highlightContextMenu'])
+  })
+
+  it('右键落在自己选中的文字里（WebKit 不改选区）：保留默认菜单，可以拷贝选中的文字', () => {
+    const ctx = setupHighlights()
+    selectIn(ctx, marks(ctx, 11)[0], 0, 8)
+    mouseDown(ctx, marks(ctx, 11)[0])
+    expect(contextMenu(ctx, marks(ctx, 11)[0]).defaultPrevented).toBe(false)
+    expect(ctx.window.getSelection().toString()).toBe('Plain wo')
+    expect(ctx.posted).toEqual([])
+  })
+
+  it('对照模式下译文侧的高亮只作对照，右键照旧；只看译文模式下按高亮处理', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">Alpha beta. Gamma delta.</p>')
+    ctx.reader.applyBlock('b0', { status: 'done', html: '甲乙。丙丁。' }, false)
+    ctx.reader.setHighlights([{ excerptId: 7, color: 'yellow', hasNote: false, quoteText: 'Gamma', quoteTranslated: '丙丁', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: 12, endBlockId: 'b0', endOffset: 17 }])
+    const zh = marks(ctx, 7).find((m) => m.classList.contains('verso-hl-zh'))
+    ctx.posted.length = 0
+    mouseDown(ctx, zh)
+    expect(contextMenu(ctx, zh).defaultPrevented).toBe(false)
+    ctx.reader.setMode('zh')
+    mouseDown(ctx, zh)
+    expect(contextMenu(ctx, zh).defaultPrevented).toBe(true)
+    expect(ctx.posted.map((m) => [m.type, m.excerptId])).toEqual([['highlightContextMenu', 7]])
+  })
+})

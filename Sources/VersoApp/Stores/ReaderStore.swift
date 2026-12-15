@@ -623,6 +623,8 @@ final class ReaderStore {
     case .highlightClicked(let excerptId, let rect):
       clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
       app?.readerNotes.highlightClicked(excerptId, rect: rect)
+    case .highlightContextMenu(let excerptId, let point, let rect):
+      app?.readerNotes.highlightContextMenu(excerptId, at: point, rect: rect)
     }
   }
 }
