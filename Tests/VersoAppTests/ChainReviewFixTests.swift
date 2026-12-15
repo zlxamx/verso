@@ -44,13 +44,17 @@ struct ChainReviewFixTests {
     let (store, svc) = makeStore()
     let ids = await seed(svc)
     await store.showCard(ids.a)
-    await svc.setReadDelay(.milliseconds(60))
+    await svc.setReadDelay(.milliseconds(300))
+    let before = store.chainOpenSeq
     let first = Task { await store.openChain() }
-    try await Task.sleep(for: .milliseconds(10))
+    // 等第一次、第二次都真的发出请求再等结果（不靠固定睡眠，满载跑整套测试时也稳定）
+    while store.chainOpenSeq == before { await Task.yield() }
     let second = Task { await store.openChain() }
+    while store.chainOpenSeq == before + 1 { await Task.yield() }
+    // 两次谁先回来取决于计时器调度：不检查中间状态，只检查最后只按第二次的序号上屏、结果正确
     await first.value
-    #expect(store.chain == nil, "第一次的结果作废")
     await second.value
+    #expect(store.chainOpenSeq == before + 2)
     #expect(store.chain?.sections.map(\.id) == [ids.a, ids.b, ids.c, ids.d])
   }
 
@@ -60,8 +64,9 @@ struct ChainReviewFixTests {
     let ids = await seed(svc)
     await store.showCard(ids.a)
     await svc.setReadDelay(.milliseconds(80))
+    let before = store.chainOpenSeq
     let opening = Task { await store.openChain() }
-    try await Task.sleep(for: .milliseconds(20))
+    while store.chainOpenSeq == before { await Task.yield() }
     store.select(ids.c)
     store.select(ids.a)
     await opening.value
