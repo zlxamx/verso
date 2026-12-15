@@ -1,7 +1,8 @@
 // 分享图（N5-01 / N5-02，设计稿 ShareImage.dc.html、ChainImage.dc.html）：照 VersoModels.ShareContent 给的内容画，540pt 宽、2× 导出。
 // 字号、行高、间距、颜色照抄设计稿（CSS 的 line-height 换成 SwiftUI 的行距，再在上下各补半份行距）。
 // 衬线体与卡片页一致（Charter + 宋体，NoteType），无衬线用系统字体；不依赖网页字体。
-// 固定尺寸（竖版、方形）装不下时依次缩小字号（ViewThatFits），最后一档再限制行数。
+// 固定尺寸（竖版、方形）装不下时依次缩小字号（ViewThatFits）；最小一档还装不下，引文、译文、想法（卡片的标题、正文、摘录）
+// 按剩余高度一起削平（ShareLayout.shrink）：文字末尾加省略号、卡片正文末尾淡出，出处和页脚总是完整留在画布内。
 
 import SwiftUI
 import VersoModels
@@ -21,7 +22,7 @@ struct ExcerptShareImage: View {
           ExcerptShareLayout(content: content, palette: palette, k: 0.88, fixed: true)
           ExcerptShareLayout(content: content, palette: palette, k: 0.76, fixed: true)
           ExcerptShareLayout(content: content, palette: palette, k: 0.66, fixed: true)
-          ExcerptShareLayout(content: content, palette: palette, k: 0.6, fixed: true, limited: true)
+          ExcerptShareLayout(content: content, palette: palette, k: 0.6, fixed: true, compress: true)
         }
         .frame(width: ShareLayout.width, height: h, alignment: .top)
         .clipped()
@@ -35,13 +36,14 @@ struct ExcerptShareImage: View {
   }
 }
 
-/// k：字号缩放（固定尺寸装不下时缩小）；fixed：竖版 / 方形时上下留白按 0.7 : 1 分配，长图用固定间距
+/// k：字号缩放（固定尺寸装不下时缩小）；fixed：竖版 / 方形时上下留白按 0.7 : 1 分配，长图用固定间距；
+/// compress：最后一档，引文、译文、想法按剩余高度削平（末尾省略号），出处和页脚不动
 private struct ExcerptShareLayout: View {
   let content: ExcerptShareContent
   let palette: SharePalette
   let k: CGFloat
   let fixed: Bool
-  var limited = false
+  var compress = false
 
   var body: some View {
     let ink = Color(hex: palette.ink)
@@ -51,16 +53,17 @@ private struct ExcerptShareLayout: View {
       Color.clear.frame(height: 0).flexWeight(fixed ? 0.7 : 0)
       Text("“").font(NoteType.serif(72 * k)).foregroundStyle(mark)
         .frame(height: 34 * k, alignment: .top).offset(y: -6 * k)
-      ShareText(content.quote, serif: true, size: 27 * k, lineHeight: 1.62, weight: .semibold, color: ink, tracking: 0.27 * k)
-        .lineLimit(limited ? 8 : nil).padding(.top, 18 * k)
+      ShareText(content.quote, serif: true, size: 27 * k, lineHeight: 1.62, weight: .semibold, color: ink, tracking: 0.27 * k, truncates: compress)
+        .padding(.top, 18 * k).shrinkable(compress)
       if let tr = content.translation {
-        ShareText(tr, serif: false, size: 14 * k, lineHeight: 1.7, color: sub).lineLimit(limited ? 3 : nil).padding(.top, 14 * k)
+        ShareText(tr, serif: false, size: 14 * k, lineHeight: 1.7, color: sub, truncates: compress).padding(.top, 14 * k).shrinkable(compress)
       }
       if let thought = content.thought {
         Rectangle().fill(mark).frame(width: 36, height: 2).padding(.top, 34 * k).padding(.bottom, 26 * k)
-        ShareText(thought, serif: true, size: 19 * k, lineHeight: 1.85, color: ink).lineLimit(limited ? 6 : nil)
+        ShareText(thought, serif: true, size: 19 * k, lineHeight: 1.85, color: ink, truncates: compress).shrinkable(compress)
       }
-      Color.clear.frame(height: fixed ? 0 : 36).flexWeight(fixed ? 1 : 0)
+      // 固定尺寸时至少留 24pt（按字号缩放），刚好装满或最后一档削平时出处不贴着想法
+      Color.clear.frame(height: fixed ? 24 * k : 36).flexWeight(fixed ? 1 : 0)
       if let source = content.source {
         ShareText(source, serif: false, size: 13, lineHeight: 1.6, color: sub).lineLimit(2)
       }
@@ -87,6 +90,7 @@ struct CardShareImage: View {
           CardShareLayout(content: content, palette: palette, k: 0.88, fixed: true)
           CardShareLayout(content: content, palette: palette, k: 0.76, fixed: true)
           CardShareLayout(content: content, palette: palette, k: 0.66, fixed: true)
+          CardShareLayout(content: content, palette: palette, k: 0.6, fixed: true, compress: true)
         }
         .frame(width: ShareLayout.width, height: h, alignment: .top)
         .clipped()
@@ -100,11 +104,13 @@ struct CardShareImage: View {
   }
 }
 
+/// compress：最后一档，标题（省略号）、正文（末尾淡出）、附带摘录的引文（省略号）按剩余高度削平，摘录出处和页脚不动
 private struct CardShareLayout: View {
   let content: CardShareContent
   let palette: SharePalette
   let k: CGFloat
   let fixed: Bool
+  var compress = false
 
   var body: some View {
     let ink = Color(hex: palette.ink)
@@ -112,15 +118,18 @@ private struct CardShareLayout: View {
     let mark = Color(hex: palette.mark)
     WeightedColumn {
       if !content.title.isEmpty {
-        ShareText(content.title, serif: true, size: 30 * k, lineHeight: 1.4, weight: .bold, color: ink)
+        ShareText(content.title, serif: true, size: 30 * k, lineHeight: 1.4, weight: .bold, color: ink, truncates: compress).shrinkable(compress)
       }
       if !content.body.isEmpty {
         ShareBody(paragraphs: content.body, size: 18 * k, lineHeight: 1.9, gap: 14 * k, ink: ink, mark: mark, sub: sub)
+          .modifier(OverflowFade(on: compress, bg: Color(hex: palette.bg)))
           .padding(.top, content.title.isEmpty ? 0 : 22 * k)
+          .shrinkable(compress)
       }
       if let q = content.excerpt {
-        ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: 12, sourceColor: sub, bar: mark, inset: 16, sourceGap: 6)
+        ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: 12, sourceColor: sub, bar: mark, inset: 16, sourceGap: 6, truncates: compress)
           .padding(.top, 30 * k)
+          .shrinkable(compress)
       }
       Color.clear.frame(height: 0).flexWeight(fixed ? 1 : 0)
       ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, 28)
@@ -224,6 +233,44 @@ private struct BriefFade: ViewModifier {
   }
 }
 
+/// 固定尺寸最后一档的卡片正文：给的高度装得下就原样，装不下就截到给的高度、末尾 48pt 淡出到底色
+private struct OverflowFade: ViewModifier {
+  let on: Bool
+  let bg: Color
+
+  func body(content: Content) -> some View {
+    if on {
+      OverflowFadeLayout {
+        content
+        LinearGradient(colors: [bg.opacity(0), bg], startPoint: .top, endPoint: .bottom)
+      }
+      .clipped()
+    } else {
+      content
+    }
+  }
+}
+
+/// 第一项按给的宽度排出全文高度、贴顶放；自己的高度不超过给的高度。超出时把第二项（渐隐）铺在底部 48pt，否则不显示它
+nonisolated private struct OverflowFadeLayout: Layout {
+  static let fade: CGFloat = 48
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let w = proposal.width ?? ShareLayout.width
+    let full = subviews.first?.sizeThatFits(ProposedViewSize(width: w, height: nil)).height ?? 0
+    return CGSize(width: w, height: min(full, proposal.height ?? full))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    guard let content = subviews.first else { return }
+    let full = content.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+    content.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: full))
+    guard subviews.count > 1 else { return }
+    let h = full > bounds.height + 0.5 ? min(Self.fade, bounds.height) : 0
+    subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - h), proposal: ProposedViewSize(width: bounds.width, height: h))
+  }
+}
+
 /// 卡片之间：虚线 + 「↓」或「承接自『…』」+ 虚线
 private struct ChainShareJoin: View {
   let join: ChainJoin
@@ -295,12 +342,15 @@ private struct ShareQuoteView: View {
   let bar: Color
   let inset: CGFloat
   let sourceGap: CGFloat
+  /// 给的高度不够时引文末尾省略（出处不动）
+  var truncates = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ShareText(quote.text, serif: true, size: size, lineHeight: 1.7, color: color)
+      ShareText(quote.text, serif: true, size: size, lineHeight: 1.7, color: color, truncates: truncates)
       if let s = quote.source {
-        Text(s).font(.system(size: sourceSize)).foregroundStyle(sourceColor).lineLimit(2).padding(.top, sourceGap)
+        Text(s).font(.system(size: sourceSize)).foregroundStyle(sourceColor).lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true).padding(.top, sourceGap)
       }
     }
     .padding(.leading, inset)
@@ -320,17 +370,21 @@ struct ShareText: View {
   let color: Color
   var tracking: CGFloat = 0
   var alignment: TextAlignment = .leading
+  /// 给的高度不够时只排得下的行数、末尾省略号（固定尺寸最后一档）；否则总按全文高度排
+  var truncates = false
 
   init(
     _ text: String, serif: Bool, size: CGFloat, lineHeight: CGFloat, weight: NSFont.Weight = .regular, color: Color, tracking: CGFloat = 0,
-    alignment: TextAlignment = .leading
+    alignment: TextAlignment = .leading, truncates: Bool = false
   ) {
-    self.init(attributed: AttributedString(text), serif: serif, size: size, lineHeight: lineHeight, weight: weight, color: color, tracking: tracking, alignment: alignment)
+    self.init(
+      attributed: AttributedString(text), serif: serif, size: size, lineHeight: lineHeight, weight: weight, color: color, tracking: tracking,
+      alignment: alignment, truncates: truncates)
   }
 
   init(
     attributed: AttributedString, serif: Bool, size: CGFloat, lineHeight: CGFloat, weight: NSFont.Weight = .regular, color: Color,
-    tracking: CGFloat = 0, alignment: TextAlignment = .leading
+    tracking: CGFloat = 0, alignment: TextAlignment = .leading, truncates: Bool = false
   ) {
     self.text = attributed
     self.serif = serif
@@ -340,6 +394,7 @@ struct ShareText: View {
     self.color = color
     self.tracking = tracking
     self.alignment = alignment
+    self.truncates = truncates
   }
 
   var body: some View {
@@ -350,7 +405,8 @@ struct ShareText: View {
       .lineSpacing(spacing)
       .foregroundStyle(color)
       .multilineTextAlignment(alignment)
-      .fixedSize(horizontal: false, vertical: true)
+      .truncationMode(.tail)
+      .fixedSize(horizontal: false, vertical: !truncates)
       .padding(.vertical, spacing / 2)
   }
 
@@ -450,16 +506,24 @@ private struct ShareParagraphView: View {
 
 // MARK: - 按权重分配剩余高度的竖排
 
-/// 竖排：给了高度时，剩余高度按 flexWeight 分给各项（设计稿的 flex: .7 / flex: 1）；不给高度（量理想尺寸）时只算固定部分
+/// 竖排：给了高度时，剩余高度按 flexWeight 分给各项（设计稿的 flex: .7 / flex: 1）；不给高度（量理想尺寸）时只算固定部分。
+/// 有标了 shrinkable 的项时，总高超出给的高度就把这几项按 ShareLayout.shrink 削平，其余各项（出处、页脚）保持原高
 nonisolated struct WeightedColumn: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let w = proposal.width ?? ShareLayout.width
     let fixed = subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: w, height: nil)).height }
+    if let h = proposal.height, h.isFinite, subviews.contains(where: { $0[Shrinkable.self] }) { return CGSize(width: w, height: h) }
     return CGSize(width: w, height: max(fixed, proposal.height ?? 0))
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height }
+    var heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height }
+    let shrinkable = subviews.indices.filter { subviews[$0][Shrinkable.self] }
+    if !shrinkable.isEmpty, heights.reduce(0, +) > bounds.height {
+      let others = heights.reduce(0, +) - shrinkable.reduce(0) { $0 + heights[$1] }
+      let fitted = ShareLayout.shrink(shrinkable.map { Double(heights[$0]) }, toFit: Double(bounds.height - others))
+      for (i, h) in zip(shrinkable, fitted) { heights[i] = CGFloat(h) }
+    }
     let weights = subviews.map { $0[FlexWeight.self] }
     let total = weights.reduce(0, +)
     let free = max(0, bounds.height - heights.reduce(0, +))
@@ -476,6 +540,11 @@ nonisolated private struct FlexWeight: LayoutValueKey {
   static let defaultValue: CGFloat = 0
 }
 
+nonisolated private struct Shrinkable: LayoutValueKey {
+  static let defaultValue = false
+}
+
 extension View {
   fileprivate func flexWeight(_ w: CGFloat) -> some View { layoutValue(key: FlexWeight.self, value: w) }
+  fileprivate func shrinkable(_ on: Bool) -> some View { layoutValue(key: Shrinkable.self, value: on) }
 }

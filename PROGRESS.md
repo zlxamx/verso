@@ -1119,3 +1119,26 @@ macos/Scripts/s5-perf-check.sh
 - 真实窗口里鼠标点选项、按钮的手感；⌘C / Esc 是 smoke 给分享面板窗口发合成的按键事件验证的。
 - smoke 里的卡片都是同一天建的，连读图的副标题是「写于 12 月 15 日」；跨年等日期写法只有单元测试。
 - macOS 14 上的效果（本机 macOS 27）：ImageRenderer、`Text.LineStyle` 下划线颜色都是 macOS 13 / 12 起的 API。
+
+## N5 Gemini 审查修复（2026-12-15）
+
+审查原文：`.local/gemini/N5-review.md`（N5-01 / N5-02，11 条）。逐条对照代码核实，能写单测的补在 `ShareReviewFixTests`（新增 8 条）和 `ShareContentTests`（新增 2 条）。提交：`N5-fix`。
+
+**自查**：`make build`、`make test`（VersoAppTests 151 条，连跑 3 次都过）、`make test-js`（40 条）全过；`smoke-share`（新增 2 项，共 9 项）、`smoke-cards`、`smoke-chain`、`smoke-notes` 在工作树的 `.local/work.db` 上通过。用户的开发版开着，smoke 照上次的办法（`build/smoke-app/` 拷贝、Bundle ID `local.verso.reader.smoketest`、ad-hoc 重签、`VERSO_NO_KEYCHAIN=1`），跑完删掉拷贝。极端内容的 4 张图拷到主仓库 `docs/design/notes/previews/impl-share-overflow-*.png`。
+
+- #1 #2 属实，修了。竖版 / 方形在原来四档（摘录五档）字号之后，最后一档（0.6）不再固定限行（原来摘录 8 / 3 / 6 行，方形仍装不下；卡片没有兜底），改为按剩余高度削平：引文、译文、想法（卡片的标题、正文、附带摘录的引文）标成可压缩，`WeightedColumn` 总高超出时按 `ShareLayout.shrink`（纯函数：矮的不动，高的削到同一上限，总高正好装下）给它们更矮的高度，出处、页脚、色线照原高。文字给矮了就只排得下的行数、末尾「…」（`ShareText(truncates:)` 不再 `fixedSize`）；卡片正文是多段，截到给的高度、底部 48pt 渐隐到底色（`OverflowFadeLayout`，只在真的截了时显示渐隐）。固定尺寸下出处上方的弹性留白至少 24pt × 字号缩放，刚好装满时出处不再贴着想法。smoke-share 新增两项：超长摘录 + 超长想法 + 打开译文、超长卡片（长标题、8 节正文、挂超长摘录），竖版和方形都导出，按像素核对底部 30pt 全是底色、页脚处有字（`SmokeShare.footerIntact`，单元测试也用它）。
+  - 先试过用 `ViewThatFits` 做正文的「装得下原样 / 装不下截断」：**`ViewThatFits` 量子视图理想尺寸时宽度也不给**（文字排成一行，总被判为装得下），截断不生效；改成自定义 `Layout`。
+- #3 属实，修了。1：`ShareContent.plain` 改为按行内 Markdown 解析取显示文字（与视图同一套选项），普通链接的 URL、`**`、反引号不再计入。2：`ShareMeasure.lines` 按段落样式扣掉与 `ShareParagraphView` 相同的缩进（列表层级 18pt、引用 14pt、列表符号宽 + 8pt、代码块内边距 20pt），标题用 1.12 倍粗体、代码块用等宽字量。3：容器宽度至少 1pt。测试：刚好排满一行的文字，作为列表项 / 引用 / 标题量出 2 行；带 200 字 URL 的短段落量出 1 行；嵌套 30 层时不会量成 1 行。
+- #4 属实，修了：卡片分享入口记序号（`cardShareSeq`），存盘、读库回来后核对序号、仍在卡片分段、没进连读页、还是同一张；连点两次只有最后一次打开面板。FakeNoteService 加了「读单张卡片时停住」（`holdCardReads` / `releaseCardReads`），测试用 yield 循环等请求真的停住再换分段 / 再点一次，不靠睡眠。
+- #5 部分属实，修了（代价很小）：存储面板挂在分享面板之上时分享面板的控件点不到，「图片被换掉」实际触发不了；但改为弹面板前先拍下 PNG、写进文件的就是这份，挂靠窗口优先取「存储…」按钮所在的窗口（`ShareAnchor` 的视图），没有再退回 `NSApp.keyWindow`。没有单测（`NSSavePanel` 要用户点）。
+- #6 不改：`ChainShareCard` 只从连读页的 `ChainSection` 来，`viaTitle` 取自展开时读出的全部卡片标题表（经由的卡片一定在表里），卡片标题不会为空（空标题存成「未命名卡片」）；`createdAt` 总是库里的创建时间。两种情况都造不出来，不加防御。
+- #7 不属实：实测 `ImageRenderer` 在 2× 下画 1080 × 308288 像素（200 张全文卡片）也能出图，没有 16384 像素的纹理上限（画在 CPU 位图上）。不加提示。
+- #8 属实，修了：共享的临时文件每次写进 `Verso-share/<UUID>/文件名`，文件名不变；一小时前的子目录顺手删掉（`ShareStore.writeShareFile`，有单测）。
+- #9 修了三处：1 `.tint` 按面板当前深浅色取强调色（原来写死浅色）；2 预览在 `geo.size` 为 0 时宽高至少 1pt、图片宽为 0 时不画；3 面板高度 `min(760, max(560, 屏幕可用高度 − 60))`（`SharePanel.height`，有单测），矮屏上底部按钮不再出屏。小屏上的实际观感没看过。
+- #10 不属实：1 原文全是空白时存储层入库前就存成空串（`NoteRepository`，与只划在译文上一致），`isEmpty` 判断已经够；2 `CardMarkdown.baseName` 截断后会去首尾空白、把开头的 `.` 换成全角点。
+- #11 属实，修了：`SmokeShare.fail()` 在 `exit(1)` 前先把「上次的样式 / 尺寸」偏好改回去（开发版的偏好）。
+
+**没能验证的**
+- 小屏（可用高度不足 760pt）上缩矮的分享面板没在真的小屏上看过，只有高度规则的单测。
+- 深色模式下面板里开关的强调色只改了代码，没有截深色面板核对（smoke 截的是浅色）。
+- 「存储…」挂到按钮所在窗口：系统保存面板没有在 smoke 里弹出（要用户点）。

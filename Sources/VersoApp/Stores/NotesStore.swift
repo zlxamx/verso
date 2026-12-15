@@ -84,6 +84,8 @@ final class NotesStore {
   @ObservationIgnored var chainSeq = 0
   /// 打开 / 关掉连读页时 +1：关掉以后，还没回来的「打开连读」「继续展开」作废
   @ObservationIgnored var chainOpenSeq = 0
+  /// 卡片顶栏「分享为图片」每点一次 +1：连点时只有最后一次打开面板
+  @ObservationIgnored var cardShareSeq = 0
   /// 全部卡片的出链，按正文缓存（提示条和连读共用）
   @ObservationIgnored let chainIndex = CardChainIndex()
 

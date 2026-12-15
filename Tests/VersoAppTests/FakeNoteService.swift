@@ -144,7 +144,19 @@ actor FakeNoteService: NoteService {
     links[id] = nil
   }
 
+  /// 读单张卡片详情时停住，直到 releaseCardReads()（测试在停住期间换分段、再点一次）
+  private var holdingCardReads = false
+  private var heldCardReads: [CheckedContinuation<Void, Never>] = []
+  var heldCardReadCount: Int { heldCardReads.count }
+  func holdCardReads() { holdingCardReads = true }
+  func releaseCardReads() {
+    holdingCardReads = false
+    for c in heldCardReads { c.resume() }
+    heldCardReads = []
+  }
+
   func card(_ id: Int64) async throws(VersoError) -> CardDetail {
+    if holdingCardReads { await withCheckedContinuation { heldCardReads.append($0) } }
     guard let c = cardsById[id] else { throw VersoError(.validation, "卡片不存在") }
     let ex = (links[id] ?? []).compactMap { excerptsById[$0] }.map(withCards)
     return CardDetail(card: c, excerpts: ex, links: [], backlinks: [])

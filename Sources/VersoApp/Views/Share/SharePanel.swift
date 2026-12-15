@@ -13,7 +13,6 @@ struct ShareSheetHost: ViewModifier {
   func body(content: Content) -> some View {
     content.sheet(isPresented: Binding(get: { app.share.source != nil }, set: { if !$0 { app.share.dismiss() } })) {
       SharePanel(app: app)
-        .tint(app.settings.accentColor.color(dark: false))
         .environment(\.versoAccent, app.settings.accentColor)
         .environment(\.versoReduceMotion, app.settings.reduceMotion)
     }
@@ -36,7 +35,8 @@ struct SharePanel: View {
         .frame(width: 300)
         .background(NoteColors.detail(dark))
     }
-    .frame(width: 920, height: 760)
+    .frame(width: 920, height: SharePanel.height(screen: NSScreen.main?.visibleFrame.height))
+    .tint(app.settings.accentColor.color(dark: dark))
     .overlay(alignment: .bottom) {
       // 主窗口的提示条被面板挡住：面板开着时在面板里也显示（「已拷贝图片」）
       if let t = app.toast {
@@ -46,6 +46,12 @@ struct SharePanel: View {
     .accessibilityElement(children: .contain)
     .accessibilityLabel("分享为图片")
   }
+
+  /// 面板高 760；屏幕可用高度不够（如 1280 × 800 的屏）时缩到屏幕里，选项栏最少要约 560
+  static func height(screen: CGFloat?) -> CGFloat {
+    guard let screen else { return 760 }
+    return min(760, max(560, screen - 60))
+  }
 }
 
 /// 预览：竖版、方形按比例缩到 432pt 宽；长图 432pt 宽、在框里滚动
@@ -54,10 +60,11 @@ private struct SharePreview: View {
 
   var body: some View {
     GeometryReader { geo in
-      if let cg = share.image {
-        let width = min(432, geo.size.width - 80)
+      if let cg = share.image, cg.width > 0 {
+        // 第一次布局时 geo.size 可能是 0：宽高至少 1pt，不给 SwiftUI 负尺寸
+        let width = max(1, min(432, geo.size.width - 80))
         let full = CGFloat(cg.height) / CGFloat(cg.width) * width
-        let box = min(full, geo.size.height - 80)
+        let box = max(1, min(full, geo.size.height - 80))
         ScrollView(.vertical) {
           Image(decorative: cg, scale: 1).resizable().interpolation(.high).frame(width: width, height: full)
         }
@@ -282,7 +289,7 @@ private struct ShareActions: View {
       .buttonStyle(.plain)
       .keyboardShortcut("c", modifiers: .command)
       HStack(spacing: 8) {
-        ShareSecondaryButton(title: "存储…") { Task { await share.save() } }.disabled(share.saving)
+        ShareSecondaryButton(title: "存储…") { Task { await share.save(in: anchor.view?.window) } }.disabled(share.saving)
         ShareSecondaryButton(title: "共享…") { if let v = anchor.view { share.share(from: v) } }
           .background(ShareAnchorView(anchor: anchor))
       }

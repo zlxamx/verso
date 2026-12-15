@@ -74,7 +74,7 @@ struct ShareContentTests {
       options: ShareOptions())
     #expect(c.title == "标题")
     #expect(c.body.map(\.text) == ["回答只有一种：[用自己的话复述](verso-share:link)。", "代码 `[[不是链接]]` 保留"])
-    #expect(c.body.map(ShareContent.plain) == ["回答只有一种：用自己的话复述。", "代码 `[[不是链接]]` 保留"])
+    #expect(c.body.map(ShareContent.plain) == ["回答只有一种：用自己的话复述。", "代码 [[不是链接]] 保留"])
     // 有摘录时只附第一条，出处只写文章名
     #expect(c.excerpt?.text == "第一条")
     #expect(c.excerpt?.source == "摘自《为什么重读没有用》")
@@ -87,6 +87,25 @@ struct ShareContentTests {
   @Test func linkTitleWithMarkdownPunctuationRoundTrips() {
     let p = ShareContent.paragraphs("见 [[A (b) - c.]]")
     #expect(ShareContent.plain(p[0]) == "见 A (b) - c.")
+  }
+
+  @Test("量行数用的纯文字：普通链接只留文字、去掉 URL 和行内格式符（N5-fix #3）")
+  func plainDropsLinkURLsAndInlineMarks() {
+    let p = ShareContent.paragraphs("看 [这篇](https://example.com/a/very/long/path?with=query&and=more) 的 **重点** 和 `code`，还有 [[双链]]")
+    #expect(ShareContent.plain(p[0]) == "看 这篇 的 重点 和 code，还有 双链")
+    #expect(ShareContent.estimatedLines(p) == 1)
+  }
+
+  @Test("固定尺寸最后一档：可压缩的几块按同一上限削平，矮的不动，总高正好装下（N5-fix #1 #2）")
+  func shrinkLevelsTallestFirst() {
+    #expect(ShareLayout.shrink([100, 200], toFit: 400) == [100, 200])
+    #expect(ShareLayout.shrink([100, 500, 300], toFit: 500) == [100, 200, 200])
+    #expect(ShareLayout.shrink([300, 300], toFit: 400) == [200, 200])
+    #expect(ShareLayout.shrink([50, 600], toFit: 300) == [50, 250])
+    #expect(ShareLayout.shrink([100, 100], toFit: -20) == [0, 0])
+    let fitted = ShareLayout.shrink([37, 412, 96, 280], toFit: 333)
+    #expect(abs(fitted.reduce(0, +) - 333) < 0.001)
+    #expect(fitted[0] == 37)
   }
 
   @Test func cardBodyBlocks() {

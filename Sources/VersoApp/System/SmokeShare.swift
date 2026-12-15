@@ -1,7 +1,8 @@
 // make smoke-share（N5-01 / N5-02 的真实界面自查，在 .local/work.db 副本上）：照设计稿建一条摘录、5 张互相链接的卡片（带摘录），
 // 从各个入口打开分享面板，按不同组合把图片直接写成 PNG（不弹存储面板），截单张和连读两种面板；
 // 核对尺寸（1080 宽、3:4 = 1440 高）、卡片没有摘录色和想法 / 译文开关、连读的「承接自」和节选淡出、
-// ⌘C 写进剪贴板（私有剪贴板，不动用户的）、Esc 关闭面板。输出到 VERSO_SMOKE_SHARE 目录。任何一项不过退出码 1。
+// ⌘C 写进剪贴板（私有剪贴板，不动用户的）、Esc 关闭面板；极端内容（超长摘录 + 想法 + 译文、超长卡片）在竖版、方形下
+// 出处和页脚完整留在画布内（N5-fix #1 #2）。输出到 VERSO_SMOKE_SHARE 目录。任何一项不过退出码 1。
 // 用到的卡片按标题、摘录按原文认（开始和结束时删掉，只在 .local 副本上）；改过的「上次的样式 / 尺寸」结束时改回去。
 
 import AppKit
@@ -26,6 +27,17 @@ enum SmokeShare {
     ("写下来的时候，才发现自己原来没想清楚。", nil, "", 0),
     ("如果你没法用自己的话讲出来，你只是借来了这个想法。", nil, "", 1),
   ]
+  /// 极端内容：超长摘录（原文、译文、想法都很长）和超长卡片（挂上这条摘录）
+  static let longQuote = String(repeating: "每一次回想都是一次重建：我们并不是把记忆原样取出来，而是按当下的线索把它重新拼起来。", count: 6)
+  static let longTranslation = String(
+    repeating: "Every act of recall is a reconstruction: we do not take a memory out intact, we rebuild it from the cues at hand. ", count: 6)
+  static let longThought = String(repeating: "所以复述不只是检查自己记住没有，它本身就在改写记忆；讲得越多，路径越牢，也越像自己的话。", count: 6)
+  static let longCardTitle = "SS·超长卡片：一张写得很长很长、标题也要折好几行才放得下的卡片，用来看分享图装不下时怎么办"
+  static let longCardBody = (1...8).map { i in
+    "## 第 \(i) 节\n\n" + String(repeating: "读懂和记住之间隔着一步：合上原文，用自己的话把它讲一遍。讲不出来的部分，就是还没懂的部分。", count: 3)
+      + "\n\n- 列表第一项 [[主动回忆胜过反复重读]]\n- 列表第二项\n\n> 引用一段话，看看引用块会不会把页脚挤出去。"
+  }.joined(separator: "\n\n")
+
   static let keys = [ShareStore.Key.look, ShareStore.Key.excerptSize, ShareStore.Key.cardSize, ShareStore.Key.chainLook, ShareStore.Key.chainBody]
 
   static func run(_ app: AppStore, dir: String) async {
@@ -33,7 +45,13 @@ enum SmokeShare {
     let out = URL(filePath: dir, directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     let saved = keys.map { app.share.defaults.object(forKey: $0) }
-    defer { for (k, v) in zip(keys, saved) { app.share.defaults.set(v, forKey: k) } }
+    let defaults = app.share.defaults
+    // 失败时 fail() 直接 exit(1)，defer 不会执行：还原偏好也交给 fail()
+    restoreDefaults = { for (k, v) in zip(keys, saved) { defaults.set(v, forKey: k) } }
+    defer {
+      restoreDefaults?()
+      restoreDefaults = nil
+    }
     let pasteboard = NSPasteboard(name: .init("local.verso.smoke.share"))
     app.share.pasteboard = pasteboard
     await cleanup(svc, articleId: articleId)
@@ -86,6 +104,24 @@ enum SmokeShare {
     guard await escCloses(share) else { return fail("Esc 没有关掉分享面板") }
     pass("摘录：夜色、摘录色（带译文）、方形已导出；Esc 关闭面板")
 
+    // 极端内容：超长摘录 + 超长想法 + 打开译文，竖版和方形都要把出处和页脚完整留在画布内
+    guard let longE = try? await svc.excerpts(forArticle: articleId).first(where: { $0.anchor.quoteText == longQuote }) else {
+      return fail("没有超长摘录")
+    }
+    share.present(.excerpt(longE, thought: longThought))
+    share.setLook(.paper)
+    share.setToggle(.translation, true)
+    guard share.isOn(.translation), share.isOn(.thought) else { return fail("超长摘录的译文 / 想法没打开") }
+    for size in [ShareSize.portrait, .square] {
+      share.setSize(size)
+      if !write(share, out, "overflow-excerpt-\(size.rawValue)") { return }
+      guard footerIntact(share.image) else { return fail("超长摘录 \(size.title)：页脚被裁掉或底部留白里有字") }
+    }
+    share.setSize(.portrait)
+    share.setToggle(.translation, false)
+    share.dismiss()
+    pass("超长摘录 + 想法 + 译文：竖版、方形的出处和页脚完整")
+
     // 卡片：从卡片顶栏打开
     await notes.setSegment(.cards)
     await notes.showCard(ids[0])
@@ -105,6 +141,22 @@ enum SmokeShare {
     share.setSize(.long)
     share.dismiss()
     pass("卡片：没有摘录色、只有「来源」开关；纸张 / 夜色长图、竖版已导出")
+
+    // 极端内容：超长卡片（长标题、8 节正文、挂着超长摘录）
+    guard let longCard = try? await svc.createCard(title: longCardTitle, body: longCardBody, excerptId: longE.id) else { return fail("建超长卡片失败") }
+    await notes.showCard(longCard.id)
+    await notes.shareCurrentCard()
+    guard share.kind == .card, case .card(_, _, let ex)? = share.source, ex.first?.id == longE.id else { return fail("超长卡片的分享面板不对") }
+    share.setLook(.paper)
+    for size in [ShareSize.portrait, .square] {
+      share.setSize(size)
+      if !write(share, out, "overflow-card-\(size.rawValue)") { return }
+      guard footerIntact(share.image) else { return fail("超长卡片 \(size.title)：页脚被裁掉或底部留白里有字") }
+    }
+    share.setSize(.long)
+    share.dismiss()
+    pass("超长卡片（附超长摘录）：竖版、方形的页脚完整")
+    await notes.showCard(ids[0])
 
     // 连读：从连读页顶栏打开
     await notes.openChain()
@@ -133,6 +185,36 @@ enum SmokeShare {
     pass("连读：纸张节选、夜色全文已导出；连读分享面板已截图")
 
     await cleanup(svc, articleId: articleId)
+  }
+
+  /// 固定尺寸的图：最底下 30pt（页脚下方留白 40pt 里）全是底色，没有被裁到边上的字；再往上 35pt 里有页脚「Verso」的笔画
+  /// （单元测试也用它核对渲染结果）
+  static func footerIntact(_ image: CGImage?) -> Bool {
+    guard let cg = image else { return false }
+    let w = cg.width
+    let h = cg.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn = px.withUnsafeMutableBytes { buf -> Bool in
+      guard
+        let ctx = CGContext(
+          data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+      return true
+    }
+    guard drawn else { return false }
+    // 内存里第 0 行是图片最上面一行
+    func differs(_ x: Int, _ y: Int) -> Bool {
+      let i = (y * w + x) * 4
+      let j = (4 * w + 4) * 4  // 左上角的底色
+      return (0..<3).contains { abs(Int(px[i + $0]) - Int(px[j + $0])) > 24 }
+    }
+    let s = Int(ShareLayout.scale)
+    let bottomClear = (h - 30 * s..<h).allSatisfy { y in (0..<w).allSatisfy { !differs($0, y) } }
+    let footerInk = (h - 75 * s..<h - 40 * s).contains { y in (0..<w).contains { differs($0, y) } }
+    if !bottomClear || !footerInk { Log.error("smoke-share 页脚检查：底部留白干净=\(bottomClear) 页脚有字=\(footerInk)") }
+    return bottomClear && footerInk
   }
 
   private static func size(_ share: ShareStore) -> (Int, Int) {
@@ -208,20 +290,26 @@ enum SmokeShare {
       guard let e = try? await svc.createExcerpt(input) else { return nil }
       if let card { try? await svc.link(excerptId: e.id, cardId: ids[card]) }
     }
+    let long = NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: longQuote), quoteTranslated: longTranslation, note: longThought, color: .yellow)
+    guard (try? await svc.createExcerpt(long)) != nil else { return nil }
     return ids
   }
 
   private static func cleanup(_ svc: any NoteService, articleId: Int64) async {
-    let names = Set(titles)
+    let names = Set(titles + [longCardTitle])
     for c in (try? await svc.cards()) ?? [] where names.contains(c.title) { try? await svc.deleteCard(c.id) }
-    let qs = Set(quotes.map(\.0))
+    let qs = Set(quotes.map(\.0) + [longQuote])
     for e in (try? await svc.excerpts(forArticle: articleId)) ?? [] where qs.contains(e.anchor.quoteText) { try? await svc.deleteExcerpt(e.id) }
   }
 
   private static func pass(_ s: String) { Log.info("smoke-share 通过：\(s)") }
 
+  /// 改回「上次的样式 / 尺寸」偏好（run 开始时记下）
+  private static var restoreDefaults: (() -> Void)?
+
   private static func fail(_ s: String) {
     Log.error("smoke-share 失败：\(s)")
+    restoreDefaults?()
     exit(1)
   }
 }
