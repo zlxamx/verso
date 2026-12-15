@@ -56,17 +56,32 @@ struct ChainReading: Equatable {
 }
 
 extension NotesStore {
-  /// 读完卡片详情后算提示条（全部卡片的标题和正文一次读出，按正文顺序展开）。
-  /// 当前卡片正文里没有 [[ 就展开不出别的卡片，不读全部卡片；解析正文在 chainIndex 上做（按正文缓存，不占主线程）
+  /// 合并正文 [[…]] 出链与手动关联出链（正文出链按出现顺序在前，手动关联去重接在后）
+  func mergedChainLinks(of all: [Card], service: any NoteService) async -> [Int64: [Int64]] {
+    var links = await chainIndex.links(of: all)
+    if let manual = try? await service.allManualCardLinks() {
+      for (src, targets) in manual {
+        var existing = links[src] ?? []
+        for t in targets where !existing.contains(t) { existing.append(t) }
+        links[src] = existing
+      }
+    }
+    return links
+  }
+
+  /// 读完卡片详情后算提示条（全部卡片的标题和正文一次读出，合并手动关联后按顺序展开）。
+  /// 当前卡片既没有正文 [[ 也没有手动关联，就不读全部卡片
   func refreshChainPreview(for id: Int64) async {
     chainSeq += 1
     let seq = chainSeq
-    guard cardDetail?.id == id, cardDetail?.card.body.contains("[[") == true else {
+    let hasInline = cardDetail?.card.body.contains("[[") == true
+    let hasManual = !(cardDetail?.manualLinks.isEmpty ?? true)
+    guard cardDetail?.id == id, hasInline || hasManual else {
       if chainPreview != nil { chainPreview = nil }
       return
     }
     guard let service = noteService, let all = try? await service.allCards() else { return }
-    let links = await chainIndex.links(of: all)
+    let links = await mergedChainLinks(of: all, service: service)
     guard seq == chainSeq, selectedId == id, segment == .cards else { return }
     let walk = CardChain.start(id, links: links)
     let titles = Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
@@ -88,7 +103,7 @@ extension NotesStore {
     await flushCardEdits()
     do throws(VersoError) {
       let all = try await service.allCards()
-      let links = await chainIndex.links(of: all)
+      let links = await mergedChainLinks(of: all, service: service)
       let titles = Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
       let walk = CardChain.start(id, links: links)
       let sections = try await chainSections(walk.steps, from: 0, titles: titles, service: service)

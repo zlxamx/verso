@@ -32,11 +32,12 @@ struct CardEditorView: View {
           }
           .padding(.top, 26)
           .zIndex(1)
-          if notes.cardMode == .preview, let p = notes.chainPreview, p.cardId == detail.id {
+          if let p = notes.chainPreview, p.cardId == detail.id {
             ChainPromptBar(preview: p) { Task { await notes.openChain() } }.padding(.top, 34)
           }
           CardExcerptsSection(app: app, detail: detail).padding(.top, 44)
-          if !detail.backlinks.isEmpty { BacklinksSection(notes: notes, items: detail.backlinks).padding(.top, 40) }
+          if !detail.links.isEmpty { CardLinkedCardsSection(notes: notes, detail: detail).padding(.top, 36) }
+          if !detail.backlinks.isEmpty { BacklinksSection(notes: notes, items: detail.backlinks).padding(.top, 36) }
         }
         .frame(maxWidth: NoteType.columnWidth, alignment: .leading)
         .padding(.horizontal, 40)
@@ -62,6 +63,9 @@ struct CardEditorView: View {
 private struct CardTopBar: View {
   let app: AppStore
   let detail: CardDetail
+  @State private var linkingCard = false
+  @State private var linkQuery = ""
+  @State private var unusedNote = ""
 
   private var notes: NotesStore { app.notes }
 
@@ -74,6 +78,29 @@ private struct CardTopBar: View {
         Task { await notes.setCardMode(m) }
       }
       .help("⌘E 切换编辑 / 预览")
+      Button {
+        linkQuery = ""
+        linkingCard = true
+      } label: {
+        Label("关联卡片", systemImage: "link")
+      }
+      .buttonStyle(.verso(.soft))
+      .popover(isPresented: $linkingCard, arrowEdge: .bottom) {
+        CardPickerPanel(
+          search: notes.searchCardsToLink, query: $linkQuery, note: $unusedNote,
+          showNote: false, writeRowVerb: "新建并关联",
+          onLink: { target in
+            linkingCard = false
+            Task { await notes.linkCurrentCard(to: target.id, title: target.title) }
+          },
+          onWriteCard: { title in
+            linkingCard = false
+            Task { await notes.createAndLinkCurrentCard(titled: title) }
+          },
+          onCancel: { linkingCard = false }
+        )
+        .padding(4)
+      }
       Spacer()
       VersoIconButton(systemImage: "arrow.up.doc", helpText: "导出 Markdown…") {
         Task { await app.exportCardMarkdown(detail.id) }
@@ -203,11 +230,13 @@ private struct CardBodyArea: View {
   let completion: LinkCompletion
   @Binding var focusPending: Bool
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
 
   var body: some View {
     let dark = scheme == .dark
     CardBodyEditor(
-      text: notes.bodyDraft, ink: NoteColors.body(dark), focusRequest: focusPending, onFocusHandled: { focusPending = false },
+      text: notes.bodyDraft, ink: NoteColors.body(dark), linkColor: accent.color(dark: dark), bracketColor: NoteColors.faintest(dark),
+      focusRequest: focusPending, onFocusHandled: { focusPending = false },
       completion: completion, suggest: notes.linkSuggestions, tagSuggest: notes.tagSuggestions, titleExists: notes.linkTitleExists,
       onChange: notes.bodyEdited,
       onFocusChange: { now in if !now { notes.bodyBlurred() } },

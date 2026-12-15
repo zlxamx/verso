@@ -37,7 +37,7 @@ struct ShareReviewFixTests {
   func longExcerptKeepsFooter() {
     let share = makeShare()
     share.present(.excerpt(excerpt(quote: Self.longQuote, tr: Self.longTr), thought: Self.longThought))
-    share.setToggle(.translation, true)
+    share.setLanguage(.bilingual)
     for size in [ShareSize.portrait, .square] {
       share.setSize(size)
       #expect(share.image?.height == Int((size.height ?? 0) * ShareLayout.scale))

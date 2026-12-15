@@ -36,6 +36,7 @@ final class ShareStore {
   enum Key {
     static let look = "verso.share.look"
     static let excerptSize = "verso.share.size.excerpt"
+    static let excerptLanguage = "verso.share.language.excerpt"
     static let cardSize = "verso.share.size.card"
     static let chainLook = "verso.share.chain.look"
     static let chainBody = "verso.share.chain.body"
@@ -53,18 +54,37 @@ final class ShareStore {
     return .card
   }
 
-  var looks: [ShareLook] { isChain ? ShareLayout.chainLooks : ShareLayout.looks(for: kind) }
+  var looks: [ShareLook] {
+    switch source {
+    case .chain: ShareLayout.chainLooks
+    case .excerpt: ShareLayout.looks(for: .excerpt)
+    case .card(_, _, let excerpts): excerpts.isEmpty ? [.paper, .night] : [.paper, .night, .tint]
+    case nil: ShareLayout.looks(for: kind)
+    }
+  }
   var toggles: [ShareToggle] { isChain ? [] : ShareLayout.toggles(for: kind) }
   /// 连读包含几张卡片
   var chainCount: Int { if case .chain(let cards) = source { cards.count } else { 0 } }
 
-  /// 摘录色的色样（摘录的高亮颜色）
+  /// 摘录色的色样（摘录的高亮颜色；卡片取附带的第一条摘录的高亮颜色）
   var tintColor: HighlightColor {
-    if case .excerpt(let e, _) = source { return e.color }
-    return .default
+    switch source {
+    case .excerpt(let e, _): e.color
+    case .card(_, _, let excerpts): excerpts.first?.color ?? .default
+    case .chain, nil: .default
+    }
   }
 
-  /// 「译文」只在原文和译文都有时可用，「我的想法」只在想法不空时可用
+  /// 当前分享内容里的摘录是否同时有原文和译文（摘录图、或附带双语摘录的卡片图显示「对照 / 译文 / 原文」分段）
+  var hasBilingual: Bool {
+    switch source {
+    case .excerpt(let e, _): ShareContent.hasBilingual(e)
+    case .card(_, _, let excerpts): excerpts.first.map(ShareContent.hasBilingual) ?? false
+    case .chain, nil: false
+    }
+  }
+
+  /// 「我的想法」只在想法不空时可用
   func isAvailable(_ t: ShareToggle) -> Bool {
     guard case .excerpt(let e, let thought) = source else { return true }
     return ShareContent.available(t, excerpt: e, thought: thought)
@@ -81,10 +101,20 @@ final class ShareStore {
       chainOptions = ChainShareOptions(
         look: defaults.string(forKey: Key.chainLook).flatMap(ShareLook.init) ?? .paper,
         body: defaults.string(forKey: Key.chainBody).flatMap(ChainBodyMode.init) ?? .brief)
-    case .excerpt, .card:
-      let k = kind
-      let size = defaults.string(forKey: k == .card ? Key.cardSize : Key.excerptSize).flatMap(ShareSize.init) ?? ShareLayout.defaultSize(for: k)
-      options = ShareOptions(look: ShareLayout.look(defaults.string(forKey: Key.look).flatMap(ShareLook.init), for: k), size: size)
+    case .excerpt(let e, let thought):
+      let lang = defaults.string(forKey: Key.excerptLanguage).flatMap(ExcerptLanguageMode.init) ?? .bilingual
+      let savedSize = defaults.string(forKey: Key.excerptSize).flatMap(ShareSize.init) ?? ShareLayout.defaultSize(for: .excerpt)
+      let look = ShareLayout.look(defaults.string(forKey: Key.look).flatMap(ShareLook.init), for: .excerpt)
+      var opt = ShareOptions(look: look, size: savedSize, language: lang)
+      // 长内容（多段或字数较多）打开时自动切到长图，避免一打开就被硬挤进 3:4
+      if ShareContent.excerpt(e, thought: thought, options: opt).isLong { opt.size = .long }
+      options = opt
+    case .card:
+      let lang = defaults.string(forKey: Key.excerptLanguage).flatMap(ExcerptLanguageMode.init) ?? .bilingual
+      let size = defaults.string(forKey: Key.cardSize).flatMap(ShareSize.init) ?? ShareLayout.defaultSize(for: .card)
+      let savedLook = defaults.string(forKey: Key.look).flatMap(ShareLook.init)
+      let look = savedLook.map { looks.contains($0) ? $0 : .paper } ?? .paper
+      options = ShareOptions(look: look, size: size, language: lang)
     }
     render()
   }
@@ -111,6 +141,13 @@ final class ShareStore {
   func setSize(_ size: ShareSize) {
     options.size = size
     defaults.set(size.rawValue, forKey: kind == .card ? Key.cardSize : Key.excerptSize)
+    render()
+  }
+
+  func setLanguage(_ mode: ExcerptLanguageMode) {
+    guard hasBilingual else { return }
+    options.language = mode
+    defaults.set(mode.rawValue, forKey: Key.excerptLanguage)
     render()
   }
 
@@ -142,7 +179,8 @@ final class ShareStore {
         size: options.size)
     case .card(let title, let body, let excerpts):
       CardShareImage(
-        content: ShareContent.card(title: title, body: body, excerpts: excerpts, options: options), palette: ShareLayout.palette(options.look),
+        content: ShareContent.card(title: title, body: body, excerpts: excerpts, options: options),
+        palette: ShareLayout.palette(options.look, color: excerpts.first?.color ?? .default),
         size: options.size)
     case .chain(let cards):
       ChainShareImage(
@@ -166,10 +204,11 @@ final class ShareStore {
     return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
   }
 
-  /// 默认文件名：标题或原文的前 20 个字
+  /// 默认文件名：标题或主引文的前 20 个字
   var fileName: String {
     switch source {
-    case .excerpt(let e, _): ShareLayout.fileName(e.anchor.quoteText.isEmpty ? (e.quoteTranslated ?? "") : e.anchor.quoteText)
+    case .excerpt(let e, let thought):
+      ShareLayout.fileName(ShareContent.excerpt(e, thought: thought, options: options).quote)
     case .card(let title, _, _): ShareLayout.fileName(title)
     case .chain(let cards): ShareLayout.fileName(cards.first?.title ?? "")
     case nil: ShareLayout.fileName("")

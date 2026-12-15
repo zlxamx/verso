@@ -123,6 +123,8 @@ private struct NotesListContent: View {
         .padding(.bottom, 12)
         .background(OverlayScrollEnforcer())
       }
+      // 切分段（尤其从阅读页「写成卡片」直跳卡片）时重建列表容器，避免 LazyVStack 残留上一分段的旧行
+      .id(notes.segment)
     }
   }
 }

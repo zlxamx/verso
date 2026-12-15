@@ -12,6 +12,59 @@ public enum ExcerptStatus: String, Codable, Sendable { case inbox, archived }
 /// 笔记页中栏的三个分段（§4.2）
 public enum NoteSegment: String, Codable, CaseIterable, Sendable { case inbox, cards, excerpts }
 
+/// 摘录的语言显示模式（同时有原文和译文时生效）：对照 / 仅译文 / 仅原文
+public enum ExcerptLanguageMode: String, Codable, CaseIterable, Sendable {
+  case bilingual, translation, original
+  public var title: String {
+    switch self {
+    case .bilingual: "对照"
+    case .translation: "译文"
+    case .original: "原文"
+    }
+  }
+}
+
+/// 摘录的一段（对照模式且原文/译文段落数一致时逐段配对；仅原文/仅译文时只填 original）
+public struct BilingualBlock: Hashable, Sendable {
+  public var original: String?
+  public var translation: String?
+  public init(original: String? = nil, translation: String? = nil) {
+    self.original = original
+    self.translation = translation
+  }
+}
+
+public enum BilingualText {
+  /// 按换行拆成非空段落
+  public static func paragraphs(_ text: String?) -> [String] {
+    guard let text else { return [] }
+    return text.split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+  }
+
+  /// 将原文和译文按语言模式拆成渲染块：
+  /// - 只有一侧时直接按段展示该侧；
+  /// - 对照模式下原文和译文段落数相等时逐段配对，否则原文按段在前、译文按段在后（兼容旧数据或部分未译）。
+  public static func blocks(quote: String, translation: String?, mode: ExcerptLanguageMode = .bilingual) -> [BilingualBlock] {
+    let orig = paragraphs(quote)
+    let tr = paragraphs(translation)
+    if tr.isEmpty { return orig.map { BilingualBlock(original: $0) } }
+    if orig.isEmpty { return tr.map { BilingualBlock(original: $0) } }
+    switch mode {
+    case .original:
+      return orig.map { BilingualBlock(original: $0) }
+    case .translation:
+      return tr.map { BilingualBlock(original: $0) }
+    case .bilingual:
+      if orig.count == tr.count {
+        return zip(orig, tr).map { BilingualBlock(original: $0, translation: $1) }
+      }
+      return orig.map { BilingualBlock(original: $0) } + tr.map { BilingualBlock(translation: $0) }
+    }
+  }
+}
+
 /// 锚点（§3.1）：文本引用为主（quoteText + 前后缀），段落 hash + 偏移为辅。
 /// 划在译文上时 quoteText 为空，起止段有 hash、偏移为空。
 public struct ExcerptAnchor: Hashable, Sendable {
@@ -174,14 +227,17 @@ public struct CardDetail: Identifiable, Hashable, Sendable {
   public var card: Card
   /// 挂在这张卡片下的摘录，按关联时间先后排列
   public var excerpts: [Excerpt]
-  /// 正文里能解析到卡片的 [[双链]]（预览时把 [[标题]] 换成链接用；标题比较不区分大小写）
+  /// 所有出链卡片（含正文 [[双链]] 与手动关联；预览时把 [[标题]] 换成链接用）
   public var links: [CardRef]
+  /// 通过「关联卡片」手动关联的卡片（独立于正文，支持直接解除关联）
+  public var manualLinks: [CardRef]
   /// 其他卡片指向它的链接，按来源卡片更新时间倒序
   public var backlinks: [BacklinkItem]
-  public init(card: Card, excerpts: [Excerpt], links: [CardRef], backlinks: [BacklinkItem]) {
+  public init(card: Card, excerpts: [Excerpt], links: [CardRef], manualLinks: [CardRef] = [], backlinks: [BacklinkItem]) {
     self.card = card
     self.excerpts = excerpts
     self.links = links
+    self.manualLinks = manualLinks
     self.backlinks = backlinks
   }
 }

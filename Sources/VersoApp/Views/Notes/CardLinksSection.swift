@@ -55,7 +55,8 @@ private struct CardExcerptRow: View {
   var body: some View {
     let jump = NotesStore.sourceJump(excerpt)
     ExcerptQuote(
-      color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation, note: excerpt.note,
+      color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation,
+      languageMode: app.notes.excerptLanguage, note: excerpt.note,
       source: excerpt.sourceText(),
       onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
       sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文")
@@ -72,6 +73,46 @@ private struct CardExcerptRow: View {
   }
 }
 
+/// 已关联卡片 · N：展示这张卡片指向的所有卡片（点标题跳转；手动关联的带 × 可一键解除）
+struct CardLinkedCardsSection: View {
+  let notes: NotesStore
+  let detail: CardDetail
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  var body: some View {
+    let dark = scheme == .dark
+    let manualIds = Set(detail.manualLinks.map(\.id))
+    VStack(alignment: .leading, spacing: 10) {
+      NoteSectionLabel("已关联卡片 · \(detail.links.count)")
+      FlowLayout(spacing: 6) {
+        ForEach(detail.links) { card in
+          let removable = manualIds.contains(card.id)
+          HStack(spacing: 2) {
+            Button(card.title) { Task { await notes.followLink(to: card.id) } }
+              .buttonStyle(.plain)
+              .foregroundStyle(accent.color(dark: dark))
+              .lineLimit(1)
+            if removable {
+              Button { Task { await notes.unlinkCurrentCard(from: card) } } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 18, height: 18).contentShape(Circle())
+              }
+              .buttonStyle(.plain)
+              .foregroundStyle(VersoPalette.muted(dark))
+              .help("解除与这张卡片的关联")
+            }
+          }
+          .font(.system(size: 12, weight: .medium))
+          .padding(.leading, 10)
+          .padding(.trailing, removable ? 4 : 10)
+          .frame(height: 26)
+          .background(accent.softColor(dark: dark), in: Capsule())
+        }
+      }
+    }
+  }
+}
+
 /// 被引用 · N（原「反向链接」）：来源卡片标题 + 提到本卡的句子，点击直达（进返回栈）；0 条时整节不显示（外面判断）
 struct BacklinksSection: View {
   let notes: NotesStore
@@ -84,9 +125,10 @@ struct BacklinksSection: View {
     VStack(alignment: .leading, spacing: 6) {
       NoteSectionLabel("被引用 · \(items.count)").padding(.bottom, 4)
       ForEach(items) { b in
+        let plain = CardLinkSyntax.plainSnippet(b.snippet)
         Button { Task { await notes.followLink(to: b.sourceCardId) } } label: {
           (Text(b.sourceTitle).fontWeight(.medium).foregroundColor(accent.color(dark: dark))
-            + Text("　" + CardLinkSyntax.plainSnippet(b.snippet)).foregroundColor(NoteColors.secondary(dark)))
+            + Text(plain.isEmpty ? "" : "　" + plain).foregroundColor(NoteColors.secondary(dark)))
             .font(.system(size: 13.5))
             .lineSpacing(4)
             .lineLimit(3)

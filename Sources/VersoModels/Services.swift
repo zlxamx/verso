@@ -176,6 +176,12 @@ public protocol NoteService: Sendable {
   func link(excerptId: Int64, cardId: Int64) async throws(VersoError)
   /// 解除关联，摘录本身和它的状态不变
   func unlink(excerptId: Int64, cardId: Int64) async throws(VersoError)
+  /// 手动关联两张卡片（独立于正文 [[…]]）
+  func linkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError)
+  /// 解除两张卡片的手动关联（不影响正文里手写的 [[…]]）
+  func unlinkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError)
+  /// 全部手动卡片关联（source_card_id → target_card_id 列表，供思维链连读合并）
+  func allManualCardLinks() async throws(VersoError) -> [Int64: [Int64]]
 
   // 搜索与计数
   /// 只搜当前分段；空格分隔的词都要包含；空查询返回该分段全部。按更新时间倒序

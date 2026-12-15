@@ -173,7 +173,22 @@ actor FakeNoteService: NoteService {
     if holdingCardReads { await withCheckedContinuation { heldCardReads.append($0) } }
     guard let c = cardsById[id] else { throw VersoError(.validation, "卡片不存在") }
     let ex = (links[id] ?? []).compactMap { excerptsById[$0] }.map(withCards)
-    return CardDetail(card: c, excerpts: ex, links: [], backlinks: [])
+    let manual = (manualCardLinks[id] ?? []).compactMap { cardsById[$0] }.map { CardRef(id: $0.id, title: $0.title) }
+    return CardDetail(card: c, excerpts: ex, links: manual, manualLinks: manual, backlinks: [])
+  }
+
+  var manualCardLinks: [Int64: [Int64]] = [:]
+
+  func linkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError) {
+    if !(manualCardLinks[sourceId] ?? []).contains(targetId) { manualCardLinks[sourceId, default: []].append(targetId) }
+  }
+
+  func unlinkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError) {
+    manualCardLinks[sourceId]?.removeAll { $0 == targetId }
+  }
+
+  func allManualCardLinks() async throws(VersoError) -> [Int64: [Int64]] {
+    manualCardLinks
   }
 
   func cards() async throws(VersoError) -> [CardSummary] {

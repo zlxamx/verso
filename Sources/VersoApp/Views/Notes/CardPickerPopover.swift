@@ -9,6 +9,8 @@ struct CardPickerPanel: View {
   let search: (String) async -> [CardSummary]
   @Binding var query: String
   @Binding var note: String
+  var showNote: Bool = true
+  var writeRowVerb: String = "写成卡片"
   let onLink: (CardRef) -> Void
   let onWriteCard: (String) -> Void
   let onCancel: () -> Void
@@ -34,7 +36,16 @@ struct CardPickerPanel: View {
       Rectangle().fill(VersoPalette.line(dark)).frame(height: 1)
       resultList
       Rectangle().fill(VersoPalette.line(dark)).frame(height: 1)
-      noteArea
+      if showNote {
+        noteArea
+      } else {
+        Text("↑↓ 选择 · ↩ 关联 · Esc 取消")
+          .font(.system(size: 11))
+          .foregroundStyle(VersoPalette.faint(dark))
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+      }
     }
     .frame(width: 380)
     .notePanel(padding: 0)
@@ -90,7 +101,7 @@ struct CardPickerPanel: View {
     let on = highlighted == results.count
     return HStack(spacing: 8) {
       Image(systemName: "plus").font(.system(size: 12, weight: .medium))
-      Text("以「\(trimmedQuery)」为标题写成卡片").font(.system(size: 13)).lineLimit(1)
+      Text("以「\(trimmedQuery)」为标题\(writeRowVerb)").font(.system(size: 13)).lineLimit(1)
       Spacer(minLength: 0)
     }
     .foregroundStyle(VersoPalette.muted(dark))
@@ -131,6 +142,7 @@ struct CardPickerPanel: View {
       highlighted = (highlighted + (key == .down ? 1 : -1) + rowCount) % rowCount
       return true
     case .tab:
+      guard showNote else { return false }
       if noteFocused { searchFocused = true } else { noteFocused = true }
       return true
     case .enter:

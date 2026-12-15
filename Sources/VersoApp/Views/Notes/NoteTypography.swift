@@ -98,16 +98,17 @@ struct NoteSectionLabel: View {
 }
 
 /// 摘录的统一样式（列表以外的地方：卡片底部、待整理详情、连读页）：左边 2pt 高亮色竖线，引文衬线体，
-/// 译文小号灰字（不加标记），想法，最下面一行来源与日期（右侧可放操作）
+/// 多段双语且段落数一致时逐段对照排布，译文清晰可读，想法与来源日期在最下（右侧可放操作）
 struct ExcerptQuote<Accessory: View>: View {
   let color: HighlightColor
   let quote: String
   var translation: String? = nil
+  var languageMode: ExcerptLanguageMode = .bilingual
   var note: String? = nil
   let source: String
   var quoteSize: CGFloat = 15.5
   var quoteLineHeight: CGFloat = 1.65
-  var translationSize: CGFloat = 13
+  var translationSize: CGFloat = 13.5
   var onSource: (() -> Void)? = nil
   var sourceHelp = ""
   @ViewBuilder var accessory: Accessory
@@ -115,29 +116,17 @@ struct ExcerptQuote<Accessory: View>: View {
 
   var body: some View {
     let dark = scheme == .dark
+    let blocks = BilingualText.blocks(quote: quote, translation: translation, mode: languageMode)
     HStack(alignment: .top, spacing: 0) {
       Rectangle().fill(NotePalette.bar(color, dark)).frame(width: 2)
       VStack(alignment: .leading, spacing: 0) {
-        Text(quote)
-          .font(NoteType.serif(quoteSize))
-          .lineSpacing(NoteType.lineSpacing(quoteSize, quoteLineHeight))
-          .foregroundStyle(VersoPalette.ink(dark))
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-        if let translation, !translation.isEmpty {
-          Text(translation)
-            .font(.system(size: translationSize))
-            .lineSpacing(translationSize * 0.5)
-            .foregroundStyle(NoteColors.secondary(dark))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, translationSize > 13 ? 10 : 6)
-        }
+        ExcerptQuoteBlocks(
+          blocks: blocks, quoteSize: quoteSize, quoteLineHeight: quoteLineHeight, translationSize: translationSize, dark: dark)
         if let note, !note.isEmpty {
           Text(note).font(.system(size: 13)).lineSpacing(5).foregroundStyle(VersoPalette.muted(dark))
-            .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
         }
-        ExcerptSourceRow(source: source, onSource: onSource, help: sourceHelp) { accessory }.padding(.top, 8)
+        ExcerptSourceRow(source: source, onSource: onSource, help: sourceHelp) { accessory }.padding(.top, 10)
       }
       .padding(.leading, 16)
       .padding(.vertical, 2)
@@ -147,14 +136,53 @@ struct ExcerptQuote<Accessory: View>: View {
   }
 }
 
+private struct ExcerptQuoteBlocks: View {
+  let blocks: [BilingualBlock]
+  let quoteSize: CGFloat
+  let quoteLineHeight: CGFloat
+  let translationSize: CGFloat
+  let dark: Bool
+
+  var body: some View {
+    let blockGap: CGFloat = quoteSize >= 18 ? 14 : 10
+    let trTop: CGFloat = quoteSize >= 18 ? 6 : 4
+    VStack(alignment: .leading, spacing: blockGap) {
+      ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+        let isSectionBreak = idx > 0 && block.original == nil && blocks[idx - 1].original != nil
+        VStack(alignment: .leading, spacing: 0) {
+          if let orig = block.original {
+            Text(orig)
+              .font(NoteType.serif(quoteSize))
+              .lineSpacing(NoteType.lineSpacing(quoteSize, quoteLineHeight))
+              .foregroundStyle(VersoPalette.ink(dark))
+              .textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          if let tr = block.translation {
+            Text(tr)
+              .font(.system(size: translationSize))
+              .lineSpacing(translationSize * 0.55)
+              .foregroundStyle(NoteColors.secondary(dark))
+              .textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true)
+              .padding(.top, block.original != nil ? trTop : 0)
+          }
+        }
+        .padding(.top, isSectionBreak ? 4 : 0)
+      }
+    }
+  }
+}
+
 extension ExcerptQuote where Accessory == EmptyView {
   init(
-    color: HighlightColor, quote: String, translation: String? = nil, note: String? = nil, source: String, quoteSize: CGFloat = 15.5,
-    quoteLineHeight: CGFloat = 1.65, translationSize: CGFloat = 13, onSource: (() -> Void)? = nil, sourceHelp: String = ""
+    color: HighlightColor, quote: String, translation: String? = nil, languageMode: ExcerptLanguageMode = .bilingual, note: String? = nil,
+    source: String, quoteSize: CGFloat = 15.5, quoteLineHeight: CGFloat = 1.65, translationSize: CGFloat = 13.5,
+    onSource: (() -> Void)? = nil, sourceHelp: String = ""
   ) {
     self.init(
-      color: color, quote: quote, translation: translation, note: note, source: source, quoteSize: quoteSize, quoteLineHeight: quoteLineHeight,
-      translationSize: translationSize, onSource: onSource, sourceHelp: sourceHelp, accessory: { EmptyView() })
+      color: color, quote: quote, translation: translation, languageMode: languageMode, note: note, source: source, quoteSize: quoteSize,
+      quoteLineHeight: quoteLineHeight, translationSize: translationSize, onSource: onSource, sourceHelp: sourceHelp, accessory: { EmptyView() })
   }
 }
 
@@ -192,6 +220,11 @@ extension Excerpt {
   var secondaryTranslation: String? {
     guard !anchor.quoteText.isEmpty, let t = quoteTranslated, !t.isEmpty else { return nil }
     return t
+  }
+
+  /// 是否属于长摘录（多段或字数较多）：详情页自动降字号，读起来不压迫
+  var isLongQuote: Bool {
+    BilingualText.paragraphs(mainQuote).count > 1 || mainQuote.count > 180
   }
 
   /// 「文章标题 · 订阅源 · 日期」（原文章已删除时注明）

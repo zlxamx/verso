@@ -492,4 +492,63 @@ extension NotesStore {
     guard let d = cardDetail else { return }
     await link(e, to: CardRef(id: d.id, title: d.card.title))
   }
+
+  /// 卡片页顶栏「关联卡片」：搜其他卡片，排除当前卡片和已关联的卡片
+  func searchCardsToLink(_ q: String) async -> [CardSummary] {
+    guard let d = cardDetail else { return [] }
+    let excluded = Set([d.id] + d.links.map(\.id))
+    return await searchCards(q).filter { !excluded.contains($0.id) }
+  }
+
+  /// 卡片页顶栏「关联卡片」：建立独立于正文的手动关联，不改动正文内容
+  func linkCurrentCard(to targetId: Int64, title: String) async {
+    guard let service = noteService, let id = cardDetail?.id else { return }
+    do throws(VersoError) {
+      try await service.linkCards(from: id, to: targetId)
+      await loadCardDetail()
+      await reload()
+      app?.show("已关联「\(title)」")
+    } catch {
+      app?.show(error.message)
+    }
+  }
+
+  /// 卡片页顶栏「关联卡片」里「新建并关联」：建一张空卡并建立手动关联
+  func createAndLinkCurrentCard(titled title: String) async {
+    guard let service = noteService, let id = cardDetail?.id else { return }
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !t.isEmpty else { return }
+    do throws(VersoError) {
+      let targetId: Int64
+      let resolvedTitle: String
+      if let existing = try await service.cardId(titled: t) {
+        targetId = existing
+        resolvedTitle = t
+      } else {
+        let created = try await service.createCard(title: t, body: "", excerptId: nil)
+        cardRefs.append(CardRef(id: created.id, title: created.title))
+        targetId = created.id
+        resolvedTitle = created.title
+      }
+      try await service.linkCards(from: id, to: targetId)
+      await loadCardDetail()
+      await reload()
+      app?.show("已关联「\(resolvedTitle)」")
+    } catch {
+      app?.show(error.message)
+    }
+  }
+
+  /// 卡片页「已关联卡片」胶囊点 ×：解除手动关联
+  func unlinkCurrentCard(from target: CardRef) async {
+    guard let service = noteService, let id = cardDetail?.id else { return }
+    do throws(VersoError) {
+      try await service.unlinkCards(from: id, to: target.id)
+      await loadCardDetail()
+      await reload()
+      app?.show("已解除与「\(target.title)」的关联")
+    } catch {
+      app?.show(error.message)
+    }
+  }
 }

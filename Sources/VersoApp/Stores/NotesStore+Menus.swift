@@ -68,7 +68,7 @@ extension NotesStore {
       return
     }
     guard let all = try? await service.allCards() else { return }
-    let links = await chainIndex.links(of: all)
+    let links = await mergedChainLinks(of: all, service: service)
     guard seq == chainableSeq else { return }
     let ids = Set(links.compactMap { id, targets in targets.contains { $0 != id } ? id : nil })
     if ids != chainableIds { chainableIds = ids }

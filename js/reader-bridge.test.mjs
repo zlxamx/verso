@@ -523,7 +523,7 @@ describe('reader-bridge.js', () => {
       select(ctx, block(ctx, 'b0'), 'gamma.', block(ctx, 'b1'), 'Delta')
       const p = ctx.reader.selectionPayload()
       expect(p).toMatchObject({
-        quoteText: 'gamma. Delta', quoteTranslated: null, startBlockId: 'b0', startOffset: 11, endBlockId: 'b1', endOffset: 5,
+        quoteText: 'gamma.\nDelta', quoteTranslated: null, startBlockId: 'b0', startOffset: 11, endBlockId: 'b1', endOffset: 5,
         prefixText: 'Alpha beta ', suffixText: ' epsilon zeta.'
       })
       expect(p.rect).toEqual(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }))
@@ -833,7 +833,7 @@ describe('reader-bridge.js', () => {
       select(ctx, block(ctx, 'b0'), 'Gamma')
       expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma', quoteTranslated: '甲乙。丙丁。', startBlockId: 'b0' })
       select(ctx, block(ctx, 'b0'), 'delta.', block(ctx, 'b2'), 'Eta')
-      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'delta. Epsilon zeta. Eta', quoteTranslated: '甲乙。丙丁。 戊己。' })
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'delta.\nEpsilon zeta.\nEta', quoteTranslated: '甲乙。丙丁。\n戊己。' })
       select(ctx, block(ctx, 'b2'), 'theta')
       expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'theta', quoteTranslated: null })
       ctx.reader.setMode('original')
@@ -851,7 +851,7 @@ describe('reader-bridge.js', () => {
       select(ctx, zhOf(ctx, 'b0'), '丙丁', zhOf(ctx, 'b1'), '戊己')
       const p = ctx.reader.selectionPayload()
       expect(p).toMatchObject({
-        quoteText: 'Alpha beta. Gamma delta. Epsilon zeta.', quoteTranslated: '丙丁。 戊己', startBlockId: 'b0', startOffset: 0,
+        quoteText: 'Alpha beta. Gamma delta.\nEpsilon zeta.', quoteTranslated: '丙丁。\n戊己', startBlockId: 'b0', startOffset: 0,
         endBlockId: 'b1', endOffset: 13, prefixText: '', suffixText: ' Eta theta.'
       })
       expect(ctx.reader.setHighlights([item(p, 4)])).toEqual([])
@@ -918,7 +918,7 @@ describe('reader-bridge.js', () => {
     it('对照模式下从一段原文拖到下一段原文（穿过前一段译文、碰不到后一段译文）：两段整段译文都带上', () => {
       const ctx = setupTranslated()
       select(ctx, block(ctx, 'b0'), 'Gamma', block(ctx, 'b1'), 'Epsilon')
-      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma delta. Epsilon', quoteTranslated: '甲乙。丙丁。 戊己。' })
+      expect(ctx.reader.selectionPayload()).toMatchObject({ quoteText: 'Gamma delta.\nEpsilon', quoteTranslated: '甲乙。丙丁。\n戊己。' })
     })
 
     it('跨段摘录中间那段当时没译、后来译好了：译文侧仍画出摘录里有的那几段', () => {
@@ -928,7 +928,7 @@ describe('reader-bridge.js', () => {
       ctx.reader.applyBlock('b2', { status: 'done', html: '辛。' }, false)
       select(ctx, block(ctx, 'b0'), 'Alpha', block(ctx, 'b2'), 'theta.')
       const p = ctx.reader.selectionPayload()
-      expect(p.quoteTranslated).toBe('甲乙。丙丁。 辛。')
+      expect(p.quoteTranslated).toBe('甲乙。丙丁。\n辛。')
       ctx.reader.setHighlights([item(p, 8)])
       expect(zhMarks(ctx, 8).map((m) => m.textContent).join('')).toBe('甲乙。丙丁。辛。')
       ctx.reader.applyBlock('b1', { status: 'done', html: '戊己。' }, false)
@@ -1073,5 +1073,48 @@ describe('N6-03 高亮右键菜单', () => {
     mouseDown(ctx, zh)
     expect(contextMenu(ctx, zh).defaultPrevented).toBe(true)
     expect(ctx.posted.map((m) => [m.type, m.excerptId])).toEqual([['highlightContextMenu', 7]])
+  })
+
+  it('点击跨段高亮的任意位置时，操作面板定位在点击处所在行，而不是最后一段', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">First paragraph text.</p><p data-block-id="b1">Second paragraph text.</p>')
+    ctx.reader.setHighlights([{ excerptId: 21, color: 'yellow', hasNote: false, quoteText: 'First paragraph text.\nSecond paragraph text.', prefixText: '', suffixText: '', startBlockId: 'b0', startOffset: 0, endBlockId: 'b1', endOffset: 22 }])
+    const ms = marks(ctx, 21)
+    expect(ms.length).toBe(2)
+    ms[0].getClientRects = () => [
+      { left: 100, right: 400, top: 80, bottom: 104, width: 300, height: 24 },
+      { left: 100, right: 320, top: 108, bottom: 132, width: 220, height: 24 }
+    ]
+    ms[1].getClientRects = () => [
+      { left: 100, right: 400, top: 220, bottom: 244, width: 300, height: 24 }
+    ]
+    ctx.posted.length = 0
+    ms[0].dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, clientX: 250, clientY: 92 }))
+    const clicked = ctx.posted.find((m) => m.type === 'highlightClicked')
+    expect(clicked).toEqual({ type: 'highlightClicked', excerptId: 21, rect: { x: 250, y: 80, width: 0, height: 24 } })
+  })
+
+  it('正向拖选取末行矩形、反向（从下往上）拖选取首行矩形作为操作框位置', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">Top line text.</p><p data-block-id="b1">Bottom line text.</p>')
+    const topNode = ctx.document.querySelector('[data-block-id="b0"]').firstChild
+    const botNode = ctx.document.querySelector('[data-block-id="b1"]').firstChild
+    const sel = ctx.window.getSelection()
+    const origGetRangeAt = sel.getRangeAt.bind(sel)
+    const fakeRects = [
+      { left: 100, right: 300, top: 60, bottom: 84, width: 200, height: 24 },
+      { left: 100, right: 340, top: 180, bottom: 204, width: 240, height: 24 }
+    ]
+    sel.getRangeAt = (i) => {
+      const r = origGetRangeAt(i)
+      r.getClientRects = () => fakeRects
+      return r
+    }
+    // 从上往下选：停在底部
+    sel.setBaseAndExtent(topNode, 0, botNode, 6)
+    expect(ctx.reader.selectionPayload().rect).toEqual({ x: 100, y: 180, width: 240, height: 24 })
+    // 从下往上选：停在顶部
+    sel.setBaseAndExtent(botNode, 6, topNode, 0)
+    expect(ctx.reader.selectionPayload().rect).toEqual({ x: 100, y: 60, width: 200, height: 24 })
   })
 })

@@ -166,14 +166,48 @@ enum NoteRepository {
     try rebuildLinks(db, cardId: id)
   }
 
-  /// 按正文重写本卡出链；解析不到卡片的 [[标题]] 不存
+  /// 按正文重写本卡自动解析的出链（保留 manual = 1 的手动关联）；解析不到卡片的 [[标题]] 不存
   static func rebuildLinks(_ db: Database, cardId: Int64) throws {
     let body = try String.fetchOne(db, sql: "SELECT body FROM cards WHERE id = ?", arguments: [cardId]) ?? ""
-    try db.execute(sql: "DELETE FROM card_links WHERE source_card_id = ?", arguments: [cardId])
+    try db.execute(sql: "DELETE FROM card_links WHERE source_card_id = ? AND manual = 0", arguments: [cardId])
     for title in Set(linkTitles(in: body).map(foldASCII)) {
       guard let target = try Self.cardId(db, titled: title) else { continue }
-      try db.execute(sql: "INSERT OR IGNORE INTO card_links (source_card_id, target_card_id) VALUES (?, ?)", arguments: [cardId, target])
+      try db.execute(sql: "INSERT OR IGNORE INTO card_links (source_card_id, target_card_id, manual) VALUES (?, ?, 0)", arguments: [cardId, target])
     }
+  }
+
+  /// 手动关联两张卡片（不改动正文）
+  static func linkCards(_ db: Database, from sourceId: Int64, to targetId: Int64) throws {
+    guard sourceId != targetId else { return }
+    _ = try card(db, sourceId)
+    _ = try card(db, targetId)
+    try db.execute(
+      sql: """
+        INSERT INTO card_links (source_card_id, target_card_id, manual) VALUES (?, ?, 1)
+        ON CONFLICT(source_card_id, target_card_id) DO UPDATE SET manual = 1
+        """,
+      arguments: [sourceId, targetId])
+  }
+
+  /// 解除手动关联；若正文中仍有 [[…]] 引用则降级为自动出链保留
+  static func unlinkCards(_ db: Database, from sourceId: Int64, to targetId: Int64) throws {
+    try db.execute(sql: "DELETE FROM card_links WHERE source_card_id = ? AND target_card_id = ? AND manual = 1", arguments: [sourceId, targetId])
+    try rebuildLinks(db, cardId: sourceId)
+  }
+
+  /// 全部手动关联的出链（按目标卡片标题排序）
+  static func allManualCardLinks(_ db: Database) throws -> [Int64: [Int64]] {
+    let rows = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT l.source_card_id, l.target_card_id FROM card_links l
+        JOIN cards c ON c.id = l.target_card_id
+        WHERE l.manual = 1
+        ORDER BY l.source_card_id, c.title, c.id
+        """)
+    var out: [Int64: [Int64]] = [:]
+    for r in rows { out[r["source_card_id"], default: []].append(r["target_card_id"]) }
+    return out
   }
 
   /// 让其他卡片里悬空的 [[title]] 生效（LIKE 先粗筛，再按解析规则精确比对）
@@ -197,6 +231,11 @@ enum NoteRepository {
       sql: "SELECT c.id, c.title FROM card_links l JOIN cards c ON c.id = l.target_card_id WHERE l.source_card_id = ? ORDER BY c.title, c.id",
       arguments: [id]
     ).map { CardRef(id: $0["id"], title: $0["title"]) }
+    let manualLinks = try Row.fetchAll(
+      db,
+      sql: "SELECT c.id, c.title FROM card_links l JOIN cards c ON c.id = l.target_card_id WHERE l.source_card_id = ? AND l.manual = 1 ORDER BY c.title, c.id",
+      arguments: [id]
+    ).map { CardRef(id: $0["id"], title: $0["title"]) }
     let backlinks = try Row.fetchAll(
       db,
       sql: """
@@ -207,7 +246,7 @@ enum NoteRepository {
     ).map { r in
       BacklinkItem(sourceCardId: r["id"], sourceTitle: r["title"], snippet: snippet(in: r["body"], linkingTo: card.title), updatedAt: r["updated_at"])
     }
-    return CardDetail(card: card, excerpts: excerpts, links: links, backlinks: backlinks)
+    return CardDetail(card: card, excerpts: excerpts, links: links, manualLinks: manualLinks, backlinks: backlinks)
   }
 
   /// where 是 WHERE 之后的条件片段，卡片表别名必须是 c。tags 不为空时只留正文标签满足全部条件的（CardTagSyntax.matchesAll）

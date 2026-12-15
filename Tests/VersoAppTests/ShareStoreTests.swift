@@ -74,10 +74,15 @@ struct ShareStoreTests {
     again.present(.excerpt(excerpt(), thought: ""))
     #expect(again.options.look == .night)
     #expect(again.options.size == .portrait)
-    // 摘录上选了摘录色，再开卡片退回纸张
+    // 摘录上选了摘录色，再开无摘录卡片退回纸张；开附带摘录的卡片保留摘录色并沿用该摘录的高亮色
     again.setLook(.tint)
     again.present(.card(title: "卡片", body: "", excerpts: []))
     #expect(again.options.look == .paper)
+    again.present(.card(title: "卡片", body: "", excerpts: [excerpt(tr: "译文")]))
+    #expect(again.looks == [.paper, .night, .tint])
+    #expect(again.tintColor == .pink)
+    #expect(again.options.look == .tint)
+    #expect(again.hasBilingual)
   }
 
   private func excerpt(note: String = "", tr: String? = nil) -> Excerpt {
@@ -86,20 +91,32 @@ struct ShareStoreTests {
       note: note, color: .pink, status: .inbox, createdAt: 0, updatedAt: 0, cards: [])
   }
 
-  @Test func unavailableTogglesDoNothing() async throws {
-    let (share, _, _) = makeShare()
+  @Test func unavailableTogglesAndBilingualLanguage() async throws {
+    let (share, _, defaults) = makeShare()
     share.present(.excerpt(excerpt(), thought: ""))
-    #expect(share.toggles == [.thought, .translation, .source])
+    #expect(share.toggles == [.thought, .source])
     #expect(!share.isAvailable(.thought))
-    #expect(!share.isAvailable(.translation))
+    #expect(!share.hasBilingual)
     #expect(!share.isOn(.thought))
-    share.setToggle(.translation, true)
-    #expect(!share.options.showTranslation)
     #expect(share.tintColor == .pink)
     share.present(.excerpt(excerpt(note: "想法", tr: "译文"), thought: "想法"))
-    share.setToggle(.translation, true)
-    #expect(share.isOn(.translation))
+    #expect(share.hasBilingual)
+    #expect(share.options.language == .bilingual)
+    share.setLanguage(.translation)
+    #expect(share.options.language == .translation)
+    #expect(share.fileName == "译文.png")
     #expect(share.isOn(.thought))
+    // 记住语言偏好
+    let (again, _, _) = makeShare(defaults)
+    again.present(.excerpt(excerpt(tr: "译文"), thought: ""))
+    #expect(again.options.language == .translation)
+    // 多段长摘录自动优先长图
+    let multi = Excerpt(
+      id: 2, articleId: 7, sourceTitle: "文章", sourceUrl: nil, feedTitle: "源",
+      anchor: ExcerptAnchor(quoteText: "Para 1\nPara 2"), quoteTranslated: "第一段\n第二段",
+      note: "", color: .yellow, status: .inbox, createdAt: 0, updatedAt: 0, cards: [])
+    again.present(.excerpt(multi, thought: ""))
+    #expect(again.options.size == .long)
   }
 
   @Test func rendersAt1080WideAndCopiesPNGAndTIFF() async throws {

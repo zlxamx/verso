@@ -2,7 +2,7 @@
 // MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2, v3, v4]
+  static let all: [String] = [v1, v2, v3, v4, v5]
 
   static let v1 = #"""
 
@@ -186,5 +186,10 @@ enum Migrations {
     PRIMARY KEY (source_card_id, target_card_id)
   );
   CREATE INDEX idx_card_links_target ON card_links (target_card_id);
+"""#
+
+  static let v5 = #"""
+  -- 卡片手动关联（与正文 [[…]] 解析的出链区分，重建出链时不删手动关联）
+  ALTER TABLE card_links ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
 """#
 }

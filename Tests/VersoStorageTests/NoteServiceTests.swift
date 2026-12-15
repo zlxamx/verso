@@ -79,11 +79,29 @@ struct NoteServiceTests {
     }
     let before = try schema(try LibraryDatabase.openReadOnly(path: path))
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == 4)
+    #expect(try db.userVersion() == Migrations.all.count)
     let after = try schema(db)
     #expect(after.filter { !MigrationTests.v4Objects.contains($0.name) } == before)
     #expect(Set(after.map(\.name)).subtracting(before.map(\.name)) == MigrationTests.v4Objects)
     #expect(try db.writer.read { try String.fetchOne($0, sql: "SELECT title FROM articles WHERE id = 1") } == "T")
+  }
+
+  @Test("手动关联两张卡片独立于正文，编辑正文时不丢失，解除关联后移除")
+  func manualCardLinksSurviveBodySaveAndUnlink() async throws {
+    let env = try await Env()
+    let a = try await env.notes.createCard(title: "甲", body: "纯正文", excerptId: nil)
+    let b = try await env.notes.createCard(title: "乙", body: "另一张", excerptId: nil)
+    try await env.notes.linkCards(from: a.id, to: b.id)
+    _ = try await env.notes.saveCard(a.id, title: "甲", body: "修改后的纯正文")
+    let detailA = try await env.notes.card(a.id)
+    #expect(detailA.links.map(\.id) == [b.id])
+    #expect(detailA.manualLinks.map(\.id) == [b.id])
+    let detailB = try await env.notes.card(b.id)
+    #expect(detailB.backlinks.map(\.sourceCardId) == [a.id])
+    try await env.notes.unlinkCards(from: a.id, to: b.id)
+    let after = try await env.notes.card(a.id)
+    #expect(after.links.isEmpty)
+    #expect(after.manualLinks.isEmpty)
   }
 
   // MARK: - 验收 2：快照

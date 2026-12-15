@@ -161,6 +161,18 @@ public struct LiveNoteService: NoteService {
     try wrap("解除关联") { try db.writer.write { try NoteRepository.unlink($0, excerptId: excerptId, cardId: cardId, now: now) } }
   }
 
+  public func linkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError) {
+    try wrap("关联卡片") { try db.writer.write { try NoteRepository.linkCards($0, from: sourceId, to: targetId) } }
+  }
+
+  public func unlinkCards(from sourceId: Int64, to targetId: Int64) async throws(VersoError) {
+    try wrap("解除关联") { try db.writer.write { try NoteRepository.unlinkCards($0, from: sourceId, to: targetId) } }
+  }
+
+  public func allManualCardLinks() async throws(VersoError) -> [Int64: [Int64]] {
+    try wrap("读取卡片关联") { try db.writer.read(NoteRepository.allManualCardLinks) }
+  }
+
   // MARK: - 搜索与计数
 
   public func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit] {

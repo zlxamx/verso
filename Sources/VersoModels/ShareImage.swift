@@ -49,11 +49,10 @@ public enum ShareKind: Sendable { case excerpt, card }
 
 /// 内容开关
 public enum ShareToggle: String, CaseIterable, Sendable {
-  case thought, translation, source
+  case thought, source
   public var title: String {
     switch self {
     case .thought: "我的想法"
-    case .translation: "译文"
     case .source: "来源"
     }
   }
@@ -63,18 +62,18 @@ public enum ShareToggle: String, CaseIterable, Sendable {
 public struct ShareOptions: Hashable, Sendable {
   public var look: ShareLook
   public var size: ShareSize
+  public var language: ExcerptLanguageMode
   public var showThought = true
-  public var showTranslation = false
   public var showSource = true
-  public init(look: ShareLook = .paper, size: ShareSize = .portrait) {
+  public init(look: ShareLook = .paper, size: ShareSize = .portrait, language: ExcerptLanguageMode = .bilingual) {
     self.look = look
     self.size = size
+    self.language = language
   }
 
   public func isOn(_ t: ShareToggle) -> Bool {
     switch t {
     case .thought: showThought
-    case .translation: showTranslation
     case .source: showSource
     }
   }
@@ -82,7 +81,6 @@ public struct ShareOptions: Hashable, Sendable {
   public mutating func set(_ t: ShareToggle, _ on: Bool) {
     switch t {
     case .thought: showThought = on
-    case .translation: showTranslation = on
     case .source: showSource = on
     }
   }
@@ -147,9 +145,9 @@ public enum ShareLayout {
 
   public static let chainLooks: [ShareLook] = [.paper, .night]
 
-  /// 卡片没有「我的想法」「译文」两个开关
+  /// 卡片没有「我的想法」开关
   public static func toggles(for kind: ShareKind) -> [ShareToggle] {
-    kind == .excerpt ? [.thought, .translation, .source] : [.source]
+    kind == .excerpt ? [.thought, .source] : [.source]
   }
 
   /// 没记过尺寸时：卡片默认长图，摘录默认竖版
@@ -240,20 +238,43 @@ public struct ShareParagraph: Hashable, Sendable {
   }
 }
 
-/// 摘录（卡片图、连读里附的那一条）：引文 + 可选的出处「摘自《…》」
+/// 摘录（卡片图、连读里附的那一条）：引文段落块 + 可选的出处（文章标题）
 public struct ShareQuote: Hashable, Sendable {
+  public var blocks: [BilingualBlock]
   public var text: String
   public var source: String?
   public var color: HighlightColor
+  public init(blocks: [BilingualBlock], text: String, source: String?, color: HighlightColor) {
+    self.blocks = blocks
+    self.text = text
+    self.source = source
+    self.color = color
+  }
 }
 
-/// 摘录图：大号引号、原文、可选的译文、短色线 + 想法（想法为空时都不显示）、出处
+/// 摘录图出处：文章标题与订阅源分两行排版，避免书名号包英文和订阅源在行尾被拆断
+public struct ShareSource: Hashable, Sendable {
+  public var title: String
+  public var feed: String?
+  public init(title: String, feed: String? = nil) {
+    self.title = title
+    self.feed = feed
+  }
+}
+
+/// 摘录图：大号引号、原文/译文段落块、短色线 + 想法（想法为空时都不显示）、出处
 public struct ExcerptShareContent: Hashable, Sendable {
+  public var blocks: [BilingualBlock]
   public var quote: String
   public var translation: String?
   public var thought: String?
-  public var source: String?
+  public var source: ShareSource?
   public var color: HighlightColor
+  /// 是否属于长内容（多段或总字数较多）：排版降字号，打开面板时优先建议长图
+  public var isLong: Bool {
+    let total = blocks.reduce(0) { $0 + ($1.original?.count ?? 0) + ($1.translation?.count ?? 0) }
+    return blocks.count > 1 || total > 180
+  }
 }
 
 /// 卡片图：标题、正文（双链只留文字加下划线），有摘录时附第一条
@@ -325,47 +346,81 @@ public enum ShareContent {
 
   /// 摘录图。thought：当前的想法（可能还没存）；想法为空或关掉时不显示短色线和想法
   public static func excerpt(_ e: Excerpt, thought: String, options: ShareOptions) -> ExcerptShareContent {
-    let hasOriginal = !e.anchor.quoteText.isEmpty
-    let quote = hasOriginal ? e.anchor.quoteText : (e.quoteTranslated ?? "")
-    let tr = hasOriginal ? e.quoteTranslated?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+    let orig = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let tr = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let hasBoth = !orig.isEmpty && !tr.isEmpty
+    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: options.language)
+    let quote: String
+    let translation: String?
+    if hasBoth {
+      switch options.language {
+      case .original: (quote, translation) = (orig, nil)
+      case .translation: (quote, translation) = (tr, nil)
+      case .bilingual: (quote, translation) = (orig, tr)
+      }
+    } else {
+      quote = orig.isEmpty ? tr : orig
+      translation = nil
+    }
     let note = thought.trimmingCharacters(in: .whitespacesAndNewlines)
     return ExcerptShareContent(
-      quote: quote.trimmingCharacters(in: .whitespacesAndNewlines),
-      translation: options.showTranslation && tr?.isEmpty == false ? tr : nil,
+      blocks: blocks,
+      quote: quote,
+      translation: translation,
       thought: options.showThought && !note.isEmpty ? note : nil,
-      source: options.showSource ? source(e, withFeed: true) : nil,
+      source: options.showSource ? excerptSource(e) : nil,
       color: e.color)
   }
 
-  /// 「译文」开关只在原文和译文都有时可用；「我的想法」只在想法不空时可用
+  /// 是否同时有原文和译文（此时面板显示「对照 / 译文 / 原文」切换）
+  public static func hasBilingual(_ e: Excerpt) -> Bool {
+    !e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && !(e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
+  /// 「我的想法」只在想法不空时可用
   public static func available(_ t: ShareToggle, excerpt e: Excerpt, thought: String) -> Bool {
     switch t {
     case .thought: !thought.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    case .translation: !e.anchor.quoteText.isEmpty && !(e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     case .source: true
     }
   }
 
-  /// 「摘自《文章名》· 订阅源名」；卡片和连读里只写「摘自《文章名》」
-  public static func source(_ e: Excerpt, withFeed: Bool) -> String {
-    let title = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
-    let feed = e.feedTitle.trimmingCharacters(in: .whitespaces)
-    return withFeed && !feed.isEmpty ? "摘自《\(title)》· \(feed)" : "摘自《\(title)》"
+  /// 摘录图出处：标题与订阅源分成两个字段，视图按两行分层排版
+  public static func excerptSource(_ e: Excerpt) -> ShareSource {
+    let title = e.sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let feed = e.feedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    return ShareSource(title: title.isEmpty ? "未命名文章" : title, feed: feed.isEmpty ? nil : feed)
   }
 
-  static func quote(_ e: Excerpt, showSource: Bool) -> ShareQuote {
-    let text = e.anchor.quoteText.isEmpty ? (e.quoteTranslated ?? "") : e.anchor.quoteText
-    return ShareQuote(
-      text: text.trimmingCharacters(in: .whitespacesAndNewlines), source: showSource ? source(e, withFeed: false) : nil, color: e.color)
+  /// 卡片和连读附带的摘录出处：只写文章标题，不加书名号
+  public static func source(_ e: Excerpt, withFeed: Bool) -> String {
+    let title = e.sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let display = title.isEmpty ? "未命名文章" : title
+    let feed = e.feedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    return withFeed && !feed.isEmpty ? "\(display) · \(feed)" : display
+  }
+
+  static func quote(_ e: Excerpt, showSource: Bool, language: ExcerptLanguageMode = .bilingual) -> ShareQuote {
+    let orig = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let tr = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: language)
+    let text: String
+    if !orig.isEmpty && !tr.isEmpty {
+      text = language == .translation ? tr : orig
+    } else {
+      text = orig.isEmpty ? tr : orig
+    }
+    return ShareQuote(blocks: blocks, text: text, source: showSource ? source(e, withFeed: false) : nil, color: e.color)
   }
 
   // MARK: 卡片
 
-  /// 卡片图：不显示「卡片 · 日期」一行；有摘录时附第一条（出处由「来源」开关控制）
+  /// 卡片图：不显示「卡片 · 日期」一行；有摘录时附第一条（出处由「来源」开关控制，双语摘录按 language 切换）
   public static func card(title: String, body: String, excerpts: [Excerpt], options: ShareOptions) -> CardShareContent {
     CardShareContent(
       title: title.trimmingCharacters(in: .whitespacesAndNewlines), body: paragraphs(body),
-      excerpt: excerpts.first.map { quote($0, showSource: options.showSource) })
+      excerpt: excerpts.first.map { quote($0, showSource: options.showSource, language: options.language) })
   }
 
   /// 卡片正文按 Markdown 块拆成段落：标题、段落、列表项、引用、代码块；分隔线不画，表格按行写成文字

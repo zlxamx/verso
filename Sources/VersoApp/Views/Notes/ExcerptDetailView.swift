@@ -15,14 +15,24 @@ struct ExcerptDetailView: View {
       ExcerptToolbar(app: app, excerpt: excerpt)
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 0) {
+          let long = excerpt.isLongQuote
           ExcerptQuote(
-            color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation, source: excerpt.sourceText(withTime: true),
-            quoteSize: 24, quoteLineHeight: 1.5, translationSize: 14,
+            color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation,
+            languageMode: app.notes.excerptLanguage, source: excerpt.sourceText(withTime: true),
+            quoteSize: long ? 19 : 24, quoteLineHeight: long ? 1.6 : 1.5, translationSize: 15,
             onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
             sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文"))
-          NoteColorDots(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
-            .padding(.leading, 18)
-            .padding(.top, 16)
+          HStack(spacing: 12) {
+            NoteColorDots(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
+            Spacer(minLength: 12)
+            if excerpt.secondaryTranslation != nil {
+              LightSegments(
+                items: ExcerptLanguageMode.allCases.map { ($0, $0.title) },
+                selection: app.notes.excerptLanguage, onSelect: app.notes.setExcerptLanguage)
+            }
+          }
+          .padding(.leading, 18)
+          .padding(.top, 16)
           ExcerptNoteEditor(notes: app.notes).padding(.top, 48)
           LinkedCardsSection(app: app, excerpt: excerpt).padding(.top, 40)
         }

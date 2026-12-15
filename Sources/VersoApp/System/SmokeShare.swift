@@ -38,7 +38,10 @@ enum SmokeShare {
       + "\n\n- 列表第一项 [[主动回忆胜过反复重读]]\n- 列表第二项\n\n> 引用一段话，看看引用块会不会把页脚挤出去。"
   }.joined(separator: "\n\n")
 
-  static let keys = [ShareStore.Key.look, ShareStore.Key.excerptSize, ShareStore.Key.cardSize, ShareStore.Key.chainLook, ShareStore.Key.chainBody]
+  static let keys = [
+    ShareStore.Key.look, ShareStore.Key.excerptSize, ShareStore.Key.excerptLanguage, ShareStore.Key.cardSize, ShareStore.Key.chainLook,
+    ShareStore.Key.chainBody,
+  ]
 
   static func run(_ app: AppStore, dir: String) async {
     guard let svc = app.env.notes, let articleId = app.reader.article?.id else { return fail("没有打开文章或没有笔记服务") }
@@ -80,11 +83,11 @@ enum SmokeShare {
     notes.select(e.id)
     await Smoke.waitUntil { notes.selectedExcerpt?.id == e.id }
     notes.shareExcerpt(e)
-    guard share.source != nil, share.kind == .excerpt, share.looks == [.paper, .night, .tint], share.toggles == [.thought, .translation, .source] else {
+    guard share.source != nil, share.kind == .excerpt, share.looks == [.paper, .night, .tint], share.toggles == [.thought, .source], share.hasBilingual else {
       return fail("摘录的分享面板选项不对：\(share.looks) \(share.toggles)")
     }
     share.setSize(.portrait)
-    share.setToggle(.translation, false)
+    share.setLanguage(.original)
     share.setLook(.paper)
     guard size(share) == (1080, 1440) else { return fail("竖版 3:4 不是 1080 × 1440：\(size(share))") }
     if !write(share, out, "excerpt-paper") { return }
@@ -95,7 +98,7 @@ enum SmokeShare {
     share.setLook(.night)
     if !write(share, out, "excerpt-night") { return }
     share.setLook(.tint)
-    share.setToggle(.translation, true)
+    share.setLanguage(.bilingual)
     if !write(share, out, "excerpt-tint") { return }
     share.setSize(.square)
     guard size(share) == (1080, 1080) else { return fail("方形不是 1080 × 1080：\(size(share))") }
@@ -104,21 +107,21 @@ enum SmokeShare {
     guard await escCloses(share) else { return fail("Esc 没有关掉分享面板") }
     pass("摘录：夜色、摘录色（带译文）、方形已导出；Esc 关闭面板")
 
-    // 极端内容：超长摘录 + 超长想法 + 打开译文，竖版和方形都要把出处和页脚完整留在画布内
+    // 极端内容：超长摘录 + 超长想法 + 对照模式，打开默认切到长图；切回竖版和方形都要把出处和页脚完整留在画布内
     guard let longE = try? await svc.excerpts(forArticle: articleId).first(where: { $0.anchor.quoteText == longQuote }) else {
       return fail("没有超长摘录")
     }
     share.present(.excerpt(longE, thought: longThought))
     share.setLook(.paper)
-    share.setToggle(.translation, true)
-    guard share.isOn(.translation), share.isOn(.thought) else { return fail("超长摘录的译文 / 想法没打开") }
+    share.setLanguage(.bilingual)
+    guard share.options.language == .bilingual, share.isOn(.thought) else { return fail("超长摘录的对照 / 想法没打开") }
     for size in [ShareSize.portrait, .square] {
       share.setSize(size)
       if !write(share, out, "overflow-excerpt-\(size.rawValue)") { return }
       guard footerIntact(share.image) else { return fail("超长摘录 \(size.title)：页脚被裁掉或底部留白里有字") }
     }
     share.setSize(.portrait)
-    share.setToggle(.translation, false)
+    share.setLanguage(.original)
     share.dismiss()
     pass("超长摘录 + 想法 + 译文：竖版、方形的出处和页脚完整")
 
@@ -127,7 +130,7 @@ enum SmokeShare {
     await notes.showCard(ids[0])
     await notes.setCardMode(.preview)
     await notes.shareCurrentCard()
-    guard share.kind == .card, share.looks == [.paper, .night], share.toggles == [.source] else {
+    guard share.kind == .card, share.looks == [.paper, .night, .tint], share.toggles == [.source] else {
       return fail("卡片的分享面板选项不对：\(share.looks) \(share.toggles)")
     }
     share.setLook(.paper)

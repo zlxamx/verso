@@ -174,13 +174,20 @@ private struct ShareLookPicker: View {
   }
 }
 
-/// 单张：内容开关 + 尺寸
+/// 单张：语言模式（双语摘录）+ 内容开关 + 尺寸
 private struct SingleShareOptionsView: View {
   let share: ShareStore
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       ShareOptionLabel("内容")
+      if share.hasBilingual {
+        ShareSegments(
+          items: ExcerptLanguageMode.allCases.map { ($0, $0.title) },
+          selection: share.options.language, onSelect: share.setLanguage
+        )
+        .padding(.bottom, 8)
+      }
       ForEach(share.toggles, id: \.self) { t in
         ShareSwitchRow(title: t.title, isOn: share.isOn(t), enabled: share.isAvailable(t)) { share.setToggle(t, $0) }
       }

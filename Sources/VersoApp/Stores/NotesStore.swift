@@ -44,6 +44,9 @@ final class NotesStore {
   var cardMode: CardMode = .preview
   /// 「上次的偏好」存在这里（测试传独立的 UserDefaults）
   @ObservationIgnored let defaults: UserDefaults
+  /// 笔记页摘录的语言显示偏好（有译文时生效：对照 / 译文 / 原文）
+  private(set) var excerptLanguage: ExcerptLanguageMode = .bilingual
+  static let excerptLanguageKey = "verso.notes.excerptLanguage"
   /// 标题、正文草稿属于哪张卡片
   var editingCardId: Int64?
   var titleDraft = ""
@@ -136,6 +139,13 @@ final class NotesStore {
   init(service: (any NoteService)?, defaults: UserDefaults = .standard) {
     self.service = service
     self.defaults = defaults
+    self.excerptLanguage = defaults.string(forKey: Self.excerptLanguageKey).flatMap(ExcerptLanguageMode.init) ?? .bilingual
+  }
+
+  func setExcerptLanguage(_ mode: ExcerptLanguageMode) {
+    guard excerptLanguage != mode else { return }
+    excerptLanguage = mode
+    defaults.set(mode.rawValue, forKey: Self.excerptLanguageKey)
   }
 
   var noteService: (any NoteService)? { service }
@@ -698,7 +708,7 @@ struct ExcerptRowModel: Identifiable, Equatable {
   init(_ e: Excerpt, now: EpochMillis) {
     id = e.id
     color = e.color
-    quote = e.mainQuote
+    quote = e.mainQuote.split(whereSeparator: \.isNewline).joined(separator: " ")
     note = e.note
     source = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
     date = TimeText.relative(e.createdAt, now: now)

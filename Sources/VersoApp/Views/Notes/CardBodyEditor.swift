@@ -39,6 +39,8 @@ final class LinkCompletion {
 struct CardBodyEditor: NSViewRepresentable {
   let text: String
   let ink: Color
+  let linkColor: Color
+  let bracketColor: Color
   /// 为 true 时把焦点放进正文、光标移到末尾，放好后调 onFocusHandled（外面把它置回 false）
   let focusRequest: Bool
   let onFocusHandled: () -> Void
@@ -69,7 +71,7 @@ struct CardBodyEditor: NSViewRepresentable {
     }
     tv.onComposingChange = { [completion] now in if completion.composing != now { completion.composing = now } }
     tv.string = text
-    context.coordinator.applyStyle(tv, ink: NSColor(ink))
+    context.coordinator.applyStyle(tv, ink: NSColor(ink), link: NSColor(linkColor), bracket: NSColor(bracketColor))
     context.coordinator.handleFocusRequest(tv)
     completion.pick = { [weak coordinator = context.coordinator, weak tv] i in
       guard let tv else { return }
@@ -87,9 +89,9 @@ struct CardBodyEditor: NSViewRepresentable {
       tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
       tv.invalidateIntrinsicContentSize()
       // 整段换掉的文字不一定带着正文样式：重刷一遍
-      c.applyStyle(tv, ink: NSColor(ink), force: true)
+      c.applyStyle(tv, ink: NSColor(ink), link: NSColor(linkColor), bracket: NSColor(bracketColor), force: true)
     }
-    c.applyStyle(tv, ink: NSColor(ink))
+    c.applyStyle(tv, ink: NSColor(ink), link: NSColor(linkColor), bracket: NSColor(bracketColor))
     c.handleFocusRequest(tv)
   }
 
@@ -102,6 +104,8 @@ struct CardBodyEditor: NSViewRepresentable {
   final class Coordinator: NSObject, NSTextViewDelegate {
     var parent: CardBodyEditor
     private var styledInk: NSColor?
+    private var styledLink: NSColor?
+    private var styledBracket: NSColor?
     private var focusing = false
 
     init(_ parent: CardBodyEditor) { self.parent = parent }
@@ -117,10 +121,13 @@ struct CardBodyEditor: NSViewRepresentable {
       }
     }
 
-    func applyStyle(_ tv: NSTextView, ink: NSColor, force: Bool = false) {
-      guard force || styledInk != ink else { return }
+    func applyStyle(_ tv: NSTextView, ink: NSColor, link: NSColor, bracket: NSColor, force: Bool = false) {
+      guard force || styledInk != ink || styledLink != link || styledBracket != bracket else { return }
       styledInk = ink
+      styledLink = link
+      styledBracket = bracket
       tv.applyNoteBodyStyle(ink: ink)
+      tv.applyWikiLinkHighlights(ink: ink, link: link, bracket: bracket)
     }
 
     func textDidChange(_ notification: Notification) {
@@ -131,6 +138,9 @@ struct CardBodyEditor: NSViewRepresentable {
       if composing {
         tv.invalidateIntrinsicContentSize()
         return
+      }
+      if let ink = styledInk, let link = styledLink, let bracket = styledBracket {
+        tv.applyWikiLinkHighlights(ink: ink, link: link, bracket: bracket)
       }
       parent.onChange(tv.string)
       tv.invalidateIntrinsicContentSize()
@@ -376,6 +386,37 @@ extension NSTextView {
     defaultParagraphStyle = para
     insertionPointColor = ink
     textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: (string as NSString).length))
+  }
+
+  /// 编辑态下的 [[标题]] 轻渲染：淡化两侧 [[ ]]，标题用强调色加细下划线，不改变字体和行高
+  func applyWikiLinkHighlights(ink: NSColor, link: NSColor, bracket: NSColor) {
+    guard let storage = textStorage else { return }
+    let text = string
+    let full = NSRange(location: 0, length: (text as NSString).length)
+    storage.beginEditing()
+    if full.length > 0 {
+      storage.addAttribute(.foregroundColor, value: ink, range: full)
+      storage.removeAttribute(.underlineStyle, range: full)
+      storage.removeAttribute(.underlineColor, range: full)
+      for match in text.matches(of: CardLinkSyntax.linkRegex()) {
+        let outer = NSRange(match.range, in: text)
+        let inner = NSRange(match.1.startIndex..<match.1.endIndex, in: text)
+        guard outer.length >= 4, inner.length > 0 else { continue }
+        let open = NSRange(location: outer.location, length: 2)
+        let close = NSRange(location: outer.location + outer.length - 2, length: 2)
+        storage.addAttribute(.foregroundColor, value: bracket, range: open)
+        storage.addAttribute(.foregroundColor, value: bracket, range: close)
+        storage.addAttribute(.foregroundColor, value: link, range: inner)
+        storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: inner)
+        storage.addAttribute(.underlineColor, value: link.withAlphaComponent(0.45), range: inner)
+      }
+    }
+    storage.endEditing()
+    var nextTyping = typingAttributes
+    nextTyping[.foregroundColor] = ink
+    nextTyping.removeValue(forKey: .underlineStyle)
+    nextTyping.removeValue(forKey: .underlineColor)
+    typingAttributes = nextTyping
   }
 }
 

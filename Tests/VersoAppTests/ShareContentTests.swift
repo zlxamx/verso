@@ -27,38 +27,52 @@ struct ShareContentTests {
     #expect(ShareContent.available(.thought, excerpt: excerpt("原文"), thought: "有"))
   }
 
-  @Test func translationOnlyWhenBothAndToggledOn() {
-    var o = ShareOptions()
-    let both = excerpt("Original", tr: "译文")
-    #expect(ShareContent.excerpt(both, thought: "", options: o).translation == nil)
-    o.showTranslation = true
-    let c = ShareContent.excerpt(both, thought: "", options: o)
-    #expect(c.quote == "Original")
-    #expect(c.translation == "译文")
-    #expect(ShareContent.available(.translation, excerpt: both, thought: ""))
-    // 只划在译文上：译文就是主引文，没有「译文」可选
+  @Test func languageModesAndParagraphPairing() {
+    let both = excerpt("Para 1\nPara 2", tr: "第一段\n第二段")
+    #expect(ShareContent.hasBilingual(both))
+    // 对照：段落数一致时逐段配对
+    let bi = ShareContent.excerpt(both, thought: "", options: ShareOptions(language: .bilingual))
+    #expect(bi.blocks == [BilingualBlock(original: "Para 1", translation: "第一段"), BilingualBlock(original: "Para 2", translation: "第二段")])
+    #expect(bi.isLong)
+    // 仅译文：译文作为主引文按段排
+    let zhOnly = ShareContent.excerpt(both, thought: "", options: ShareOptions(language: .translation))
+    #expect(zhOnly.quote == "第一段\n第二段")
+    #expect(zhOnly.translation == nil)
+    #expect(zhOnly.blocks == [BilingualBlock(original: "第一段"), BilingualBlock(original: "第二段")])
+    // 仅原文
+    let enOnly = ShareContent.excerpt(both, thought: "", options: ShareOptions(language: .original))
+    #expect(enOnly.quote == "Para 1\nPara 2")
+    #expect(enOnly.translation == nil)
+    #expect(enOnly.blocks == [BilingualBlock(original: "Para 1"), BilingualBlock(original: "Para 2")])
+    // 段落数不对齐时退回原文在前、译文在后
+    let uneven = excerpt("A\nB\nC", tr: "甲\n乙")
+    #expect(
+      ShareContent.excerpt(uneven, thought: "", options: ShareOptions(language: .bilingual)).blocks == [
+        BilingualBlock(original: "A"), BilingualBlock(original: "B"), BilingualBlock(original: "C"),
+        BilingualBlock(translation: "甲"), BilingualBlock(translation: "乙"),
+      ])
+    // 只划在译文上：译文就是主引文，没有双语切换
     let onlyTr = excerpt("", tr: "只有译文")
-    #expect(ShareContent.excerpt(onlyTr, thought: "", options: o).quote == "只有译文")
-    #expect(ShareContent.excerpt(onlyTr, thought: "", options: o).translation == nil)
-    #expect(!ShareContent.available(.translation, excerpt: onlyTr, thought: ""))
-    #expect(!ShareContent.available(.translation, excerpt: excerpt("原文"), thought: ""))
+    #expect(!ShareContent.hasBilingual(onlyTr))
+    #expect(ShareContent.excerpt(onlyTr, thought: "", options: ShareOptions(language: .original)).quote == "只有译文")
+    #expect(!ShareContent.hasBilingual(excerpt("原文")))
   }
 
   @Test func excerptSourceLine() {
     var o = ShareOptions()
-    #expect(ShareContent.excerpt(excerpt("q"), thought: "", options: o).source == "摘自《为什么重读没有用》· 慢读周刊")
-    #expect(ShareContent.excerpt(excerpt("q", feed: ""), thought: "", options: o).source == "摘自《为什么重读没有用》")
-    #expect(ShareContent.excerpt(excerpt("q", title: ""), thought: "", options: o).source == "摘自《未命名文章》· 慢读周刊")
+    #expect(ShareContent.excerpt(excerpt("q"), thought: "", options: o).source == ShareSource(title: "为什么重读没有用", feed: "慢读周刊"))
+    #expect(ShareContent.excerpt(excerpt("q", feed: ""), thought: "", options: o).source == ShareSource(title: "为什么重读没有用", feed: nil))
+    #expect(ShareContent.excerpt(excerpt("q", title: ""), thought: "", options: o).source == ShareSource(title: "未命名文章", feed: "慢读周刊"))
     o.showSource = false
     #expect(ShareContent.excerpt(excerpt("q"), thought: "", options: o).source == nil)
   }
 
   // MARK: 卡片
 
-  @Test func cardHasNoTintAndNoThoughtOrTranslationToggles() {
+  @Test func cardHasNoTintAndNoThoughtToggle() {
     #expect(ShareLayout.looks(for: .excerpt) == [.paper, .night, .tint])
     #expect(ShareLayout.looks(for: .card) == [.paper, .night])
-    #expect(ShareLayout.toggles(for: .excerpt) == [.thought, .translation, .source])
+    #expect(ShareLayout.toggles(for: .excerpt) == [.thought, .source])
     #expect(ShareLayout.toggles(for: .card) == [.source])
     #expect(ShareLayout.look(.tint, for: .card) == .paper)
     #expect(ShareLayout.look(.night, for: .card) == .night)
@@ -77,11 +91,16 @@ struct ShareContentTests {
     #expect(c.body.map(ShareContent.plain) == ["回答只有一种：用自己的话复述。", "代码 [[不是链接]] 保留"])
     // 有摘录时只附第一条，出处只写文章名
     #expect(c.excerpt?.text == "第一条")
-    #expect(c.excerpt?.source == "摘自《为什么重读没有用》")
+    #expect(c.excerpt?.source == "为什么重读没有用")
     var o = ShareOptions()
     o.showSource = false
     #expect(ShareContent.card(title: "t", body: "", excerpts: [excerpt("x")], options: o).excerpt?.source == nil)
     #expect(ShareContent.card(title: "t", body: "", excerpts: [], options: o).excerpt == nil)
+    // 卡片附带双语摘录时支持 对照 / 译文 / 原文
+    let bi = excerpt("Original", tr: "译文")
+    #expect(ShareContent.card(title: "t", body: "", excerpts: [bi], options: ShareOptions(language: .bilingual)).excerpt?.blocks == [BilingualBlock(original: "Original", translation: "译文")])
+    #expect(ShareContent.card(title: "t", body: "", excerpts: [bi], options: ShareOptions(language: .translation)).excerpt?.blocks == [BilingualBlock(original: "译文")])
+    #expect(ShareContent.card(title: "t", body: "", excerpts: [bi], options: ShareOptions(language: .original)).excerpt?.blocks == [BilingualBlock(original: "Original")])
   }
 
   @Test func linkTitleWithMarkdownPunctuationRoundTrips() {
@@ -202,7 +221,7 @@ struct ShareContentTests {
     var o = ChainShareOptions()
     let on = ShareContent.chain(cards, options: o, calendar: cal) { _ in 1 }
     #expect(on.tiles.map(\.excerpt?.text) == ["摘一条", nil])
-    #expect(on.tiles[0].excerpt?.source == "摘自《为什么重读没有用》")
+    #expect(on.tiles[0].excerpt?.source == "为什么重读没有用")
     o.showExcerpts = false
     #expect(ShareContent.chain(cards, options: o, calendar: cal) { _ in 1 }.tiles[0].excerpt == nil)
     // 连读没有摘录色

@@ -254,7 +254,7 @@ private struct ChainArticle: View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(chain.sections) { s in
         if let via = s.viaTitle { ChainDivider(via: via) }
-        ChainCardSection(section: s, total: chain.total)
+        ChainCardSection(section: s, total: chain.total, languageMode: notes.excerptLanguage)
           .id(s.id)
           .background(
             GeometryReader { g in
@@ -272,6 +272,7 @@ private struct ChainArticle: View {
 private struct ChainCardSection: View {
   let section: ChainSection
   let total: Int
+  let languageMode: ExcerptLanguageMode
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoAccent) private var accent
 
@@ -295,8 +296,8 @@ private struct ChainCardSection: View {
       }
       if let e = section.firstExcerpt {
         ExcerptQuote(
-          color: e.color, quote: e.mainQuote, translation: e.secondaryTranslation, source: Self.source(e, more: section.moreExcerpts),
-          quoteSize: 14.5, quoteLineHeight: 1.6
+          color: e.color, quote: e.mainQuote, translation: e.secondaryTranslation, languageMode: languageMode,
+          source: Self.source(e, more: section.moreExcerpts), quoteSize: 14.5, quoteLineHeight: 1.6
         )
         .padding(.top, 18)
       }

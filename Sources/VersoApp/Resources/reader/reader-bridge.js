@@ -1116,7 +1116,7 @@
     return rec && rec.key.indexOf('done:') === 0 ? rec.node : null
   }
 
-  /** 选区里的译文文字（只看原文模式下译文隐藏，不算） */
+  /** 选区里的译文文字（只看原文模式下译文隐藏，不算）；跨段用换行分隔 */
   function translatedInRange(range) {
     if (root.classList.contains('verso-hide-zh')) return null
     var parts = []
@@ -1125,13 +1125,13 @@
     for (var i = 0; i < zhs.length; i++) {
       var zh = zhs[i]
       if (!range.intersectsNode(zh)) continue
-      var piece = zhTextOf(zh, range)
-      if (normText(piece)) {
+      var piece = normText(zhTextOf(zh, range))
+      if (piece) {
         parts.push(piece)
         ids.push(zh.getAttribute('data-verso-for'))
       }
     }
-    var text = normText(parts.join(' '))
+    var text = parts.join('\n')
     return text ? { text: text, ids: ids, startBlockId: ids[0], endBlockId: ids[ids.length - 1] } : null
   }
 
@@ -1143,7 +1143,22 @@
     })
   }
 
-  /** N3-02：划选原文时对应的译文 = 覆盖到的各段整段译文（没有逐句对齐）；只看原文模式下不带 */
+  /** 按覆盖到的段落切出原文，跨段用换行保留段落边界 */
+  function quoteTextOf(m, s, e, covered) {
+    if (!covered || covered.length <= 1) return m.text.slice(s, e)
+    var parts = []
+    for (var i = 0; i < covered.length; i++) {
+      var b = covered[i]
+      var bs = Math.max(s, b.start)
+      var be = Math.min(e, b.end)
+      if (be <= bs) continue
+      var piece = m.text.slice(bs, be).trim()
+      if (piece) parts.push(piece)
+    }
+    return parts.length ? parts.join('\n') : m.text.slice(s, e)
+  }
+
+  /** N3-02：划选原文时对应的译文 = 覆盖到的各段整段译文（跨段用换行分隔）；只看原文模式下不带 */
   function translationOfBlocks(list) {
     if (root.classList.contains('verso-hide-zh')) return null
     var parts = []
@@ -1152,7 +1167,7 @@
       var t = zh ? normText(zhTextOf(zh, null)) : ''
       if (t) parts.push(t)
     })
-    return parts.length ? parts.join(' ') : null
+    return parts.length ? parts.join('\n') : null
   }
 
   /** N3-02：划选译文时对应的原文 = 起止段落的整段原文；段落没有原文字时为 null */
@@ -1170,14 +1185,34 @@
     return { s: s, e: e, sb: b0 || sb, eb: b1 || eb }
   }
 
-  /** 选区最后一行的矩形（视口 CSS 像素），浮层贴着它放 */
-  function lastLineRect(range) {
+  /** 选区是否是反向拖选（从下往上 / 从右往左，松手位置在选区开头） */
+  function isBackwardSelection(sel) {
+    if (!sel || !sel.anchorNode || !sel.focusNode) return false
+    if (sel.anchorNode === sel.focusNode) return sel.anchorOffset > sel.focusOffset
+    try {
+      var r = document.createRange()
+      r.setStart(sel.anchorNode, sel.anchorOffset)
+      r.collapse(true)
+      return r.comparePoint(sel.focusNode, sel.focusOffset) < 0
+    } catch (e) {
+      return false
+    }
+  }
+
+  /** 选区停止位置所在行的矩形（视口 CSS 像素）：正向拖选取末行，反向拖选取首行，浮层贴着松手位置放 */
+  function selectionAnchorRect(sel, range) {
     var r = null
+    var backward = isBackwardSelection(sel)
     try {
       var rects = range.getClientRects ? range.getClientRects() : []
-      // 先找有宽有高的行：三击选整段时末尾常多一个落在下一段行首的零宽矩形，不能贴着它放
-      for (var i = rects.length - 1; i >= 0 && !r; i--) if (rects[i].width > 0 && rects[i].height > 0) r = rects[i]
-      for (var j = rects.length - 1; j >= 0 && !r; j--) if (rects[j].width > 0 || rects[j].height > 0) r = rects[j]
+      if (backward) {
+        for (var i = 0; i < rects.length && !r; i++) if (rects[i].width > 0 && rects[i].height > 0) r = rects[i]
+        for (var j = 0; j < rects.length && !r; j++) if (rects[j].width > 0 || rects[j].height > 0) r = rects[j]
+      } else {
+        // 先找有宽有高的行：三击选整段时末尾常多一个落在下一段行首的零宽矩形，不能贴着它放
+        for (var i = rects.length - 1; i >= 0 && !r; i--) if (rects[i].width > 0 && rects[i].height > 0) r = rects[i]
+        for (var j = rects.length - 1; j >= 0 && !r; j--) if (rects[j].width > 0 || rects[j].height > 0) r = rects[j]
+      }
       if (!r && range.getBoundingClientRect) r = range.getBoundingClientRect()
     } catch (e) {}
     return rectOf(r)
@@ -1219,8 +1254,8 @@
       if (picked && (coveredIds.indexOf(picked.startBlockId) < 0 || coveredIds.indexOf(picked.endBlockId) < 0)) picked = null
       if (picked && !covered.every(function (b) { return !doneZh(b.id) || picked.ids.indexOf(b.id) >= 0 })) picked = null
       return {
-        rect: lastLineRect(range),
-        quoteText: m.text.slice(s, e),
+        rect: selectionAnchorRect(sel, range),
+        quoteText: quoteTextOf(m, s, e, covered),
         quoteTranslated: picked ? picked.text : translationOfBlocks(covered),
         startBlockId: sb ? sb.id : null,
         startOffset: sb ? s - sb.start : null,
@@ -1236,8 +1271,8 @@
     var orig = originalOfBlocks(m, zh.startBlockId, zh.endBlockId)
     if (orig) {
       return {
-        rect: lastLineRect(range),
-        quoteText: m.text.slice(orig.s, orig.e),
+        rect: selectionAnchorRect(sel, range),
+        quoteText: quoteTextOf(m, orig.s, orig.e, blocksIn(m, orig.s, orig.e)),
         quoteTranslated: zh.text,
         startBlockId: orig.sb.id,
         startOffset: orig.s - orig.sb.start,
@@ -1248,7 +1283,7 @@
       }
     }
     return {
-      rect: lastLineRect(range),
+      rect: selectionAnchorRect(sel, range),
       quoteText: '',
       quoteTranslated: zh.text,
       startBlockId: zh.startBlockId,
@@ -1592,11 +1627,41 @@
 
   // ---------- 事件 ----------
 
+  /** 取高亮元素在点击位置 (x, y) 所在行的矩形，让面板贴着点击处弹出 */
+  function rectAtPoint(el, x, y) {
+    var rects = el.getClientRects ? el.getClientRects() : []
+    var hasPoint = typeof x === 'number' && typeof y === 'number' && (x !== 0 || y !== 0)
+    var best = null
+    var bestDist = Infinity
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i]
+      if (r.width <= 0 && r.height <= 0) continue
+      if (hasPoint) {
+        if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) {
+          return { x: x, y: r.top, width: 0, height: r.height }
+        }
+        var dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0
+        var dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0
+        var d = dy * 10 + dx
+        if (d < bestDist) {
+          bestDist = d
+          best = r
+        }
+      } else if (!best) {
+        best = r
+      }
+    }
+    if (best) return hasPoint ? { x: Math.min(Math.max(x, best.left), best.right), y: best.top, width: 0, height: best.height } : rectOf(best)
+    var box = el.getBoundingClientRect ? el.getBoundingClientRect() : null
+    if (hasPoint && box && box.height > 0) return { x: x, y: box.top, width: 0, height: box.height }
+    return rectOf(box)
+  }
+
   /**
-   * 点击 / 右键落在哪条已有高亮上：{ excerptId, rect }（rect 是这条高亮同一侧最后一个 mark 的最后一行，面板贴着它放）。
+   * 点击 / 右键落在哪条已有高亮上：{ excerptId, rect }（rect 是点击处所在行的矩形，面板贴着点击处放）。
    * 不在高亮上、在链接里（按链接处理）、对照模式下的译文侧高亮（只作对照，CSS 已不可点；脚本、无障碍点击也不认）返回 null
    */
-  function highlightTarget(t) {
+  function highlightTarget(t, x, y) {
     if (!t || !t.closest || !root) return null
     if (t.closest('a[href]')) return null
     var hl = t.closest('mark.verso-hl')
@@ -1604,12 +1669,7 @@
     var side = hl.classList.contains('verso-hl-zh')
     if (side && !hl.classList.contains('verso-hl-solo') && !root.classList.contains('verso-only-zh')) return null
     var hid = hl.getAttribute('data-excerpt-id')
-    var parts = Array.prototype.filter.call(root.querySelectorAll(hlSelector(hid)), function (mk) {
-      return mk.classList.contains('verso-hl-zh') === side
-    })
-    var last = parts[parts.length - 1] || hl
-    var rects = last.getClientRects ? last.getClientRects() : []
-    return { excerptId: Number(hid), rect: rectOf(rects.length ? rects[rects.length - 1] : last.getBoundingClientRect()) }
+    return { excerptId: Number(hid), rect: rectAtPoint(hl, x, y) }
   }
 
   function sameRange(a, b) {
@@ -1650,7 +1710,7 @@
       // 只用这一次右键按下时记的（没有按下就派发的 contextmenu 不拿上一次的）
       var before = selAtMouseDown
       selAtMouseDown = null
-      var hit = highlightTarget(e.target)
+      var hit = highlightTarget(e.target, e.clientX, e.clientY)
       if (!hit) return
       var sel = window.getSelection ? window.getSelection() : null
       if (before && sel && sel.rangeCount && !sel.isCollapsed) {
@@ -1708,7 +1768,7 @@
       }
       var a = t.closest && t.closest('a[href]')
       // 点已有高亮（链接里的高亮仍按链接处理；拖选结束时的 click 不算）
-      var hit = highlightTarget(t)
+      var hit = highlightTarget(t, e.clientX, e.clientY)
       if (hit) {
         var cur = window.getSelection ? window.getSelection() : null
         if (!cur || cur.isCollapsed) {

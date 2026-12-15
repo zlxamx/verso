@@ -37,7 +37,7 @@ struct ExcerptShareImage: View {
 }
 
 /// k：字号缩放（固定尺寸装不下时缩小）；fixed：竖版 / 方形时上下留白按 0.7 : 1 分配，长图用固定间距；
-/// compress：最后一档，引文、译文、想法按剩余高度削平（末尾省略号），出处和页脚不动
+/// compress：最后一档，引文区（末尾淡出）与想法（末尾省略号）按剩余高度削平，出处和页脚不动
 private struct ExcerptShareLayout: View {
   let content: ExcerptShareContent
   let palette: SharePalette
@@ -49,29 +49,84 @@ private struct ExcerptShareLayout: View {
     let ink = Color(hex: palette.ink)
     let sub = Color(hex: palette.sub)
     let mark = Color(hex: palette.mark)
+    let long = content.isLong
     WeightedColumn {
       Color.clear.frame(height: 0).flexWeight(fixed ? 0.7 : 0)
-      Text("“").font(NoteType.serif(72 * k)).foregroundStyle(mark)
-        .frame(height: 34 * k, alignment: .top).offset(y: -6 * k)
-      ShareText(content.quote, serif: true, size: 27 * k, lineHeight: 1.62, weight: .semibold, color: ink, tracking: 0.27 * k, truncates: compress)
-        .padding(.top, 18 * k).shrinkable(compress, weight: 3)
-      if let tr = content.translation {
-        ShareText(tr, serif: false, size: 14 * k, lineHeight: 1.7, color: sub, truncates: compress).padding(.top, 14 * k).shrinkable(compress, weight: 1)
-      }
+      Text("“").font(NoteType.serif((long ? 56 : 72) * k)).foregroundStyle(mark)
+        .frame(height: (long ? 28 : 34) * k, alignment: .top).offset(y: -6 * k)
+      ExcerptShareBlocks(blocks: content.blocks, long: long, k: k, ink: ink, sub: sub)
+        .modifier(OverflowFade(on: compress, bg: Color(hex: palette.bg)))
+        .padding(.top, (long ? 14 : 18) * k)
+        .shrinkable(compress, weight: 3)
       if let thought = content.thought {
-        Rectangle().fill(mark).frame(width: 36, height: 2).padding(.top, 34 * k).padding(.bottom, 26 * k)
+        Rectangle().fill(mark).frame(width: 36, height: 2).padding(.top, (long ? 28 : 34) * k).padding(.bottom, (long ? 20 : 26) * k)
         ShareText(thought, serif: true, size: 19 * k, lineHeight: 1.85, color: ink, truncates: compress).shrinkable(compress, weight: 2)
       }
       // 固定尺寸时至少留 24pt（按字号缩放），刚好装满或最后一档削平时出处不贴着想法
       Color.clear.frame(height: fixed ? 24 * k : 36).flexWeight(fixed ? 1 : 0)
       if let source = content.source {
-        ShareText(source, serif: false, size: max(10, 13 * k), lineHeight: 1.6, color: sub).lineLimit(2)
+        ShareSourceView(source: source, k: k, ink: ink, sub: sub)
       }
-      ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, content.source == nil ? 0 : 28)
+      ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, content.source == nil ? 0 : 24)
     }
     .padding(.top, 56)
     .padding(.horizontal, 52)
     .padding(.bottom, 40)
+  }
+}
+
+/// 摘录图出处：衬线标题（最多 2 行）+ 独立一行的无衬线订阅源名
+private struct ShareSourceView: View {
+  let source: ShareSource
+  let k: CGFloat
+  let ink: Color
+  let sub: Color
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ShareText(source.title, serif: true, size: max(11.5, 14 * k), lineHeight: 1.45, color: ink.opacity(0.76))
+        .lineLimit(2)
+      if let feed = source.feed {
+        Text(feed)
+          .font(.system(size: max(10.5, 12 * k)))
+          .tracking(0.2)
+          .foregroundStyle(sub)
+          .lineLimit(1)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// 摘录图正文：多段保留段落间距；对照且段落数一致时逐段配对；译文字号设下限，固定尺寸下不再缩成蚂蚁字
+private struct ExcerptShareBlocks: View {
+  let blocks: [BilingualBlock]
+  let long: Bool
+  let k: CGFloat
+  let ink: Color
+  let sub: Color
+
+  var body: some View {
+    let quoteSize: CGFloat = (long ? 20 : 27) * k
+    let quoteLH: CGFloat = long ? 1.65 : 1.62
+    let trSize: CGFloat = max(12, (long ? 15 : 15.5) * k)
+    let gap: CGFloat = (long ? 18 : 14) * k
+    VStack(alignment: .leading, spacing: gap) {
+      ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+        let isSectionBreak = idx > 0 && block.original == nil && blocks[idx - 1].original != nil
+        VStack(alignment: .leading, spacing: 0) {
+          if let orig = block.original {
+            ShareText(orig, serif: true, size: quoteSize, lineHeight: quoteLH, weight: .semibold, color: ink, tracking: 0.2 * k)
+          }
+          if let tr = block.translation {
+            ShareText(tr, serif: false, size: trSize, lineHeight: 1.72, color: sub)
+              .padding(.top, block.original != nil ? 8 * k : 0)
+          }
+        }
+        .padding(.top, isSectionBreak ? 6 * k : 0)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -127,9 +182,12 @@ private struct CardShareLayout: View {
           .shrinkable(compress, weight: 3)
       }
       if let q = content.excerpt {
-        ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: max(10, 12 * k), sourceColor: sub, bar: mark, inset: 16, sourceGap: 6, truncates: compress)
-          .padding(.top, 30 * k)
-          .shrinkable(compress, weight: 1)
+        ShareQuoteView(
+          quote: q, size: 15.5 * k, color: ink, sourceSize: max(10, 12 * k), sourceColor: sub, bar: mark, inset: 16, sourceGap: 6,
+          truncates: compress, fadeBg: Color(hex: palette.bg)
+        )
+        .padding(.top, 30 * k)
+        .shrinkable(compress, weight: 1)
       }
       Color.clear.frame(height: 0).flexWeight(fixed ? 1 : 0)
       ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, 28)
@@ -332,7 +390,7 @@ private struct ShareFooter: View {
   }
 }
 
-/// 附在卡片里的摘录：左边色线、引文、出处
+/// 附在卡片里的摘录：左边色线、引文（支持多段与逐段双语对照）、出处
 private struct ShareQuoteView: View {
   let quote: ShareQuote
   let size: CGFloat
@@ -342,14 +400,31 @@ private struct ShareQuoteView: View {
   let bar: Color
   let inset: CGFloat
   let sourceGap: CGFloat
-  /// 给的高度不够时引文末尾省略（出处不动）
+  /// 给的高度不够时引文末尾淡出（出处不动）
   var truncates = false
+  var fadeBg: Color = .clear
 
   var body: some View {
+    let trSize = max(11.5, size * 0.84)
     VStack(alignment: .leading, spacing: 0) {
-      ShareText(quote.text, serif: true, size: size, lineHeight: 1.7, color: color, truncates: truncates)
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(Array(quote.blocks.enumerated()), id: \.offset) { idx, block in
+          let isSectionBreak = idx > 0 && block.original == nil && quote.blocks[idx - 1].original != nil
+          VStack(alignment: .leading, spacing: 0) {
+            if let orig = block.original {
+              ShareText(orig, serif: true, size: size, lineHeight: 1.65, color: color)
+            }
+            if let tr = block.translation {
+              ShareText(tr, serif: false, size: trSize, lineHeight: 1.65, color: sourceColor)
+                .padding(.top, block.original != nil ? 4 : 0)
+            }
+          }
+          .padding(.top, isSectionBreak ? 4 : 0)
+        }
+      }
+      .modifier(OverflowFade(on: truncates, bg: fadeBg))
       if let s = quote.source {
-        Text(s).font(.system(size: sourceSize)).foregroundStyle(sourceColor).lineLimit(2)
+        Text(s).font(NoteType.serif(sourceSize)).foregroundStyle(sourceColor).lineLimit(2)
           .fixedSize(horizontal: false, vertical: true).padding(.top, sourceGap)
       }
     }
