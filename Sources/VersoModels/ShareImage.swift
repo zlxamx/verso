@@ -187,21 +187,23 @@ public enum ShareLayout {
 
   /// 固定尺寸（竖版、方形）最小一档字号仍装不下时：几块可压缩的内容（引文、译文、想法，或卡片的标题、正文、摘录）
   /// 总高超过 available，就按同一个上限削平——矮的不动，高的削到同一高度，总高正好等于 available（出处和页脚因此总留在画布内）
-  public static func shrink(_ heights: [Double], toFit available: Double) -> [Double] {
+  /// weights：各项分到的份额（不给就平分）；份额大的项先保住，例如原文 3、想法 2、译文 1
+  public static func shrink(_ heights: [Double], weights: [Double]? = nil, toFit available: Double) -> [Double] {
     guard heights.reduce(0, +) > available else { return heights }
+    let w = (weights?.count == heights.count ? weights! : Array(repeating: 1, count: heights.count)).map { max($0, 0.0001) }
     var rest = max(0, available)
-    var left = Double(heights.count)
-    var cap = 0.0
-    for h in heights.sorted() {
-      if h <= rest / left {
-        rest -= h
-        left -= 1
+    var left = w.reduce(0, +)
+    var unit = 0.0
+    for i in heights.indices.sorted(by: { heights[$0] / w[$0] < heights[$1] / w[$1] }) {
+      if heights[i] <= w[i] * rest / left {
+        rest -= heights[i]
+        left -= w[i]
       } else {
-        cap = rest / left
+        unit = rest / left
         break
       }
     }
-    return heights.map { min($0, cap) }
+    return heights.indices.map { min(heights[$0], w[$0] * unit) }
   }
 
   /// 存储时的默认文件名：标题或原文的前 20 个字（文件名不能用的字符换成全角，同导出 Markdown），后缀 .png

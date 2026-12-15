@@ -108,6 +108,17 @@ struct ShareContentTests {
     #expect(fitted[0] == 37)
   }
 
+  /// 装不下时按份额分：原文 3、想法 2、译文 1，份额大的保住得多；放得下的项保持原高
+  @Test func shrinkByWeight() {
+    let fitted = ShareLayout.shrink([400, 400, 400], weights: [3, 2, 1], toFit: 600)
+    #expect(fitted.map { $0.rounded() } == [300, 200, 100])
+    let small = ShareLayout.shrink([60, 400, 400], weights: [3, 2, 1], toFit: 360)
+    #expect(small[0] == 60)
+    #expect(abs(small.reduce(0, +) - 360) < 0.001)
+    #expect(small[1] > small[2])
+    #expect(ShareLayout.shrink([100, 200], weights: [1], toFit: 200) == ShareLayout.shrink([100, 200], toFit: 200))
+  }
+
   @Test func cardBodyBlocks() {
     let p = ShareContent.paragraphs("# 小标题\n\n- 一\n- [[二]]\n\n1. 甲\n\n> 引用\n\n```\ncode [[x]]\n```\n\n---")
     #expect(p.map(\.style) == [.heading, .item("•"), .item("•"), .item("1."), .body, .code])

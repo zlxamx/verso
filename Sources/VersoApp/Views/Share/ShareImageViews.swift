@@ -54,18 +54,18 @@ private struct ExcerptShareLayout: View {
       Text("“").font(NoteType.serif(72 * k)).foregroundStyle(mark)
         .frame(height: 34 * k, alignment: .top).offset(y: -6 * k)
       ShareText(content.quote, serif: true, size: 27 * k, lineHeight: 1.62, weight: .semibold, color: ink, tracking: 0.27 * k, truncates: compress)
-        .padding(.top, 18 * k).shrinkable(compress)
+        .padding(.top, 18 * k).shrinkable(compress, weight: 3)
       if let tr = content.translation {
-        ShareText(tr, serif: false, size: 14 * k, lineHeight: 1.7, color: sub, truncates: compress).padding(.top, 14 * k).shrinkable(compress)
+        ShareText(tr, serif: false, size: 14 * k, lineHeight: 1.7, color: sub, truncates: compress).padding(.top, 14 * k).shrinkable(compress, weight: 1)
       }
       if let thought = content.thought {
         Rectangle().fill(mark).frame(width: 36, height: 2).padding(.top, 34 * k).padding(.bottom, 26 * k)
-        ShareText(thought, serif: true, size: 19 * k, lineHeight: 1.85, color: ink, truncates: compress).shrinkable(compress)
+        ShareText(thought, serif: true, size: 19 * k, lineHeight: 1.85, color: ink, truncates: compress).shrinkable(compress, weight: 2)
       }
       // 固定尺寸时至少留 24pt（按字号缩放），刚好装满或最后一档削平时出处不贴着想法
       Color.clear.frame(height: fixed ? 24 * k : 36).flexWeight(fixed ? 1 : 0)
       if let source = content.source {
-        ShareText(source, serif: false, size: 13, lineHeight: 1.6, color: sub).lineLimit(2)
+        ShareText(source, serif: false, size: max(10, 13 * k), lineHeight: 1.6, color: sub).lineLimit(2)
       }
       ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, content.source == nil ? 0 : 28)
     }
@@ -118,18 +118,18 @@ private struct CardShareLayout: View {
     let mark = Color(hex: palette.mark)
     WeightedColumn {
       if !content.title.isEmpty {
-        ShareText(content.title, serif: true, size: 30 * k, lineHeight: 1.4, weight: .bold, color: ink, truncates: compress).shrinkable(compress)
+        ShareText(content.title, serif: true, size: 30 * k, lineHeight: 1.4, weight: .bold, color: ink, truncates: compress).shrinkable(compress, weight: 2)
       }
       if !content.body.isEmpty {
         ShareBody(paragraphs: content.body, size: 18 * k, lineHeight: 1.9, gap: 14 * k, ink: ink, mark: mark, sub: sub)
           .modifier(OverflowFade(on: compress, bg: Color(hex: palette.bg)))
           .padding(.top, content.title.isEmpty ? 0 : 22 * k)
-          .shrinkable(compress)
+          .shrinkable(compress, weight: 3)
       }
       if let q = content.excerpt {
         ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: 12, sourceColor: sub, bar: mark, inset: 16, sourceGap: 6, truncates: compress)
           .padding(.top, 30 * k)
-          .shrinkable(compress)
+          .shrinkable(compress, weight: 1)
       }
       Color.clear.frame(height: 0).flexWeight(fixed ? 1 : 0)
       ShareFooter(color: sub, rule: Color(hex: palette.rule)).padding(.top, 28)
@@ -521,7 +521,9 @@ nonisolated struct WeightedColumn: Layout {
     let shrinkable = subviews.indices.filter { subviews[$0][Shrinkable.self] }
     if !shrinkable.isEmpty, heights.reduce(0, +) > bounds.height {
       let others = heights.reduce(0, +) - shrinkable.reduce(0) { $0 + heights[$1] }
-      let fitted = ShareLayout.shrink(shrinkable.map { Double(heights[$0]) }, toFit: Double(bounds.height - others))
+      let fitted = ShareLayout.shrink(
+        shrinkable.map { Double(heights[$0]) }, weights: shrinkable.map { Double(subviews[$0][ShrinkWeight.self]) },
+        toFit: Double(bounds.height - others))
       for (i, h) in zip(shrinkable, fitted) { heights[i] = CGFloat(h) }
     }
     let weights = subviews.map { $0[FlexWeight.self] }
@@ -544,7 +546,14 @@ nonisolated private struct Shrinkable: LayoutValueKey {
   static let defaultValue = false
 }
 
+/// 装不下时分到的份额：份额大的先保住（原文 3、想法 2、译文 1）
+nonisolated private struct ShrinkWeight: LayoutValueKey {
+  static let defaultValue: CGFloat = 1
+}
+
 extension View {
   fileprivate func flexWeight(_ w: CGFloat) -> some View { layoutValue(key: FlexWeight.self, value: w) }
-  fileprivate func shrinkable(_ on: Bool) -> some View { layoutValue(key: Shrinkable.self, value: on) }
+  fileprivate func shrinkable(_ on: Bool, weight: CGFloat = 1) -> some View {
+    layoutValue(key: Shrinkable.self, value: on).layoutValue(key: ShrinkWeight.self, value: weight)
+  }
 }
