@@ -53,22 +53,44 @@ enum SmokeCards {
     let notes = app.notes
     app.select(.notes)
     await notes.newCard()
-    guard notes.segment == .cards, notes.cardMode == .edit, notes.titleDraft.hasPrefix(NotesStore.untitledTitle) else {
+    guard notes.segment == .cards, notes.cardMode == .edit, notes.titleDraft.hasPrefix(CardTitle.untitled) else {
       return fail("新建卡片没有进编辑态（分段 \(notes.segment)，模式 \(notes.cardMode)，标题 \(notes.titleDraft)）")
     }
-    // 标题框拿到焦点并全选：直接打字替换默认标题
-    await Smoke.waitUntil { titleEditor(app) != nil }
-    guard let field = titleEditor(app) else { return fail("新建卡片后焦点不在标题上（\(String(describing: window?.firstResponder))）") }
-    let sel = field.selectedRange()
-    if sel.location != 0 || sel.length != (field.string as NSString).length { return fail("标题没有全选：\(sel)，「\(field.string)」") }
-    field.insertText(prefix + "卡片甲", replacementRange: sel)
-    if notes.titleDraft != prefix + "卡片甲" { return fail("标题输入没进草稿：\(notes.titleDraft)") }
-    press(36, "\r")
+    // 光标在正文（不再选中标题）；正文停顿后标题跟着第一句走
     await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
-    guard let tv = bodyEditor(app), tv.window?.firstResponder === tv else { return fail("标题回车后焦点没进正文") }
+    guard let tv = bodyEditor(app), tv.window?.firstResponder === tv else {
+      return fail("新建卡片后焦点不在正文（\(String(describing: window?.firstResponder))）")
+    }
+    tv.insertText(prefix + "卡片甲。用自己的话复述。", replacementRange: tv.selectedRange())
     await waitFor { (try? await svc.cardId(titled: prefix + "卡片甲")) != nil }
-    guard let idA = try? await svc.cardId(titled: prefix + "卡片甲") else { return fail("回车没有提交标题") }
-    pass("新建卡片：默认标题「\(NotesStore.untitledTitle)」全选、编辑态，回车提交标题并进正文")
+    guard let idA = try? await svc.cardId(titled: prefix + "卡片甲"), idA == notes.editingCardId else { return fail("标题没有跟着正文第一句走") }
+    await Smoke.waitUntil { notes.titleDraft == prefix + "卡片甲" }
+    if notes.titleDraft != prefix + "卡片甲" { return fail("标题框没跟着改：\(notes.titleDraft)") }
+    pass("新建卡片：标题「\(CardTitle.untitled)」、编辑态、光标在正文；正文停顿后标题跟着第一句改成「\(prefix)卡片甲」")
+
+    // 在标题框里打字：标题固定下来，再改正文不跟；回车提交并进正文
+    guard let fe = await focusTitle(app) else { return fail("标题框拿不到焦点（\(String(describing: window?.firstResponder))）") }
+    fe.insertText(prefix + "手填", replacementRange: NSRange(location: 0, length: (fe.string as NSString).length))
+    press(36, "\r")
+    await Smoke.waitUntil { tv.window?.firstResponder === tv }
+    guard tv.window?.firstResponder === tv else { return fail("标题回车后焦点没进正文") }
+    await waitFor { (try? await svc.card(idA))?.card.title == prefix + "手填" }
+    tv.insertText("\n改正文不改标题", replacementRange: tv.selectedRange())
+    await waitFor { (try? await svc.card(idA))?.card.body.hasSuffix("改正文不改标题") == true }
+    guard let typed = try? await svc.card(idA).card, typed.title == prefix + "手填", typed.body.hasSuffix("改正文不改标题") else {
+      return fail("打过的标题被正文改掉了，或正文没存")
+    }
+    // 清空标题回车：按正文第一句重新派生，之后又跟着正文走；清空时显示占位文字
+    guard let fe2 = await focusTitle(app) else { return fail("标题框拿不到焦点") }
+    fe2.insertText("", replacementRange: NSRange(location: 0, length: (fe2.string as NSString).length))
+    guard notes.titleDraft.isEmpty, (fe2.delegate as? NSTextField)?.placeholderString == titlePrompt else { return fail("清空标题后没有占位文字") }
+    press(36, "\r")
+    await waitFor { (try? await svc.card(idA))?.card.title == prefix + "卡片甲" }
+    await Smoke.waitUntil { notes.titleDraft == prefix + "卡片甲" && tv.window?.firstResponder === tv }
+    guard notes.titleDraft == prefix + "卡片甲", notes.titleProblem == nil, tv.window?.firstResponder === tv else {
+      return fail("清空标题提交后没有按正文派生（\(notes.titleDraft)，\(String(describing: notes.titleProblem))）")
+    }
+    pass("打过标题后不跟正文；清空标题回车按正文第一句派生、不报「标题不能为空」，占位「\(titlePrompt)」")
 
     // 正文：随内容长高，不在框内滚动（外层滚动容器只有一个）
     let h0 = tv.frame.height
@@ -137,9 +159,12 @@ enum SmokeCards {
     }
     await notes.setSegment(.inbox)
     notes.select(e2.id)
-    do throws(VersoError) { try await notes.writeCard(from: e2, title: prefix + "从待整理", body: "") } catch { return fail("待整理写成卡片失败：\(error.message)") }
+    // 标题不填：取正文第一句
+    do throws(VersoError) { try await notes.writeCard(from: e2, title: " ", body: prefix + "从待整理！接着写") } catch {
+      return fail("待整理写成卡片失败：\(error.message)")
+    }
     if let failure = await expectEditingAtBodyEnd(app, title: prefix + "从待整理") { return fail("待整理写成卡片后：" + failure) }
-    pass("待整理顶栏写成卡片：同上")
+    pass("待整理顶栏写成卡片（标题不填，取正文第一句）：同上")
 
     // 卡片里「+ 关联已有摘录」：按关联时间排在后面
     guard let cardId = notes.selectedId, let first = notes.cardDetail?.excerpts.first else { return fail("卡片里没有摘录") }
@@ -270,12 +295,14 @@ enum SmokeCards {
     // ⇧⌘N：在阅读页按，切到笔记页并进新卡片的编辑态
     app.select(app.lastArticleScope)
     guard await menuKey("n", [.command, .shift]) else { return fail("⇧⌘N 没有对应的菜单项") }
-    await Smoke.waitUntil { app.selection == .notes && notes.cardMode == .edit && notes.titleDraft.hasPrefix(NotesStore.untitledTitle) }
-    await Smoke.waitUntil { titleEditor(app) != nil }
-    guard app.selection == .notes, notes.cardMode == .edit, titleEditor(app) != nil else { return fail("⇧⌘N 没有切到笔记页新建卡片") }
+    await Smoke.waitUntil { app.selection == .notes && notes.cardMode == .edit && notes.titleDraft.hasPrefix(CardTitle.untitled) }
+    await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
+    guard app.selection == .notes, notes.cardMode == .edit, let tv = bodyEditor(app), tv.window?.firstResponder === tv else {
+      return fail("⇧⌘N 没有切到笔记页新建卡片、光标在正文")
+    }
     notes.titleEdited(prefix + "快捷新建")
     await notes.commitTitle()
-    pass("⇧⌘N 在阅读页新建卡片：切到笔记页、编辑态、标题全选；⌘N / ⇧⌘E 不变")
+    pass("⇧⌘N 在阅读页新建卡片：切到笔记页、编辑态、光标在正文；⌘N / ⇧⌘E 不变")
 
     // ⌘E 来回切换
     guard await menuKey("e") else { return fail("⌘E 不可用") }
@@ -296,12 +323,29 @@ enum SmokeCards {
 
   private static var window: NSWindow? { KeyboardShortcuts.shared.mainWindow }
 
+  /// 卡片标题框的占位文字（CardEditorView 的 prompt）
+  static let titlePrompt = "不填就取正文第一句"
+
   /// 当前焦点在卡片标题输入框上时返回它的字段编辑器
   private static func titleEditor(_ app: AppStore) -> NSTextView? {
-    guard let fe = window?.firstResponder as? NSTextView, let field = fe.delegate as? NSTextField, field.placeholderString == "卡片标题" else {
+    guard let fe = window?.firstResponder as? NSTextView, let field = fe.delegate as? NSTextField, field.placeholderString == titlePrompt else {
       return nil
     }
     return fe
+  }
+
+  /// 把焦点放到卡片标题框（代替鼠标点它），返回字段编辑器
+  private static func focusTitle(_ app: AppStore) async -> NSTextView? {
+    guard let field = window?.contentView.flatMap({ findField($0) }) else { return nil }
+    window?.makeFirstResponder(field)
+    await Smoke.waitUntil { titleEditor(app) != nil }
+    return titleEditor(app)
+  }
+
+  private static func findField(_ v: NSView) -> NSTextField? {
+    if let f = v as? NSTextField, f.placeholderString == titlePrompt { return f }
+    for s in v.subviews { if let hit = findField(s) { return hit } }
+    return nil
   }
 
   /// 先走一遍布局和绘制：窗口被别的窗口完全挡住时 AppKit 会跳过绘制，SwiftUI 跟着不建新视图（同坑 30）
@@ -364,7 +408,7 @@ enum SmokeCards {
 
   /// 删掉上次（和这次）留下的 SC· 卡片，以及它们下面的摘录、这篇文章上 SC 开头的摘录
   private static func cleanup(_ svc: any NoteService, articleId: Int64) async {
-    for c in (try? await svc.cards()) ?? [] where c.title.hasPrefix(prefix) || c.title.hasPrefix(NotesStore.untitledTitle) {
+    for c in (try? await svc.cards()) ?? [] where c.title.hasPrefix(prefix) || c.title.hasPrefix(CardTitle.untitled) {
       if let d = try? await svc.card(c.id) { for e in d.excerpts { try? await svc.deleteExcerpt(e.id) } }
       try? await svc.deleteCard(c.id)
     }

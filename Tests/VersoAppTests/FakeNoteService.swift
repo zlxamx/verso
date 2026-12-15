@@ -127,6 +127,7 @@ actor FakeNoteService: NoteService {
     let t = title.trimmingCharacters(in: .whitespaces)
     guard cardsById[id] != nil else { throw VersoError(.validation, "找不到这张卡片。") }
     if t.isEmpty { throw VersoError(.validation, "卡片标题不能为空。") }
+    if t.contains("[") || t.contains("]") { throw VersoError(.validation, "卡片标题不能包含 [ 或 ]。") }
     if cardsById.values.contains(where: { $0.id != id && $0.title.lowercased() == t.lowercased() }) {
       throw VersoError(.duplicate, "已有同名卡片。")
     }

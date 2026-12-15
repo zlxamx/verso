@@ -53,6 +53,8 @@ final class NotesStore {
   var savedBody = ""
   /// 改名没成功的原因（撞名 / 标题不合规），显示在标题下面
   var titleProblem: TitleProblem?
+  /// 这次打开后在标题框里打过字：标题固定下来，存正文时不再跟着正文改（清空标题提交后复位）
+  @ObservationIgnored var titleTouched = false
   /// 这张卡片在这次打开期间自动保存过（顶部小字「已自动保存」）
   var cardSaved = false
   @ObservationIgnored let cardSaver = Debouncer()
@@ -422,10 +424,12 @@ final class NotesStore {
     return done
   }
 
-  /// 从摘录写成卡片：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）
+  /// 从摘录写成卡片（没填标题按正文派生）：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）
   func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
     guard let service else { return }
-    let card = try await service.createCard(title: title, body: body, excerptId: e.id)
+    let card = try await Self.withCardTitle(title, body: body) { t throws(VersoError) in
+      try await service.createCard(title: t, body: body, excerptId: e.id)
+    }
     await showCard(card.id, editing: true, focus: .bodyEnd)
   }
 
