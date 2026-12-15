@@ -264,7 +264,13 @@ final class CardTextView: NSTextView {
       tc.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
     }
     lm.ensureLayout(for: tc)
-    return max(minHeight, ceil(lm.usedRect(for: tc).height + textContainerInset.height * 2))
+    let h = max(minHeight, ceil(lm.usedRect(for: tc).height + textContainerInset.height * 2))
+    // SwiftUI 也会拿别的宽度来量（试探性的提议）：量完把容器宽度放回当前宽度，否则文字按试探的宽度折行、和框的高度对不上
+    let actual = bounds.width - textContainerInset.width * 2
+    if bounds.width > 0, actual != inner {
+      tc.containerSize = NSSize(width: max(1, actual), height: .greatestFiniteMagnitude)
+    }
+    return h
   }
 
   override var intrinsicContentSize: NSSize {

@@ -1,5 +1,5 @@
-// 笔记页改版（N4-01，视觉稿 NotesV2.dc.html）的排版与配色：卡片标题、正文、引文用衬线体（New York，中文落到宋体，
-// 与阅读页衬线选项 ui-serif + Songti SC 一致；两种字体 macOS 14 都自带）；正文放在居中的 620pt 窄栏里。
+// 笔记页改版（N4-01，视觉稿 NotesV2.dc.html）的排版与配色：卡片标题、正文、引文用衬线体（Charter，中文落到宋体，
+// 与阅读页衬线选项里的 Charter + Songti SC 一致；两种字体 macOS 14 都自带）；正文放在居中的 620pt 窄栏里。
 // 编辑态的 NSTextView 和预览的 SwiftUI Text 用同一个字体对象和行距，切换编辑 / 预览时版面不跳。
 
 import AppKit
@@ -17,21 +17,29 @@ enum NoteType {
 
   private static var cache: [String: NSFont] = [:]
 
-  /// 衬线体：拉丁字母用系统衬线（New York），中日韩文字按级联表落到宋体（粗体用宋体粗）
+  /// 衬线体：拉丁字母用 Charter（阅读页衬线选项里的第二候选，macOS 自带），中日韩文字按级联表落到宋体（粗体用各自的粗体）。
+  /// 不用系统衬线（New York）打底：以它为主字体时 CoreText 会给中文标点自动加半个字宽的间距（实测「，」17pt 宽 25.5），
+  /// 标题里「工具，　不是」空得很开。没有 Charter 时才退回 New York
   static func nsSerif(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
     let key = "\(size)-\(weight.rawValue)"
     if let f = cache[key] { return f }
-    let base = NSFont.systemFont(ofSize: size, weight: weight)
-    let serif = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
-    let cjk = NSFontDescriptor(name: weight.rawValue >= NSFont.Weight.semibold.rawValue ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: size)
-    let font = NSFont(descriptor: serif.addingAttributes([.cascadeList: [cjk]]), size: size) ?? base
+    let bold = weight.rawValue >= NSFont.Weight.semibold.rawValue
+    let cjk = NSFontDescriptor(name: bold ? "STSongti-SC-Bold" : "STSongti-SC-Regular", size: size)
+    let latin: NSFontDescriptor
+    if let charter = NSFont(name: bold ? "Charter-Bold" : "Charter-Roman", size: size) {
+      latin = charter.fontDescriptor
+    } else {
+      let base = NSFont.systemFont(ofSize: size, weight: weight)
+      latin = base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor
+    }
+    let font = NSFont(descriptor: latin.addingAttributes([.cascadeList: [cjk]]), size: size) ?? NSFont.systemFont(ofSize: size, weight: weight)
     cache[key] = font
     return font
   }
 
   static func serif(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> Font { Font(nsSerif(size, weight)) }
 
-  /// 一行的高度：按主字体（New York）的上下伸部算、向上取整——SwiftUI Text 就是这么排的（中文落到宋体也不变高）；
+  /// 一行的高度：按主字体（Charter）的上下伸部算、向上取整——SwiftUI Text 就是这么排的（中文落到宋体也不变高）；
   /// NSTextView 默认会按宋体把含中文的行撑高（17pt 时 24 对 21），编辑器里用固定行高对齐到这里
   static func naturalLineHeight(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> CGFloat {
     let f = nsSerif(size, weight)
