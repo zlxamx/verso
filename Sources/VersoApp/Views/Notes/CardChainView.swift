@@ -156,7 +156,7 @@ private struct ChainViewportKey: PreferenceKey {
   nonisolated static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// 顶栏：「← 退出连读」「从『起点』出发 · N 张卡片」
+/// 顶栏：「← 退出连读」「从『起点』出发 · N 张卡片」，右侧「分享为图片」（N5-02）
 private struct ChainTopBar: View {
   let notes: NotesStore
   let chain: ChainReading
@@ -174,6 +174,7 @@ private struct ChainTopBar: View {
         .foregroundStyle(NoteColors.label(dark))
         .lineLimit(1)
       Spacer(minLength: 8)
+      VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片") { notes.shareChain() }
     }
     .padding(.leading, 20)
     .padding(.trailing, 14)

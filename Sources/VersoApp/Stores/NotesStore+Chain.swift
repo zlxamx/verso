@@ -34,6 +34,10 @@ struct ChainSection: Identifiable, Equatable {
   /// 只显示第一条摘录，其余写「另有 N 条摘录」
   let firstExcerpt: Excerpt?
   let moreExcerpts: Int
+  /// 链过来的那张的 id（分享长图判断「承接自」用；起点为 nil）
+  var viaId: Int64? = nil
+  /// 卡片的创建时间（分享长图「写于 X 至 Y」用）
+  var createdAt: EpochMillis = 0
 }
 
 /// 打开着的连读页
@@ -135,7 +139,8 @@ extension NotesStore {
       let (step, d) = pair
       return ChainSection(
         id: d.id, index: offset + i + 1, depth: step.depth, title: d.card.title, body: d.card.body, links: d.links,
-        viaTitle: step.via.flatMap { titles[$0] }, firstExcerpt: d.excerpts.first, moreExcerpts: max(0, d.excerpts.count - 1))
+        viaTitle: step.via.flatMap { titles[$0] }, firstExcerpt: d.excerpts.first, moreExcerpts: max(0, d.excerpts.count - 1),
+        viaId: step.via, createdAt: d.card.createdAt)
     }
   }
 }

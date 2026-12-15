@@ -1,5 +1,5 @@
 // 笔记页右栏的卡片（§4.3 模式 A；N2-01 ~ N2-03，N4-01 按改版稿 NotesV2.dc.html 的 card 场景重排）：
-// 52pt 顶栏（有跳转历史时的返回 + 编辑 / 预览 + 导出 + 删除）；一个外层滚动容器里，居中 620pt 窄栏依次是标题、日期、正文（编辑态原生编辑器，
+// 52pt 顶栏（有跳转历史时的返回 + 编辑 / 预览 + 导出 + 分享为图片 + 删除）；一个外层滚动容器里，居中 620pt 窄栏依次是标题、日期、正文（编辑态原生编辑器，
 // 预览态 MarkdownView，[[标题]] 可点；两态同一衬线字体与行距）、「摘录 · N」、「被引用 · N」。预览里的链接由 .environment(\.openURL) 交给 NotesStore。
 
 import SwiftUI
@@ -57,7 +57,8 @@ struct CardEditorView: View {
   }
 }
 
-/// 顶栏：返回（只在有跳转历史时）· 编辑 / 预览 · 导出 Markdown · 删除
+/// 顶栏：返回（只在有跳转历史时）· 编辑 / 预览 · 导出 Markdown · 分享为图片 · 删除。
+/// 分享用 square.and.arrow.up（系统的「分享」图标）；导出 Markdown 原来也用它，改成 arrow.up.doc（导出成文件）区分开
 private struct CardTopBar: View {
   let app: AppStore
   let detail: CardDetail
@@ -74,10 +75,11 @@ private struct CardTopBar: View {
       }
       .help("⌘E 切换编辑 / 预览")
       Spacer()
-      VersoIconButton(systemImage: "square.and.arrow.up", helpText: "导出 Markdown…") {
+      VersoIconButton(systemImage: "arrow.up.doc", helpText: "导出 Markdown…") {
         Task { await app.exportCardMarkdown(detail.id) }
       }
       .disabled(app.exportingMarkdown)
+      VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片") { Task { await notes.shareCurrentCard() } }
       VersoIconButton(systemImage: "trash", helpText: "删除卡片") { notes.requestDelete(detail) }
     }
     .padding(.leading, 20)

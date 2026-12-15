@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -51,6 +51,9 @@ smoke-p3: app work-db  ## 笔记 Phase 3 自查：本文笔记抽屉、双语摘
 
 smoke-chain: app work-db ## N4-01/N4-02 自查：笔记改版与思维链连读，截卡片阅读 / 连读 / 待整理（含深色）到 build/smoke-chain-*.png（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-chain.png" VERSO_SMOKE_CHAIN=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-share: app work-db ## N5-01/N5-02 自查：分享为图片，各种组合写成 build/smoke-share/*.png（不弹面板）、截单张和连读两种面板（改 .local/work.db）
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-share.png" VERSO_SMOKE_SHARE="$(CURDIR)/build/smoke-share" VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-quit: app work-db ## N2-01 遗留：卡片正文输入后不等 500ms 停顿就退出，退出后查库确认已存（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-quit.png" VERSO_SMOKE_QUIT=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
