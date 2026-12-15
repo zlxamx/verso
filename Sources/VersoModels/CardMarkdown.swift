@@ -118,11 +118,14 @@ public enum CardMarkdown {
     return (c, run.count, s.dropFirst(run.count))
   }
 
-  /// 一张卡片的 Markdown：YAML frontmatter（标题、创建 / 更新时间、别名、摘录数）+ 正文 + 「摘录」一节（原文、译文、想法、出处链接）
+  /// 一张卡片的 Markdown：YAML frontmatter（标题、别名、标签、创建 / 更新时间、摘录数）+ 正文 + 「摘录」一节（原文、译文、想法、出处链接）
   /// - names：标题键（CardLinkSyntax.key）→ 文件名，改写双链用
   public static func render(_ d: CardDetail, fileName: String, names: [String: String], timeZone: TimeZone = .current) -> String {
     var lines = ["---", "title: \(yaml(d.card.title))"]
     if fileName != d.card.title { lines.append("aliases: [\(yaml(d.card.title))]") }
+    // 正文里的 #标签（Obsidian 的 tags 属性不带 #；正文里的 #标签 原样保留）
+    let tags = CardTagSyntax.tags(in: d.card.body)
+    if !tags.isEmpty { lines.append("tags: [\(tags.map(yaml).joined(separator: ", "))]") }
     lines.append("created: \(isoTime(d.card.createdAt, timeZone))")
     lines.append("updated: \(isoTime(d.card.updatedAt, timeZone))")
     lines.append("excerpts: \(d.excerpts.count)")

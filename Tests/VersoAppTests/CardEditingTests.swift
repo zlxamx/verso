@@ -188,7 +188,8 @@ struct CardEditingTests {
     let a = await svc.seedCard("A", body: "以后写 [[还没有的卡]]")
     await store.showCard(a)
     #expect(store.openCardLink(CardLinkSyntax.url(.newCard("还没有的卡"))))
-    try await Task.sleep(for: .milliseconds(100))
+    // 等状态而不是固定睡 100ms（并行跑测试时偶尔来不及，N6-01 时出现过一次）
+    for _ in 0..<10_000 where store.titleDraft != "还没有的卡" || store.backStack != [a] { await Task.yield() }
     #expect(store.titleDraft == "还没有的卡")
     #expect(store.cardMode == .edit)
     #expect(store.backStack == [a])

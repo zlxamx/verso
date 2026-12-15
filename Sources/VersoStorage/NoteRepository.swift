@@ -210,20 +210,21 @@ enum NoteRepository {
     return CardDetail(card: card, excerpts: excerpts, links: links, backlinks: backlinks)
   }
 
-  /// where 是 WHERE 之后的条件片段，卡片表别名必须是 c
-  static func summaries(_ db: Database, where clause: String, _ args: StatementArguments = []) throws -> [CardSummary] {
+  /// where 是 WHERE 之后的条件片段，卡片表别名必须是 c。tags 不为空时只留正文标签满足全部条件的（CardTagSyntax.matchesAll）
+  static func summaries(_ db: Database, where clause: String, _ args: StatementArguments = [], tags: [String] = []) throws -> [CardSummary] {
     try Row.fetchAll(
       db,
       sql: """
-        SELECT c.id, c.title, substr(c.body, 1, 600) AS head, c.created_at, c.updated_at,
+        SELECT c.id, c.title, substr(c.body, 1, 600) AS head, \(tags.isEmpty ? "" : "c.body,") c.created_at, c.updated_at,
           (SELECT COUNT(*) FROM card_excerpts WHERE card_id = c.id) AS excerpt_count,
           (SELECT COUNT(DISTINCT CASE WHEN source_card_id = c.id THEN target_card_id ELSE source_card_id END) FROM card_links
             WHERE (source_card_id = c.id OR target_card_id = c.id) AND source_card_id != target_card_id) AS link_count
         FROM cards c WHERE \(clause) ORDER BY c.updated_at DESC, c.id DESC
         """,
       arguments: args
-    ).map { r in
-      CardSummary(
+    ).compactMap { r in
+      if !tags.isEmpty, !CardTagSyntax.matchesAll(r["body"], filters: tags) { return nil }
+      return CardSummary(
         id: r["id"], title: r["title"], bodyPreview: preview(r["head"]), excerptCount: r["excerpt_count"], linkCount: r["link_count"],
         createdAt: r["created_at"], updatedAt: r["updated_at"])
     }
@@ -254,8 +255,12 @@ enum NoteRepository {
   static func search(_ db: Database, _ segment: NoteSegment, _ query: String) throws -> [NoteSearchHit] {
     switch segment {
     case .cards:
-      let m = matchAll(query, cardMatch)
-      return try summaries(db, where: m.sql, m.args).map(NoteSearchHit.card)
+      // 整个词是 #标签 的按标签筛选（含下级）：先用 LIKE '%#标签%' 粗筛，再按标签规则精确比对；其余词照常搜（AND）
+      let q = CardTagSyntax.parseQuery(query)
+      let m = matchAll(q.text, cardMatch)
+      let like = q.tags.map { "%#" + escapeLike($0) + "%" }
+      let sql = ([m.sql] + like.map { _ in #"c.body LIKE ? ESCAPE '\'"# }).joined(separator: " AND ")
+      return try summaries(db, where: sql, m.args + StatementArguments(like), tags: q.tags).map(NoteSearchHit.card)
     case .inbox, .excerpts:
       let m = matchAll(query, excerptMatch)
       let status = segment == .inbox ? "e.status = 'inbox' AND " : ""

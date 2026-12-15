@@ -75,6 +75,10 @@ final class NotesStore {
   var pendingFocus: PendingFocus?
   /// [[ 补全用的全部卡片标题，补全弹出时读一次
   var cardRefs: [CardRef] = []
+  /// # 补全用的全库标签（不含正在编辑的这张），补全弹出、进编辑态时读一次（N6-01，NotesStore+Tags.swift）
+  var tagPool: [CardTagSyntax.Usage] = []
+  /// 全部卡片的标签，按正文缓存（补全每次弹出都要全库的标签）
+  @ObservationIgnored let tagIndex = CardTagIndex()
 
   // MARK: 思维链连读（N4-02，逻辑在 NotesStore+Chain.swift）
   /// 当前卡片的连读提示条；能展开出至少 1 张别的卡片时才有

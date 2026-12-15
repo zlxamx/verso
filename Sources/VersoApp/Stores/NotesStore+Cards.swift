@@ -61,7 +61,10 @@ extension NotesStore {
     cardMode = editing ? .edit : preferredCardMode
     pendingFocus = focus.map { PendingFocus(cardId: id, target: $0) }
     await selectCard(id)
-    if cardMode == .edit { await loadCardRefs() }
+    if cardMode == .edit {
+      await loadCardRefs()
+      await loadTagPool()
+    }
   }
 
   /// 视图接住焦点请求（只给一次）
@@ -99,9 +102,13 @@ extension NotesStore {
     }
   }
 
-  /// 预览里的链接：verso-card://id 跳过去，verso-card-new:标题 以这个标题新建卡片。返回是否认得这个链接
+  /// 预览里的链接：verso-card://id 跳过去，verso-card-new:标题 以这个标题新建卡片，verso-tag:标签 按标签筛选。返回是否认得这个链接
   @discardableResult
   func openCardLink(_ url: URL) -> Bool {
+    if let tag = CardTagSyntax.name(of: url) {
+      Task { await filterByTag(tag) }
+      return true
+    }
     switch CardLinkSyntax.target(of: url) {
     case .card(let id): Task { await followLink(to: id) }
     case .newCard(let title): Task { await createLinkedCard(titled: title) }
@@ -208,6 +215,7 @@ extension NotesStore {
       cardMode = .edit
       pendingFocus = PendingFocus(cardId: id, target: .bodyEnd)
       await loadCardRefs()
+      await loadTagPool()
     }
   }
 

@@ -1,5 +1,6 @@
 // make smoke-cards（N2-01 ~ N2-04 的真实界面自查，在 .local/work.db 副本上）：不点鼠标，往真实的 NSTextView / 标题输入框里
-// 插文字、给窗口发按键事件、按菜单快捷键，核对存库、焦点、编辑器长高、[[ 补全、双链与返回栈、改名同步、写成卡片后的流转。
+// 插文字、给窗口发按键事件、按菜单快捷键，核对存库、焦点、编辑器长高、[[ 补全、双链与返回栈、改名同步、写成卡片后的流转，
+// 以及 N6-01 的 #标签（# 补全、预览里点标签筛选、搜索框 #标签、导出的 tags）。
 // 任何一项不过退出码 1。卡片标题都以「SC·」开头，开始和结束时删掉（只在 .local 副本上）。
 
 import AppKit
@@ -15,6 +16,7 @@ enum SmokeCards {
     await n202(app, svc, articleId: articleId)
     await n203(app, svc)
     await n204(app, svc)
+    await n601(app, svc)
     await cleanup(svc, articleId: articleId)
   }
 
@@ -317,6 +319,100 @@ enum SmokeCards {
     await notes.randomCard()
     guard let picked = notes.selectedId, picked != current, notes.cardDetail?.id == picked else { return fail("随机重温没有打开另一张") }
     pass("随机重温：打开了另一张卡片（\(picked)）")
+  }
+
+  // MARK: - N6-01 标签
+
+  private static func n601(_ app: AppStore, _ svc: any NoteService) async {
+    let notes = app.notes
+    // 库里已有标签的卡片（补全的候选从这里来）；标签都以 SC 开头，不和库里原有的混
+    guard let source = try? await svc.createCard(title: prefix + "标签源", body: "旧卡片 #SC读书/认知科学 和 #SCAI", excerptId: nil),
+      let card = try? await svc.createCard(title: prefix + "标签甲", body: "", excerptId: nil)
+    else { return fail("建标签卡片失败") }
+    app.select(.notes)
+    await notes.showCard(card.id, editing: true, focus: .bodyEnd)
+    await Smoke.waitUntil { bodyEditor(app)?.window?.firstResponder === bodyEditor(app) }
+    guard let tv = bodyEditor(app), let completion = (tv.delegate as? CardBodyEditor.Coordinator)?.parent.completion else {
+      return fail("标签卡片没有编辑器")
+    }
+
+    // 敲 # 弹出补全；输入法组字时不弹，上屏后按已输入的词筛
+    tv.insertText("写下标签 #", replacementRange: tv.selectedRange())
+    await Smoke.waitUntil { completion.active && completion.kind == .tag && !notes.tagPool.isEmpty }
+    guard completion.active, completion.kind == .tag, completion.query.isEmpty else { return fail("敲 # 没有弹出标签补全") }
+    tv.setMarkedText("du", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    try? await Task.sleep(for: .milliseconds(100))
+    guard !completion.active else { return fail("输入法组字时弹出了标签补全") }
+    tv.insertText("SC读", replacementRange: NSRange(location: NSNotFound, length: 0))
+    await Smoke.waitUntil { completion.active && completion.query == "SC读" }
+    let shown = notes.tagSuggestions(completion.query, at: completion.start).map(\.name)
+    guard completion.active, shown == ["SC读书/认知科学"] else { return fail("上屏后补全不对（\(completion.active)，\(shown)）") }
+    await snapshot(app, "tags-completion")
+    press(36, "\r")
+    try? await Task.sleep(for: .milliseconds(200))
+    guard tv.string == "写下标签 #SC读书/认知科学 " else { return fail("↩ 没有换成 #标签：「\(tv.string)」") }
+    pass("敲 # 弹出已有标签补全（组字时不弹），↩ 换成 #SC读书/认知科学 并补空格")
+
+    // `# ` 是标题不弹；已经写完整的标签按 ↩ 是换行
+    tv.insertText("\n# 小标题", replacementRange: tv.selectedRange())
+    guard !completion.active else { return fail("「# 」后面弹出了补全") }
+    press(36, "\r")
+    tv.insertText("#SCAI", replacementRange: tv.selectedRange())
+    await Smoke.waitUntil { completion.active && completion.query == "SCAI" }
+    press(36, "\r")
+    tv.insertText("末行 #SCAI", replacementRange: tv.selectedRange())
+    try? await Task.sleep(for: .milliseconds(200))
+    guard tv.string == "写下标签 #SC读书/认知科学 \n# 小标题\n#SCAI\n末行 #SCAI" else { return fail("标题 / 写完整的标签后 ↩ 不是换行：「\(tv.string)」") }
+    pass("「# 标题」不弹补全；标签已写完整时 ↩ 换行")
+
+    // 预览：标签是可点的淡色小字；点它在卡片分段按标签筛选（含下级）
+    await notes.setCardMode(.preview)
+    await Smoke.waitUntil { notes.cardMode == .preview }
+    guard (try? await svc.card(card.id))?.card.body == tv.string || notes.bodyDraft.contains("#SCAI") else { return fail("切预览前正文没存") }
+    let md = CardTagSyntax.previewInline("末行 #SCAI 与 `#SCAI`")
+    guard md == "末行 [#SCAI](verso-tag:SCAI) 与 `#SCAI`" else { return fail("预览改写不对：\(md)") }
+    await snapshot(app, "tags-preview")
+    guard notes.openCardLink(CardTagSyntax.url("SC读书")) else { return fail("预览不认标签链接") }
+    await Smoke.waitUntil { notes.query == "#SC读书" && Set(notes.cards.map(\.id)) == [source.id, card.id] }
+    guard notes.segment == .cards, notes.query == "#SC读书", Set(notes.cards.map(\.id)) == [source.id, card.id], notes.selectedId == card.id else {
+      return fail("点标签没有按它筛选（\(notes.query)，\(notes.cards.map(\.title))，选中 \(String(describing: notes.selectedId))）")
+    }
+    pass("预览里点 #SC读书：卡片分段按标签筛选（含 #SC读书/认知科学），当前卡片仍选中")
+
+    // 搜索框输入 #标签（可加普通词，AND）
+    guard let search = await focusSearch() else { return fail("搜索框拿不到焦点") }
+    search.insertText("#scai 标签源", replacementRange: NSRange(location: 0, length: (search.string as NSString).length))
+    await Smoke.waitUntil { notes.query == "#scai 标签源" && notes.cards.map(\.id) == [source.id] }
+    guard notes.cards.map(\.id) == [source.id] else { return fail("搜索框 #scai 标签源 结果不对：\(notes.cards.map(\.title))") }
+    search.insertText("#SCAI", replacementRange: NSRange(location: 0, length: (search.string as NSString).length))
+    await Smoke.waitUntil { Set(notes.cards.map(\.id)) == [source.id, card.id] }
+    guard Set(notes.cards.map(\.id)) == [source.id, card.id] else { return fail("搜索框 #SCAI 结果不对：\(notes.cards.map(\.title))") }
+    await snapshot(app, "tags-search")
+    notes.query = ""
+    pass("搜索框输入 #标签 按标签筛选（不区分大小写），和普通词一起用取 AND")
+
+    // 导出 Markdown：frontmatter 里有 tags，正文原样
+    let out = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["VERSO_SMOKE"] ?? NSTemporaryDirectory() + "smoke-cards.png")
+      .replacingOccurrences(of: ".png", with: "-tags.md"))
+    try? FileManager.default.removeItem(at: out)
+    await app.exportCardMarkdown(card.id, to: out)
+    guard let text = try? String(contentsOf: out, encoding: .utf8), text.contains("\ntags: [\"SC读书/认知科学\", \"SCAI\"]\n"),
+      text.contains("写下标签 #SC读书/认知科学")
+    else { return fail("导出的 Markdown 没有 tags：\((try? String(contentsOf: out, encoding: .utf8)) ?? "（没写出文件）")") }
+    pass("导出 Markdown：frontmatter 有 tags: [\"SC读书/认知科学\", \"SCAI\"]，正文里的 #标签 原样")
+  }
+
+  /// 把焦点放到中栏搜索框，返回字段编辑器
+  private static func focusSearch() async -> NSTextView? {
+    func find(_ v: NSView) -> NSTextField? {
+      if let f = v as? NSTextField, let p = f.placeholderString, p.hasPrefix("在 "), p.hasSuffix("中搜索") { return f }
+      for s in v.subviews { if let hit = find(s) { return hit } }
+      return nil
+    }
+    guard let field = window?.contentView.flatMap(find) else { return nil }
+    window?.makeFirstResponder(field)
+    await Smoke.waitUntil { (window?.firstResponder as? NSTextView)?.delegate as? NSTextField === field }
+    return (window?.firstResponder as? NSTextView).flatMap { ($0.delegate as? NSTextField) === field ? $0 : nil }
   }
 
   // MARK: - 辅助

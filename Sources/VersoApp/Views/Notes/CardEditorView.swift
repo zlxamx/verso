@@ -208,10 +208,10 @@ private struct CardBodyArea: View {
     let dark = scheme == .dark
     CardBodyEditor(
       text: notes.bodyDraft, ink: NoteColors.body(dark), focusRequest: focusPending, onFocusHandled: { focusPending = false },
-      completion: completion, suggest: notes.linkSuggestions, titleExists: notes.linkTitleExists,
+      completion: completion, suggest: notes.linkSuggestions, tagSuggest: notes.tagSuggestions, titleExists: notes.linkTitleExists,
       onChange: notes.bodyEdited,
       onFocusChange: { now in if !now { notes.bodyBlurred() } },
-      onCompletionBegin: { Task { await notes.loadCardRefs() } },
+      onCompletionBegin: { kind in Task { kind == .link ? await notes.loadCardRefs() : await notes.loadTagPool() } },
       onCreateLinked: notes.createCardForLink
     )
     .overlay(alignment: .topLeading) {
@@ -223,16 +223,35 @@ private struct CardBodyArea: View {
       }
     }
     .overlay(alignment: .topLeading) {
-      if completion.active {
-        // 行尾输入 [[ 时不超出编辑器右边（列表宽 300）
-        GeometryReader { g in
-          LinkCompletionList(
-            completion: completion, items: notes.linkSuggestions(completion.query), titleExists: notes.linkTitleExists(completion.query)
-          )
-          .offset(x: min(max(0, completion.caret.minX - 8), max(0, g.size.width - 300)), y: completion.caret.maxY + 6)
+      if completion.active { CompletionOverlay(notes: notes, completion: completion) }
+    }
+  }
+}
+
+/// [[ / # 补全浮层：贴在光标下面，行尾输入时不超出编辑器右边；# 补全没有候选时不显示
+private struct CompletionOverlay: View {
+  let notes: NotesStore
+  let completion: LinkCompletion
+
+  var body: some View {
+    GeometryReader { g in
+      if completion.kind == .link {
+        LinkCompletionList(
+          completion: completion, items: notes.linkSuggestions(completion.query), titleExists: notes.linkTitleExists(completion.query)
+        )
+        .offset(x: x(width: 300, in: g.size.width), y: completion.caret.maxY + 6)
+      } else {
+        let tags = notes.tagSuggestions(completion.query, at: completion.start)
+        if !tags.isEmpty {
+          TagCompletionList(completion: completion, items: tags)
+            .offset(x: x(width: TagCompletionList.width, in: g.size.width), y: completion.caret.maxY + 6)
         }
       }
     }
+  }
+
+  private func x(width: CGFloat, in available: CGFloat) -> CGFloat {
+    min(max(0, completion.caret.minX - 8), max(0, available - width))
   }
 }
 
@@ -252,7 +271,7 @@ private struct CardPreviewBody: View {
     } else {
       MarkdownView(
         markdown: notes.bodyDraft,
-        style: .card(links: links, ink: NoteColors.body(dark), link: accent.color(dark: dark), dangling: NoteColors.faint(dark)))
+        style: .card(links: links, ink: NoteColors.body(dark), link: accent.color(dark: dark), dangling: NoteColors.faint(dark), tag: NoteColors.faint(dark)))
     }
   }
 }

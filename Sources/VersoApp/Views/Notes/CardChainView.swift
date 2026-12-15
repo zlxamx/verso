@@ -289,7 +289,7 @@ private struct ChainCardSection: View {
       if !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         MarkdownView(
           markdown: section.body,
-          style: .card(links: section.links, ink: NoteColors.body(dark), link: accent.color(dark: dark), dangling: NoteColors.faint(dark))
+          style: .card(links: section.links, ink: NoteColors.body(dark), link: accent.color(dark: dark), dangling: NoteColors.faint(dark), tag: NoteColors.faint(dark))
         )
         .padding(.top, 14)
       }

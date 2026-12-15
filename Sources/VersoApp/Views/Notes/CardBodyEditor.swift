@@ -1,6 +1,8 @@
 // 卡片正文编辑器（§4.3 模式 A 编辑态，N2-01 / N2-03）：原生 NSTextView，不套自己的滚动视图，随内容长高——整个右栏只有外层一个滚动容器。
 // 输入 [[ 时弹出补全（视觉稿 Notes.dc.html 的 edit 场景）：↑↓ 选择 · ↩ 插入 [[标题]] · Esc 关闭；没有同名卡片时最后一行
 // 「+ 以「词」新建卡片并链接」。输入法组字时不弹、不拦键。⌘S、⌘E 走菜单命令。
+// 输入 #（行首或空白后）时弹出已有标签的补全（N6-01，同一套状态和按键）：↩ / Tab 换成 #标签 并补一个空格；`# ` 是标题，不弹；
+// 没有候选时不显示列表、不拦键；候选就是已经写完的这个标签时 ↩ 照常换行。
 
 import AppKit
 import SwiftUI
@@ -10,8 +12,11 @@ import VersoModels
 @MainActor
 @Observable
 final class LinkCompletion {
+  enum Kind { case link, tag }
   var active = false
-  /// [[ 在正文里的位置（UTF-16）
+  /// [[ 补全还是 # 标签补全
+  var kind = Kind.link
+  /// [[（或 #）在正文里的位置（UTF-16）
   var start = 0
   var query = ""
   var highlighted = 0
@@ -39,12 +44,14 @@ struct CardBodyEditor: NSViewRepresentable {
   let onFocusHandled: () -> Void
   let completion: LinkCompletion
   let suggest: (String) -> [CardRef]
+  /// # 补全的候选（词、# 的位置）
+  let tagSuggest: (String, Int) -> [CardTagSyntax.Usage]
   /// 已有这个标题的卡片（决定要不要「新建卡片并链接」）
   let titleExists: (String) -> Bool
   let onChange: (String) -> Void
   let onFocusChange: (Bool) -> Void
-  /// 补全刚弹出（读一次卡片标题）
-  let onCompletionBegin: () -> Void
+  /// 补全刚弹出（读一次卡片标题 / 全库标签）
+  let onCompletionBegin: (LinkCompletion.Kind) -> Void
   /// 「新建卡片并链接」：建好后返回标题
   let onCreateLinked: (String) async -> String?
 
@@ -135,18 +142,22 @@ struct CardBodyEditor: NSViewRepresentable {
       updateCompletion(tv)
     }
 
-    /// 光标前有未闭合的 [[ 就弹出（或更新）补全；组字、有选区时不弹
+    /// 光标前有未闭合的 [[、或正在写的 #标签 就弹出（或更新）补全；组字、有选区时不弹
     private func updateCompletion(_ tv: NSTextView) {
       let c = parent.completion
       let sel = tv.selectedRange()
-      guard !tv.hasMarkedText(), sel.length == 0, let open = CardLinkSyntax.openLink(in: tv.string, caret: sel.location) else {
+      let found: (kind: LinkCompletion.Kind, start: Int, query: String)? =
+        CardLinkSyntax.openLink(in: tv.string, caret: sel.location).map { (.link, $0.start, $0.query) }
+        ?? CardTagSyntax.openTag(in: tv.string, caret: sel.location).map { (.tag, $0.start, $0.query) }
+      guard !tv.hasMarkedText(), sel.length == 0, let open = found else {
         if !tv.hasMarkedText() { c.dismissedStart = nil }
         if c.active { c.active = false }
         return
       }
       guard open.start != c.dismissedStart else { return }
-      if !c.active { parent.onCompletionBegin() }
-      if c.query != open.query || !c.active { c.highlighted = 0 }
+      if !c.active || c.kind != open.kind { parent.onCompletionBegin(open.kind) }
+      if c.query != open.query || !c.active || c.kind != open.kind || c.start != open.start { c.highlighted = 0 }
+      c.kind = open.kind
       c.start = open.start
       c.query = open.query
       c.caret = caretRect(tv, sel.location)
@@ -165,8 +176,7 @@ struct CardBodyEditor: NSViewRepresentable {
       let c = parent.completion
       // Esc 默认会弹出系统的拼写补全：没有我们的补全时也吞掉
       guard c.active else { return sel == #selector(NSResponder.cancelOperation(_:)) }
-      let items = parent.suggest(c.query)
-      let rows = items.count + (LinkCompletion.showsCreate(c.query, exists: parent.titleExists(c.query)) ? 1 : 0)
+      let rows = rowCount(c)
       // 候选在补全期间重读过、变少了：选中行收回到范围内
       if c.highlighted >= rows { c.highlighted = max(0, rows - 1) }
       switch sel {
@@ -174,7 +184,11 @@ struct CardBodyEditor: NSViewRepresentable {
         guard rows > 0 else { return false }
         c.highlighted = (c.highlighted + (sel == #selector(NSResponder.moveDown(_:)) ? 1 : -1) + rows) % rows
       case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
-        guard rows > 0 else {
+        // 标签已经写完整（选中的就是它）时回车是换行：标签常写在行尾
+        let typedWhole = c.kind == .tag && sel == #selector(NSResponder.insertNewline(_:))
+          && parent.tagSuggest(c.query, c.start).indices.contains(c.highlighted)
+          && CardTagSyntax.key(parent.tagSuggest(c.query, c.start)[c.highlighted].name) == CardTagSyntax.key(c.query)
+        guard rows > 0, !typedWhole else {
           c.active = false
           return false
         }
@@ -188,10 +202,23 @@ struct CardBodyEditor: NSViewRepresentable {
       return true
     }
 
-    /// 选中第 i 行：卡片 → 插入 [[标题]]；最后一行「新建卡片并链接」→ 先建卡再插入
+    /// 列表有几行：[[ 补全是候选 +「新建卡片并链接」；# 补全只有候选
+    private func rowCount(_ c: LinkCompletion) -> Int {
+      switch c.kind {
+      case .link: parent.suggest(c.query).count + (LinkCompletion.showsCreate(c.query, exists: parent.titleExists(c.query)) ? 1 : 0)
+      case .tag: parent.tagSuggest(c.query, c.start).count
+      }
+    }
+
+    /// 选中第 i 行：卡片 → 插入 [[标题]]；最后一行「新建卡片并链接」→ 先建卡再插入；标签 → 换成 #标签
     func accept(_ i: Int, in tv: NSTextView) {
       let c = parent.completion
       guard c.active else { return }
+      if c.kind == .tag {
+        let tags = parent.tagSuggest(c.query, c.start)
+        if i < tags.count { insertTag(tags[i].name, start: c.start, in: tv) }
+        return
+      }
       let items = parent.suggest(c.query)
       if i < items.count {
         insert(items[i].title, start: c.start, in: tv)
@@ -208,6 +235,20 @@ struct CardBodyEditor: NSViewRepresentable {
           insert(title, start: start, in: tv)
         }
       }
+    }
+
+    /// 换成 #标签（后面补空格）；光标恰好停在标签末尾（后面本来就是空白）时不再弹出这个 #
+    private func insertTag(_ name: String, start: Int, in tv: NSTextView) {
+      let c = parent.completion
+      c.active = false
+      guard let edit = CardTagSyntax.completionEdit(name, in: tv.string, start: start, caret: tv.selectedRange().location),
+        tv.shouldChangeText(in: edit.range, replacementString: edit.text)
+      else { return }
+      c.dismissedStart = start
+      tv.replaceCharacters(in: edit.range, with: edit.text)
+      tv.didChangeText()
+      tv.setSelectedRange(NSRange(location: edit.range.location + (edit.text as NSString).length, length: 0))
+      c.active = false
     }
 
     private func insert(_ title: String, start: Int, in tv: NSTextView) {
@@ -397,5 +438,47 @@ struct LinkCompletionList: View {
       a[r].font = .system(size: 13, weight: .semibold)
     }
     return a
+  }
+}
+
+/// # 标签补全列表：已有标签（命中部分强调色）+ 右侧用到它的卡片数；没有候选时外面不显示它
+struct TagCompletionList: View {
+  static let width: CGFloat = 240
+  let completion: LinkCompletion
+  let items: [CardTagSyntax.Usage]
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
+
+  var body: some View {
+    let dark = scheme == .dark
+    VStack(alignment: .leading, spacing: 0) {
+      Text("标签").font(.system(size: 11)).foregroundStyle(VersoPalette.faint(dark)).padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 6)
+      ForEach(Array(items.enumerated()), id: \.element.name) { i, tag in
+        HStack(spacing: 8) {
+          Text(LinkCompletionList.marked("#" + tag.name, completion.query, accent.color(dark: dark))).foregroundStyle(VersoPalette.ink(dark))
+          Spacer(minLength: 4)
+          Text("\(tag.count)").font(.system(size: 11)).foregroundStyle(VersoPalette.faint(dark))
+        }
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(i == completion.highlighted ? accent.softColor(dark: dark) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { completion.pick(i) }
+        .onHover { if $0 { completion.highlighted = i } }
+      }
+      Text("↑↓ 选择 · ↩ 插入 · Esc 关闭")
+        .font(.system(size: 11))
+        .foregroundStyle(VersoPalette.faint(dark))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+        .overlay(alignment: .top) { Rectangle().fill(VersoPalette.skel(dark)).frame(height: 1) }
+        .padding(.top, 4)
+    }
+    .frame(width: Self.width)
+    .notePanel(padding: 6, radius: 10)
   }
 }

@@ -408,6 +408,36 @@ struct NoteServiceTests {
     #expect(try await env.notes.excerpts(.cards).isEmpty)
   }
 
+  @Test("N6-01 标签搜索：#标签 按标签筛选（含下级、不区分 ASCII 大小写），代码与普通文字里的不算，可与普通词 AND")
+  func searchTags() async throws {
+    let env = try await Env()
+    let a = try await env.card("甲", "复述 #读书/认知科学")
+    let b = try await env.card("乙", "#读书 #AI")
+    _ = try await env.card("丙", "#读书会 不是下级")
+    _ = try await env.card("丁", "`#读书` 在代码里\n```\n#AI\n```")
+    _ = try await env.card("戊", "读完#读书 前面没有空格")
+    let e = try await env.excerpt("挂着的摘录")
+    let f = try await env.card("己", "#ai", excerpt: e.id)
+    func ids(_ q: String) async throws -> Set<Int64> {
+      Set(try await env.notes.search(.cards, q).compactMap { if case .card(let c) = $0 { c.id } else { nil } })
+    }
+    #expect(try await ids("#读书") == [a.id, b.id])
+    #expect(try await ids("#读书/认知科学") == [a.id])
+    #expect(try await ids("#AI") == [b.id, f.id], "不区分 ASCII 大小写，代码块里的不算")
+    #expect(try await ids("#读书 #ai") == [b.id], "多个标签 AND")
+    #expect(try await ids("#读书 复述") == [a.id], "和普通词 AND")
+    #expect(try await ids("#AI 摘录") == [f.id], "普通词照常经挂着的摘录命中")
+    #expect(try await ids("#不存在").isEmpty)
+    #expect(try await ids("#1").isEmpty, "纯数字按普通文字搜")
+    #expect(try await ids("#").count == 6, "只有 # 按普通文字搜：正文里有 # 的都算")
+    // 卡片分段以外：#词 按普通文字搜
+    _ = try await env.notes.updateExcerpt(e.id, ExcerptPatch(note: "想法里写 #读书"))
+    #expect(titles(try await env.notes.search(.excerpts, "#读书")) == ["挂着的摘录"])
+    // 改正文后立即按新正文筛选（标签不另外存）
+    _ = try await env.notes.saveCard(b.id, title: "乙", body: "去掉了标签")
+    #expect(try await ids("#读书") == [a.id])
+  }
+
   @Test("入库前规范化：全是空白的原文存成空串，空白译文存成 NULL")
   func excerptNormalization() async throws {
     let env = try await Env()

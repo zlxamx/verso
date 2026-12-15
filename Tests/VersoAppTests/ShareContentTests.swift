@@ -89,6 +89,14 @@ struct ShareContentTests {
     #expect(ShareContent.plain(p[0]) == "见 A (b) - c.")
   }
 
+  @Test("N6-01：卡片正文里的 #标签 在分享图里只留文字，不变成链接；行首的 #标签 不当标题")
+  func tagsStayPlainText() {
+    let p = ShareContent.paragraphs("#读书/认知科学\n\n读完了 #AI 的书")
+    #expect(p.map(\.style) == [.body, .body])
+    #expect(p.map(ShareContent.plain) == ["#读书/认知科学", "读完了 #AI 的书"])
+    #expect(!p.contains { $0.text.contains("](") })
+  }
+
   @Test("量行数用的纯文字：普通链接只留文字、去掉 URL 和行内格式符（N5-fix #3）")
   func plainDropsLinkURLsAndInlineMarks() {
     let p = ShareContent.paragraphs("看 [这篇](https://example.com/a/very/long/path?with=query&and=more) 的 **重点** 和 `code`，还有 [[双链]]")
