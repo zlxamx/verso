@@ -32,6 +32,9 @@ struct CardEditorView: View {
           }
           .padding(.top, 26)
           .zIndex(1)
+          if notes.cardMode == .preview, let p = notes.chainPreview, p.cardId == detail.id {
+            ChainPromptBar(preview: p) { Task { await notes.openChain() } }.padding(.top, 34)
+          }
           CardExcerptsSection(app: app, detail: detail).padding(.top, 44)
           if !detail.backlinks.isEmpty { BacklinksSection(notes: notes, items: detail.backlinks).padding(.top, 40) }
         }

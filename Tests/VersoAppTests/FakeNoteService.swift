@@ -154,6 +154,18 @@ actor FakeNoteService: NoteService {
     cardsById.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }.map(summary)
   }
 
+  func allCards() async throws(VersoError) -> [Card] {
+    calls.append("allCards")
+    return cardsById.values.sorted { $0.id < $1.id }
+  }
+
+  func cards(ids: [Int64]) async throws(VersoError) -> [CardDetail] {
+    calls.append("cards(ids:)")
+    var out: [CardDetail] = []
+    for id in ids where cardsById[id] != nil { out.append(try await card(id)) }
+    return out
+  }
+
   private func summary(_ c: Card) -> CardSummary {
     CardSummary(
       id: c.id, title: c.title, bodyPreview: c.body, excerptCount: links[c.id]?.count ?? 0, linkCount: 0, createdAt: c.createdAt,

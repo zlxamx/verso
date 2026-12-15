@@ -76,6 +76,13 @@ final class NotesStore {
   /// [[ 补全用的全部卡片标题，补全弹出时读一次
   var cardRefs: [CardRef] = []
 
+  // MARK: 思维链连读（N4-02，逻辑在 NotesStore+Chain.swift）
+  /// 当前卡片的连读提示条；能展开出至少 1 张别的卡片时才有
+  var chainPreview: ChainPreview?
+  /// 打开着的连读页（右栏显示它而不是卡片）
+  var chain: ChainReading?
+  @ObservationIgnored var chainSeq = 0
+
   // MARK: 想法草稿（右栏「我的想法」）：放在这里而不是视图里，删除分级、关联卡片要看到还没存的内容
   /// 正在编辑的想法（可能还没存）
   private(set) var noteDraft = ""
@@ -177,6 +184,7 @@ final class NotesStore {
     noteSaver.flushSoon()
     leaveCard()
     backStack = []
+    chain = nil
     segment = s
     wantedId = nil
     query = ""
@@ -264,6 +272,7 @@ final class NotesStore {
       // 从列表直接点开：没有返回历史，按上次的偏好打开
       leaveCard()
       backStack = []
+      chain = nil
       cardMode = preferredCardMode
     }
     selectedId = id
@@ -290,6 +299,7 @@ final class NotesStore {
     guard seq == detailSeq, segment == .cards, selectedId == id else { return }
     cardDetail = d
     syncCardDraft(fresh: gen == cardSaveGen)
+    await refreshChainPreview(for: id)
   }
 
   // MARK: - 想法草稿

@@ -15,6 +15,8 @@ struct NoteDetailColumn: View {
       if let e = notes.selectedExcerpt {
         // 换一条摘录就整个重建（顶栏弹出框里的表单不会带到下一条）
         ExcerptDetailView(app: app, excerpt: e).id(e.id)
+      } else if notes.segment == .cards, let c = notes.chain {
+        CardChainView(notes: notes, chain: c)
       } else if notes.segment == .cards, let d = notes.cardDetail, d.id == notes.selectedId {
         // 换一张卡片就整个重建（补全、焦点请求等状态不带到下一张）
         CardEditorView(app: app, detail: d).id(d.id)

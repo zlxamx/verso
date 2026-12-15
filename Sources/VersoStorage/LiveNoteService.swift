@@ -104,6 +104,26 @@ public struct LiveNoteService: NoteService {
     try wrap("读取卡片列表") { try db.writer.read { try NoteRepository.summaries($0, where: "1") } }
   }
 
+  public func allCards() async throws(VersoError) -> [Card] {
+    try wrap("读取全部卡片") {
+      try db.writer.read { db in
+        try Row.fetchAll(db, sql: "SELECT id, title, body, created_at, updated_at FROM cards ORDER BY id").map { r in
+          Card(id: r["id"], title: r["title"], body: r["body"], createdAt: r["created_at"], updatedAt: r["updated_at"])
+        }
+      }
+    }
+  }
+
+  public func cards(ids: [Int64]) async throws(VersoError) -> [CardDetail] {
+    try wrap("读取卡片") {
+      try db.writer.read { db in
+        try ids.compactMap { id in
+          try Int64.fetchOne(db, sql: "SELECT id FROM cards WHERE id = ?", arguments: [id]) == nil ? nil : try NoteRepository.detail(db, id)
+        }
+      }
+    }
+  }
+
   public func cardId(titled title: String) async throws(VersoError) -> Int64? {
     let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !t.isEmpty else { return nil }

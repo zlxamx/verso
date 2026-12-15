@@ -159,6 +159,10 @@ public protocol NoteService: Sendable {
   func card(_ id: Int64) async throws(VersoError) -> CardDetail
   /// 全部卡片，按更新时间倒序
   func cards() async throws(VersoError) -> [CardSummary]
+  /// 全部卡片的完整标题和正文，按 id 先后（连读按正文顺序展开出链用）
+  func allCards() async throws(VersoError) -> [Card]
+  /// 按 id 一次取多张卡片的详情，顺序与 ids 相同；不存在的跳过（连读页用）
+  func cards(ids: [Int64]) async throws(VersoError) -> [CardDetail]
   /// 按标题找卡片（不区分大小写，去首尾空白）：撞名时「打开它」、关联选择器判断是否已有同名卡片
   func cardId(titled title: String) async throws(VersoError) -> Int64?
   /// 随机重温；没有卡片（或只有被排除的那张）时为 nil

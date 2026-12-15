@@ -63,12 +63,20 @@ public enum CardMarkdown {
   /// 围栏代码块按 CommonMark：开头最多 3 个空格，≥3 个 ` 或 ~（` 围栏的 info 里不能有 `）；只有同一种字符、不少于开头长度、
   /// 后面只有空白的行才收尾。其余的行按段落（空行分隔）交给 CardLinkSyntax，行内代码可以跨行
   public static func rewriteLinks(_ body: String, names: [String: String]) -> String {
+    rewriteLinksOutsideCode(body) { t, _ in
+      let name = names[CardLinkSyntax.key(t)] ?? baseName(t)
+      return name == t ? "[[\(t)]]" : "[[\(name)|\(t.replacingOccurrences(of: "|", with: "｜"))]]"
+    }
+  }
+
+  /// 围栏代码块、行内代码之外的每个 [[T]] 换成 transform(T 去首尾空白, 原文)（导出改写双链、连读按正文顺序取出链都用它）
+  public static func rewriteLinksOutsideCode(_ body: String, _ transform: (String, Substring) -> String) -> String {
     var out: [String] = []
     var para: [String] = []
     var fence: (char: Character, count: Int)?
     func flushPara() {
       guard !para.isEmpty else { return }
-      out.append(rewriteInline(para.joined(separator: "\n"), names: names))
+      out.append(CardLinkSyntax.replacingLinks(in: para.joined(separator: "\n"), transform))
       para = []
     }
     // 按 UTF-16 的 \n 切（Swift 里 "\r\n" 是一个字符，split 切不开 CRLF 的正文），行尾留着 \r，拼回去不变
@@ -108,14 +116,6 @@ public enum CardMarkdown {
     let run = s.prefix { $0 == c }
     guard run.count >= 3 else { return nil }
     return (c, run.count, s.dropFirst(run.count))
-  }
-
-  /// 段落里行内代码之外的 [[T]] 改写
-  static func rewriteInline(_ text: String, names: [String: String]) -> String {
-    CardLinkSyntax.replacingLinks(in: text) { t, _ in
-      let name = names[CardLinkSyntax.key(t)] ?? baseName(t)
-      return name == t ? "[[\(t)]]" : "[[\(name)|\(t.replacingOccurrences(of: "|", with: "｜"))]]"
-    }
   }
 
   /// 一张卡片的 Markdown：YAML frontmatter（标题、创建 / 更新时间、别名、摘录数）+ 正文 + 「摘录」一节（原文、译文、想法、出处链接）
