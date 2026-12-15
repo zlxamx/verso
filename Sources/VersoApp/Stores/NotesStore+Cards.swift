@@ -61,6 +61,7 @@ extension NotesStore {
     cardMode = editing ? .edit : preferredCardMode
     pendingFocus = focus.map { PendingFocus(cardId: id, target: $0) }
     await selectCard(id)
+    guard !Task.isCancelled else { return }
     if cardMode == .edit {
       await loadCardRefs()
       await loadTagPool()
@@ -77,10 +78,12 @@ extension NotesStore {
   /// 预览里点双链 / 卡片里点反链：当前这张进返回栈。目标已经删了（预览还没刷新）：提示并重读当前卡片，链接变成悬空
   func followLink(to id: Int64) async {
     guard await cardExists(id) else {
+      guard !Task.isCancelled else { return }
       app?.show("这张卡片已经删除了")
       await loadCardDetail()
       return
     }
+    guard !Task.isCancelled else { return }
     if segment == .cards, let current = selectedId, current != id { backStack.append(current) }
     await showCard(id, keepHistory: true)
   }
@@ -106,12 +109,26 @@ extension NotesStore {
   @discardableResult
   func openCardLink(_ url: URL) -> Bool {
     if let tag = CardTagSyntax.name(of: url) {
-      Task { await filterByTag(tag) }
+      cardLinkTask?.cancel()
+      cardLinkTask = Task {
+        guard !Task.isCancelled else { return }
+        await filterByTag(tag)
+      }
       return true
     }
     switch CardLinkSyntax.target(of: url) {
-    case .card(let id): Task { await followLink(to: id) }
-    case .newCard(let title): Task { await createLinkedCard(titled: title) }
+    case .card(let id):
+      cardLinkTask?.cancel()
+      cardLinkTask = Task {
+        guard !Task.isCancelled else { return }
+        await followLink(to: id)
+      }
+    case .newCard(let title):
+      cardLinkTask?.cancel()
+      cardLinkTask = Task {
+        guard !Task.isCancelled else { return }
+        await createLinkedCard(titled: title)
+      }
     case nil: return false
     }
     return true
@@ -122,10 +139,13 @@ extension NotesStore {
     guard let service = noteService else { return }
     do throws(VersoError) {
       await flushCardEdits()
+      guard !Task.isCancelled else { return }
       let card = try await service.createCard(title: title, body: "", excerptId: nil)
+      guard !Task.isCancelled else { return }
       if segment == .cards, let current = selectedId { backStack.append(current) }
       await showCard(card.id, editing: true, focus: .bodyEnd, keepHistory: true)
     } catch {
+      guard !Task.isCancelled else { return }
       if error.code == .duplicate, let id = try? await service.cardId(titled: title) {
         await followLink(to: id)
       } else {

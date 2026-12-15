@@ -30,14 +30,16 @@ public enum CardTagSyntax {
   /// 比较键：只折叠 ASCII 大小写
   public static func key(_ name: some StringProtocol) -> String { CardLinkSyntax.fold(name) }
 
-  /// 标签里能用的字符
+  /// 标签里能用的字符（数字只认纯十进制数字，排除 1️⃣、2︎ 这类带变体选择符或键帽包围符的字素簇）
   static func isTagChar(_ ch: Character) -> Bool {
-    ch.isLetter || ch.isNumber || ch == "_" || ch == "-" || ch == "/"
+    (ch.isLetter && !ch.unicodeScalars.contains { $0.value == 0xFE0E || $0.value == 0xFE0F || $0.properties.generalCategory == .enclosingMark })
+      || isDigit(ch) || ch == "_" || ch == "-" || ch == "/"
   }
 
-  /// 不含 # 的标签文字是否成立：非空、不以 / 开头、只含标签字符、不是纯数字（至少一个字符不是十进制数字也不是 /）
+  /// 不含 # 的标签文字是否成立：非空、首尾不是 /、不含连续 //、只含标签字符、不是纯数字（至少一个字符不是十进制数字也不是 /）
   public static func isValidName(_ name: some StringProtocol) -> Bool {
-    !name.isEmpty && name.first != "/" && name.allSatisfy(isTagChar) && name.contains { !(isDigit($0) || $0 == "/") }
+    !name.isEmpty && name.first != "/" && name.last != "/" && name.range(of: "//") == nil
+      && name.allSatisfy(isTagChar) && name.contains { !(isDigit($0) || $0 == "/") }
   }
 
   /// 十进制数字（含全角）。汉字「一」「二」虽然有数值，但不算数字：`#一` 是标签
@@ -67,12 +69,18 @@ public enum CardTagSyntax {
     return out
   }
 
-  /// h 处的 # 起头的标签（不看代码和双链）：# 前面是开头或空白，后面是成立的标签文字
+  /// h 处的 # 起头的标签（不看代码和双链）：# 前面是开头或空白，后面是成立的标签文字；连续 // 处截断，末尾的 / 不算
   static func tag(at h: String.Index, in text: String) -> Occurrence? {
     if h > text.startIndex, !text[text.index(before: h)].isWhitespace { return nil }
     let nameStart = text.utf8.index(after: h)
     var j = nameStart
-    while j < text.endIndex, isTagChar(text[j]) { j = text.index(after: j) }
+    var prevSlash = false
+    while j < text.endIndex, isTagChar(text[j]) {
+      let isSlash = text[j] == "/"
+      if isSlash && prevSlash { break }
+      prevSlash = isSlash
+      j = text.index(after: j)
+    }
     var end = j
     while end > nameStart, text[text.index(before: end)] == "/" { end = text.index(before: end) }
     let name = text[nameStart..<end]
@@ -86,21 +94,34 @@ public enum CardTagSyntax {
   }
 
   /// 不算标签的地方：围栏代码块（整行，含围栏行）、行内代码、[[双链]]。按位置排好。
-  /// 围栏规则同 CardMarkdown.fenceRun / rewriteLinksOutsideCode（行内代码按段落配对），这里按 UTF-8 字节判断行，不为每行建字符串
+  /// 块边界与 MarkdownBlockParser 对齐（围栏、空行、ATX 标题、分隔线、引用块边界、列表项），避免未闭合反引号跨块配对；
+  /// 段内先算行内代码，再在代码之外扫描 [[双链]]，避免代码里的 [[ 和 ]] 跨片段误配成双链
   static func excludedRanges(in text: String) -> [Range<String.Index>] {
     let u = text.utf8
-    // 没有反引号、波浪线就没有代码，只剩 [[双链]]
+    // 没有反引号、波浪线就没有代码，只剩 [[双链]]（linkRegex 不跨行，不会跨块）
     guard u.contains(0x60) || u.contains(0x7E) else {
       return u.contains(0x5B) ? text.matches(of: CardLinkSyntax.linkRegex()).map(\.range) : []
     }
     var out: [Range<String.Index>] = []
-    var fence: (char: UInt8, count: Int)?
+    var fence: (char: UInt8, count: Int, quoteDepth: Int)?
+    var quoteDepth = 0
+    var listIndent: Int?
     var para: Range<String.Index>?
     func flushPara() {
       guard let r = para else { return }
       let p = text[r]
-      out += CardLinkSyntax.codeSpans(in: p)
-      if p.utf8.contains(0x5B) { out += p.matches(of: CardLinkSyntax.linkRegex()).map(\.range) }
+      let codes = CardLinkSyntax.codeSpans(in: p)
+      out += codes
+      if p.utf8.contains(0x5B) {
+        var cursor = p.startIndex
+        for code in codes {
+          let seg = p[cursor..<code.lowerBound]
+          if seg.utf8.contains(0x5B) { out += seg.matches(of: CardLinkSyntax.linkRegex()).map(\.range) }
+          cursor = code.upperBound
+        }
+        let tail = p[cursor...]
+        if tail.utf8.contains(0x5B) { out += tail.matches(of: CardLinkSyntax.linkRegex()).map(\.range) }
+      }
       para = nil
     }
     func isBlank(_ s: Substring.UTF8View) -> Bool { s.allSatisfy { $0 == 0x20 || $0 == 0x09 || $0 == 0x0D } }
@@ -111,16 +132,50 @@ public enum CardTagSyntax {
       var lineEnd = nl
       if nl < u.endIndex, nl > lineStart, u[u.index(before: nl)] == 0x0D { lineEnd = u.index(before: nl) }
       let line = u[lineStart..<lineEnd]
+      let (depth, inner) = stripBlockquote(line)
       if let f = fence {
-        if let close = fenceRun(line), close.char == f.char, close.count >= f.count, isBlank(close.rest) { fence = nil }
-        out.append(lineStart..<lineEnd)
-      } else if let open = fenceRun(line), !(open.char == 0x60 && open.rest.contains(0x60)) {
+        if depth < f.quoteDepth {
+          fence = nil
+        } else {
+          if depth == f.quoteDepth, let close = fenceRun(inner), close.char == f.char, close.count >= f.count, isBlank(close.rest) {
+            fence = nil
+          }
+          out.append(lineStart..<lineEnd)
+          guard nl < u.endIndex else { break }
+          lineStart = u.index(after: nl)
+          continue
+        }
+      }
+      if depth != quoteDepth {
         flushPara()
-        fence = (open.char, open.count)
-        out.append(lineStart..<lineEnd)
-      } else if isBlank(line) {
+        listIndent = nil
+        quoteDepth = depth
+      }
+      if let open = fenceRun(inner), !(open.char == 0x60 && open.rest.contains(0x60)) {
         flushPara()
+        listIndent = nil
+        fence = (open.char, open.count, depth)
+        out.append(lineStart..<lineEnd)
+      } else if isBlank(inner) {
+        flushPara()
+        listIndent = nil
+      } else if isATXHeading(inner) {
+        flushPara()
+        listIndent = nil
+        para = lineStart..<lineEnd
+        flushPara()
+      } else if isThematicBreak(inner) {
+        flushPara()
+        listIndent = nil
+      } else if let indent = listMarkerIndent(inner) {
+        flushPara()
+        listIndent = indent
+        para = lineStart..<lineEnd
       } else {
+        if let base = listIndent, measureIndent(inner) <= base {
+          flushPara()
+          listIndent = nil
+        }
         para = (para?.lowerBound ?? lineStart)..<lineEnd
       }
       guard nl < u.endIndex else { break }
@@ -128,6 +183,110 @@ public enum CardTagSyntax {
     }
     flushPara()
     return out.sorted { $0.lowerBound < $1.lowerBound }
+  }
+
+  /// 剥掉行首的引用标记 `>`（最多 3 个前导空格，> 后可选 1 个空格），返回引用层级和剩余字节
+  static func stripBlockquote(_ line: Substring.UTF8View) -> (depth: Int, rest: Substring.UTF8View) {
+    var depth = 0
+    var rest = line
+    while true {
+      var i = rest.startIndex
+      var spaces = 0
+      while i < rest.endIndex, rest[i] == 0x20, spaces < 4 {
+        spaces += 1
+        i = rest.index(after: i)
+      }
+      guard spaces <= 3, i < rest.endIndex, rest[i] == 0x3E else { break }
+      depth += 1
+      i = rest.index(after: i)
+      if i < rest.endIndex, rest[i] == 0x20 { i = rest.index(after: i) }
+      rest = rest[i...]
+    }
+    return (depth, rest)
+  }
+
+  /// ATX 标题（同 MarkdownBlockParser.parseATXHeading）：最多 3 空格 + 1~6 个 # + 空白或行尾
+  static func isATXHeading(_ line: Substring.UTF8View) -> Bool {
+    var i = line.startIndex
+    var spaces = 0
+    while i < line.endIndex, line[i] == 0x20, spaces < 4 {
+      spaces += 1
+      i = line.index(after: i)
+    }
+    guard spaces <= 3 else { return false }
+    var hashes = 0
+    while i < line.endIndex, line[i] == 0x23, hashes < 7 {
+      hashes += 1
+      i = line.index(after: i)
+    }
+    guard (1...6).contains(hashes) else { return false }
+    return i == line.endIndex || line[i] == 0x20 || line[i] == 0x09 || line[i] == 0x0D
+  }
+
+  /// 水平分隔线（同 MarkdownBlockParser.isThematicBreak）：最多 3 空格 + 至少 3 个相同的 - / * / _（中间可夹空白）
+  static func isThematicBreak(_ line: Substring.UTF8View) -> Bool {
+    var i = line.startIndex
+    var spaces = 0
+    while i < line.endIndex, line[i] == 0x20, spaces < 4 {
+      spaces += 1
+      i = line.index(after: i)
+    }
+    guard spaces <= 3 else { return false }
+    var marker: UInt8 = 0
+    var count = 0
+    while i < line.endIndex {
+      let b = line[i]
+      if b == 0x20 || b == 0x09 || b == 0x0D {
+        i = line.index(after: i)
+        continue
+      }
+      if marker == 0 {
+        guard b == 0x2D || b == 0x2A || b == 0x5F else { return false }
+        marker = b
+      } else if b != marker {
+        return false
+      }
+      count += 1
+      i = line.index(after: i)
+    }
+    return count >= 3
+  }
+
+  /// 视觉缩进（空格 1，制表 4；同 MarkdownBlockParser.measureIndent）
+  static func measureIndent(_ line: Substring.UTF8View) -> Int {
+    var indent = 0
+    var i = line.startIndex
+    while i < line.endIndex {
+      let b = line[i]
+      if b == 0x20 { indent += 1 } else if b == 0x09 { indent += 4 } else { break }
+      i = line.index(after: i)
+    }
+    return indent
+  }
+
+  /// 无序或有序列表项起始行（须在 isThematicBreak 之后调用），返回列表标记的缩进列数
+  static func listMarkerIndent(_ line: Substring.UTF8View) -> Int? {
+    var indent = 0
+    var i = line.startIndex
+    while i < line.endIndex {
+      let b = line[i]
+      if b == 0x20 { indent += 1 } else if b == 0x09 { indent += 4 } else { break }
+      i = line.index(after: i)
+    }
+    guard i < line.endIndex else { return nil }
+    let b = line[i]
+    if b == 0x2D || b == 0x2A || b == 0x2B {
+      let next = line.index(after: i)
+      return next < line.endIndex && (line[next] == 0x20 || line[next] == 0x09) ? indent : nil
+    }
+    var digits = 0
+    while i < line.endIndex, line[i] >= 0x30 && line[i] <= 0x39, digits < 9 {
+      digits += 1
+      i = line.index(after: i)
+    }
+    guard digits > 0, i < line.endIndex, line[i] == 0x2E || line[i] == 0x29 else { return nil }
+    let next = line.index(after: i)
+    return next < line.endIndex && (line[next] == 0x20 || line[next] == 0x09) ? indent : nil
   }
 
   /// 围栏行（同 CardMarkdown.fenceRun）：最多 3 个空格缩进，然后 ≥3 个相同的 ` 或 ~；返回字符、个数和其后的字节
@@ -196,19 +355,139 @@ public enum CardTagSyntax {
     return t
   }
 
-  /// 预览用的 Markdown 行内文字：每个标签换成 [#标签](verso-tag:标签)（点击按它筛选）；代码、[[双链]] 里的不动
+  /// 预览用的 Markdown 行内文字：每个标签换成 [#标签](verso-tag:标签)（点击按它筛选）；
+  /// 代码、[[双链]]、Markdown 链接 […](…) 与图片 ![…](…) 里的不动
   public static func previewInline(_ text: String) -> String {
     let occ = occurrences(in: text)
     guard !occ.isEmpty else { return text }
+    let links = text.contains("](") ? inlineLinkRanges(in: text) : []
+    let filtered = links.isEmpty ? occ : occ.filter { o in !links.contains { $0.contains(o.range.lowerBound) } }
+    guard !filtered.isEmpty else { return text }
     var out = ""
     var cursor = text.startIndex
-    for o in occ {
+    for o in filtered {
       out += text[cursor..<o.range.lowerBound]
       out += "[#\(CardLinkSyntax.escapeMarkdown(o.name))](\(url(o.name).absoluteString))"
       cursor = o.range.upperBound
     }
     out += text[cursor...]
     return out
+  }
+
+  /// Markdown 行内链接 `[...](...)` 与图片 `![...](...)` 的范围（跳过行内代码和反斜杠转义），预览改写标签时避开它们
+  static func inlineLinkRanges(in text: String) -> [Range<String.Index>] {
+    let codes = text.utf8.contains(0x60) ? CardLinkSyntax.codeSpans(in: text) : []
+    var codeIdx = 0
+    func skipCode(_ idx: String.Index) -> String.Index? {
+      while codeIdx < codes.count && codes[codeIdx].upperBound <= idx { codeIdx += 1 }
+      if codeIdx < codes.count && codes[codeIdx].contains(idx) { return codes[codeIdx].upperBound }
+      return nil
+    }
+    var ranges: [Range<String.Index>] = []
+    var i = text.startIndex
+    while i < text.endIndex {
+      if let afterCode = skipCode(i) {
+        i = afterCode
+        continue
+      }
+      let ch = text[i]
+      if ch == "\\" {
+        i = text.index(after: i)
+        if i < text.endIndex { i = text.index(after: i) }
+        continue
+      }
+      guard ch == "[" else {
+        i = text.index(after: i)
+        continue
+      }
+      let start = i
+      let savedCodeIdx = codeIdx
+      var j = text.index(after: i)
+      var bracketDepth = 1
+      while j < text.endIndex && bracketDepth > 0 {
+        if let afterCode = skipCode(j) {
+          j = afterCode
+          continue
+        }
+        let c = text[j]
+        if c == "\\" {
+          j = text.index(after: j)
+          if j < text.endIndex { j = text.index(after: j) }
+          continue
+        }
+        if c == "[" {
+          bracketDepth += 1
+        } else if c == "]" {
+          bracketDepth -= 1
+          if bracketDepth == 0 { break }
+        }
+        j = text.index(after: j)
+      }
+      guard bracketDepth == 0, j < text.endIndex else {
+        codeIdx = savedCodeIdx
+        i = text.index(after: start)
+        continue
+      }
+      let openParen = text.index(after: j)
+      guard openParen < text.endIndex, text[openParen] == "(" else {
+        codeIdx = savedCodeIdx
+        i = text.index(after: start)
+        continue
+      }
+      var k = text.index(after: openParen)
+      var parenDepth = 1
+      var inAngle = false
+      var canStartAngle = true
+      var quote: Character? = nil
+      var prevWasSpace = false
+      while k < text.endIndex && parenDepth > 0 {
+        let c = text[k]
+        if c == "\\" {
+          canStartAngle = false
+          prevWasSpace = false
+          k = text.index(after: k)
+          if k < text.endIndex { k = text.index(after: k) }
+          continue
+        }
+        if inAngle {
+          if c == ">" || c.isNewline { inAngle = false }
+          prevWasSpace = false
+        } else if let q = quote {
+          if c == q { quote = nil }
+          prevWasSpace = false
+        } else if canStartAngle && c == "<" {
+          inAngle = true
+          canStartAngle = false
+          prevWasSpace = false
+        } else if prevWasSpace && (c == "\"" || c == "'") {
+          quote = c
+          canStartAngle = false
+          prevWasSpace = false
+        } else if c == "(" {
+          parenDepth += 1
+          canStartAngle = false
+          prevWasSpace = false
+        } else if c == ")" {
+          parenDepth -= 1
+          canStartAngle = false
+          prevWasSpace = false
+          if parenDepth == 0 { break }
+        } else {
+          if !c.isWhitespace { canStartAngle = false }
+          prevWasSpace = c.isWhitespace
+        }
+        k = text.index(after: k)
+      }
+      if parenDepth == 0, k < text.endIndex {
+        let end = text.index(after: k)
+        ranges.append(start..<end)
+        i = end
+      } else {
+        codeIdx = savedCodeIdx
+        i = text.index(after: start)
+      }
+    }
+    return ranges
   }
 
   private static let urlSafe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
@@ -227,7 +506,7 @@ public enum CardTagSyntax {
     let hash = head.index(before: q)
     if hash > head.startIndex, !head[head.index(before: hash)].isWhitespace { return nil }
     let query = String(head[q...])
-    guard query.count <= 80, query.first != "/" else { return nil }
+    guard query.count <= 80, query.first != "/", query.range(of: "//") == nil else { return nil }
     let start = head.utf16.distance(from: head.startIndex, to: hash)
     let at = String.Index(utf16Offset: start, in: text)
     guard !excludedRanges(in: text).contains(where: { $0.contains(at) }) else { return nil }

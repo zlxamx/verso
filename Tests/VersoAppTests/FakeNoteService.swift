@@ -184,8 +184,27 @@ actor FakeNoteService: NoteService {
   var readDelay: Duration?
   func setReadDelay(_ d: Duration?) { readDelay = d }
 
+  /// 读全部卡片时在取完快照后停住，直到放行（测试并发 loadTagPool 乱序返回旧快照）
+  private var holdingAllCards = false
+  private var heldAllCards: [CheckedContinuation<Void, Never>] = []
+  var heldAllCardsCount: Int { heldAllCards.count }
+  func holdAllCards() { holdingAllCards = true }
+  func releaseAllCards() {
+    holdingAllCards = false
+    for c in heldAllCards { c.resume() }
+    heldAllCards = []
+  }
+  func releaseLatestAllCards() {
+    heldAllCards.popLast()?.resume()
+  }
+
   func allCards() async throws(VersoError) -> [Card] {
     calls.append("allCards")
+    if holdingAllCards {
+      let snapshot = cardsById.values.sorted { $0.id < $1.id }
+      await withCheckedContinuation { heldAllCards.append($0) }
+      return snapshot
+    }
     if let readDelay { try? await Task.sleep(for: readDelay) }
     return cardsById.values.sorted { $0.id < $1.id }
   }
@@ -233,7 +252,22 @@ actor FakeNoteService: NoteService {
 
   // MARK: - 搜索与计数
 
+  /// 搜索时停住，直到放行（测试并发标签筛选乱序返回）
+  private var holdingSearches = false
+  private var heldSearches: [CheckedContinuation<Void, Never>] = []
+  var heldSearchCount: Int { heldSearches.count }
+  func holdSearches() { holdingSearches = true }
+  func releaseSearches() {
+    holdingSearches = false
+    for c in heldSearches { c.resume() }
+    heldSearches = []
+  }
+  func releaseLatestSearch() {
+    heldSearches.popLast()?.resume()
+  }
+
   func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit] {
+    if holdingSearches { await withCheckedContinuation { heldSearches.append($0) } }
     let words = query.split(separator: " ").map { $0.lowercased() }
     func hit(_ fields: [String]) -> Bool {
       let text = fields.joined(separator: "\n").lowercased()
