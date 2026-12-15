@@ -212,6 +212,68 @@ struct CardTagSyntaxTests {
     #expect(await index.usage(of: changed).map(\.name) == ["AI", "写作"])
     #expect(await index.parsed == 3)
   }
+
+  // MARK: - 审查修复回归用例
+
+  @Test func wikiLinksDoNotCrossInlineCodeSpans() {
+    let text = "用 `[[` 开始、加 #读书 标签、用 `]]` 结束"
+    #expect(tags(text) == ["读书"])
+    #expect(CardTagSyntax.previewInline(text).contains("[#读书](verso-tag:"))
+    // 光标停在「#读」处（UTF-16 偏移 14）照常弹出补全
+    let typing = "用 `[[` 开始、加 #读、用 `]]` 结束"
+    let caret = ("用 `[[` 开始、加 #读" as NSString).length
+    #expect(CardTagSyntax.openTag(in: typing, caret: caret)?.query == "读")
+    // 代码之外的真双链依然排除里面的标签
+    #expect(tags("用 `[[` 开始、[[真双链 #不算]]、用 `]]` 结束") == [])
+  }
+
+  @Test func unclosedBacktickDoesNotCrossBlockBoundaries() {
+    #expect(tags("- 项一含 `单个反引号\n- 项二 #读书 与 `code`") == ["读书"])
+    #expect(tags("1. 项一 `foo\n2. 项二 #读书 `bar`") == ["读书"])
+    #expect(tags("# 标题 `foo\n#读书 `bar`") == ["读书"])
+    #expect(tags("# 标题 `#不算` #真\n#下一段") == ["真", "下一段"])
+    #expect(tags("> 引用 `foo\n#读书 `bar`") == ["读书"])
+    #expect(tags("> ```\n> #不算\n> ```\n#外面") == ["外面"])
+    #expect(tags("前段 `foo\n---\n#读书 `bar`") == ["读书"])
+    #expect(tags("- 项一 `foo\n#读书 `bar`") == ["读书"])
+    // 列表项内部的缩进续行仍属于同一块，行内代码可跨行
+    #expect(tags("- 项一 `跨\n  行 #不算` #算") == ["算"])
+  }
+
+  @Test func previewInlineSkipsMarkdownLinksAndImages() {
+    let link = "[关于 #AI 的文章](https://example.com)"
+    #expect(CardTagSyntax.previewInline(link) == link)
+    let titled = #"[文章](https://example.com "主题 #AI")"#
+    #expect(CardTagSyntax.previewInline(titled) == titled)
+    let image = "![说明 #AI](img.png)"
+    #expect(CardTagSyntax.previewInline(image) == image)
+    let mixed = "[关于 #AI](https://example.com) 外面 #读书"
+    let mixedOut = CardTagSyntax.previewInline(mixed)
+    #expect(mixedOut.hasPrefix("[关于 #AI](https://example.com) 外面 [#读书](verso-tag:"))
+    // 网址含撇号不误判引号标题
+    let apostrophe = "[Murphy #AI](https://en.wikipedia.org/wiki/Murphy's_law) #读书"
+    let apostropheOut = CardTagSyntax.previewInline(apostrophe)
+    #expect(apostropheOut.hasPrefix("[Murphy #AI](https://en.wikipedia.org/wiki/Murphy's_law) [#读书](verso-tag:"))
+    // 非链接方括号或代码里的括号不误跳过
+    #expect(CardTagSyntax.previewInline("[未闭合 #读书").contains("[#读书](verso-tag:"))
+    #expect(CardTagSyntax.previewInline("[引用] #读书").contains("[#读书](verso-tag:"))
+    #expect(CardTagSyntax.previewInline("`[` #读书 `](url)`").contains("[#读书](verso-tag:"))
+  }
+
+  @Test func keycapEmojiAndInvalidSlashes() {
+    #expect(tags("#1️⃣ 第一点") == [])
+    #expect(tags("#2\u{FE0E} 第二点") == [])
+    #expect(tags("#1\u{20E3}") == [])
+    #expect(tags("#读书1️⃣") == ["读书"])
+    #expect(!CardTagSyntax.isValidName("读书/"))
+    #expect(!CardTagSyntax.isValidName("读书//认知"))
+    #expect(CardTagSyntax.name(of: CardTagSyntax.url("读书/")) == nil)
+    #expect(CardTagSyntax.name(of: CardTagSyntax.url("读书//认知")) == nil)
+    #expect(tags("#读书//认知") == ["读书"])
+    #expect(CardTagSyntax.parseQuery("#读书/").tags == [])
+    #expect(CardTagSyntax.parseQuery("#读书//认知").tags == [])
+    #expect(CardTagSyntax.openTag(in: "#读书//", caret: ("#读书//" as NSString).length) == nil)
+  }
 }
 
 @MainActor
@@ -283,5 +345,98 @@ struct CardTagStoreTests {
     store.searchTask?.cancel()
     await store.reload()
     #expect(store.excerpts.map(\.note) == ["想法里写 #读书"], "摘录分段里 #词 按普通文字搜")
+  }
+
+  @Test func loadTagPoolIgnoresStaleOutOfOrderSnapshot() async throws {
+    let (store, svc) = makeStore()
+    let other = await svc.seedCard("乙", body: "#旧标签")
+    let mine = await svc.seedCard("甲", body: "")
+    await store.showCard(mine, editing: true)
+    #expect(store.tagPool.map(\.name) == ["旧标签"])
+
+    await svc.holdAllCards()
+    let stale = Task { await store.loadTagPool() }
+    await yieldUntil { await svc.heldAllCardsCount == 1 }
+    _ = try await svc.saveCard(other, title: "乙", body: "#新标签")
+    let fresh = Task { await store.loadTagPool() }
+    await yieldUntil { await svc.heldAllCardsCount == 2 }
+    await svc.releaseLatestAllCards()
+    await fresh.value
+    #expect(store.tagPool.map(\.name) == ["新标签"])
+
+    let parsedBeforeStale = await store.tagIndex.parsed
+    await svc.releaseAllCards()
+    await stale.value
+    #expect(store.tagPool.map(\.name) == ["新标签"], "晚到的旧快照不覆盖新标签池")
+    #expect(await store.tagIndex.parsed == parsedBeforeStale, "晚到的旧快照不进入 tagIndex")
+    await store.loadTagPool()
+    #expect(await store.tagIndex.parsed == parsedBeforeStale, "tagIndex 缓存未被回滚")
+  }
+
+  @Test func loadTagPoolIgnoresSnapshotAfterLeavingAndRefreshesOnEditSwitch() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("甲", body: "#标签A")
+    let b = await svc.seedCard("乙", body: "#标签B")
+    await store.showCard(a, editing: true)
+    #expect(store.tagPool.map(\.name) == ["标签B"])
+
+    await svc.holdAllCards()
+    let stale = Task { await store.loadTagPool() }
+    await yieldUntil { await svc.heldAllCardsCount == 1 }
+    store.leaveCard()
+    await svc.releaseAllCards()
+    await stale.value
+    #expect(store.tagPool.map(\.name) == ["标签B"], "离开卡片后旧请求不再以 excluding: nil 回写")
+
+    // 从预览切到编辑，以及编辑态偏好下从列表切卡，都会刷新 tagPool
+    await store.showCard(b)
+    await store.setCardMode(.edit)
+    #expect(store.tagPool.map(\.name) == ["标签A"], "从预览切到编辑会刷新 tagPool 以排除当前卡片")
+    store.select(a)
+    await yieldUntil { store.editingCardId == a && store.tagPool.map(\.name) == ["标签B"] }
+    #expect(store.tagPool.map(\.name) == ["标签B"], "编辑态偏好下从列表切卡会刷新 tagPool")
+  }
+
+  @Test func concurrentFilterByTagKeepsLatestQuery() async throws {
+    let (store, svc) = makeStore()
+    _ = await svc.seedCard("甲", body: "#甲")
+    let b = await svc.seedCard("乙", body: "#乙")
+    await store.setSegment(.inbox)
+
+    await svc.holdSearches()
+    let first = Task { await store.filterByTag("甲") }
+    await yieldUntil { await svc.heldSearchCount == 1 }
+    let second = Task { await store.filterByTag("乙") }
+    await yieldUntil { await svc.heldSearchCount == 2 }
+    await svc.releaseLatestSearch()
+    await second.value
+    #expect(store.query == "#乙")
+    #expect(store.cards.map(\.id) == [b])
+
+    await svc.releaseSearches()
+    await first.value
+    #expect(store.segment == .cards)
+    #expect(store.query == "#乙")
+    #expect(store.searchedQuery == "#乙")
+    #expect(store.cards.map(\.id) == [b], "晚返回的旧筛选结果不覆盖新筛选")
+  }
+
+  @Test func openCardLinkCancelsPreviousLinkBeforeFilteringByTag() async throws {
+    let (store, svc) = makeStore()
+    let a = await svc.seedCard("甲", body: "#读书")
+    let b = await svc.seedCard("乙", body: "无标签")
+    await store.showCard(a)
+
+    await svc.holdCardReads()
+    #expect(store.openCardLink(CardLinkSyntax.url(.card(b))))
+    await yieldUntil { await svc.heldCardReadCount == 1 }
+    #expect(store.openCardLink(CardTagSyntax.url("读书")))
+    await yieldUntil { await svc.heldCardReadCount == 2 }
+    await svc.releaseCardReads()
+    await store.cardLinkTask?.value
+    for _ in 0..<50 { await Task.yield() }
+    #expect(store.query == "#读书")
+    #expect(store.cards.map(\.id) == [a])
+    #expect(store.selectedId == a, "被取消的双链跳转不再切到乙或清空标签筛选")
   }
 }

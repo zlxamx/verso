@@ -79,6 +79,10 @@ final class NotesStore {
   var tagPool: [CardTagSyntax.Usage] = []
   /// 全部卡片的标签，按正文缓存（补全每次弹出都要全库的标签）
   @ObservationIgnored let tagIndex = CardTagIndex()
+  /// # 标签池加载序号：并发乱序返回时丢弃旧快照，不回滚 tagIndex 也不覆盖 tagPool
+  @ObservationIgnored var tagPoolSeq = 0
+  /// 预览里点击双链 / 标签启动的导航任务：连点时取消上一次，避免旧任务覆盖新筛选或跳转
+  @ObservationIgnored var cardLinkTask: Task<Void, Never>?
 
   // MARK: 思维链连读（N4-02，逻辑在 NotesStore+Chain.swift）
   /// 当前卡片的连读提示条；能展开出至少 1 张别的卡片时才有
@@ -203,6 +207,12 @@ final class NotesStore {
 
   func setSegment(_ s: NoteSegment) async {
     guard s != segment else { return }
+    resetForSegment(s)
+    await reload()
+  }
+
+  /// 同步重置状态以切到新分段（setSegment 和 filterByTag 共用，避免先空查再改词产生竞态窗口）
+  func resetForSegment(_ s: NoteSegment) {
     noteSaver.flushSoon()
     leaveCard()
     backStack = []
@@ -219,7 +229,6 @@ final class NotesStore {
     cards = []
     cardRows = []
     loadedOnce = false
-    await reload()
   }
 
   private func scheduleSearch() {
@@ -301,7 +310,10 @@ final class NotesStore {
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
     syncDraft()
-    Task { await loadCardDetail() }
+    Task {
+      await loadCardDetail()
+      if segment == .cards, cardMode == .edit, let id, editingCardId == id { await loadTagPool() }
+    }
   }
 
   /// 卡片详情：只认最后一次请求（写操作和 observe 推送会同时触发重读）
@@ -379,7 +391,9 @@ final class NotesStore {
       searchTask?.cancel()
       await reload()
     }
+    guard !Task.isCancelled else { return }
     if cards.contains(where: { $0.id == id }) == false { await reload() }
+    guard !Task.isCancelled else { return }
     if selectedId != id { leaveCard() }
     selectedId = id
     if let i = ids.firstIndex(of: id) { selectedIndex = i }

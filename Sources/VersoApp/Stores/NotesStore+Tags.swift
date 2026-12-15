@@ -5,10 +5,17 @@ import Foundation
 import VersoModels
 
 extension NotesStore {
-  /// 读全库的标签（不含正在编辑的这张：它的标签按草稿另算，免得自动保存时存下的半截标签也成了候选）
+  /// 读全库的标签（不含正在编辑的这张：它的标签按草稿另算，免得自动保存时存下的半截标签也成了候选）。
+  /// 进入时记下版本号和正在编辑的卡片，并发乱序返回或换卡时直接丢弃，既不覆盖 tagPool 也不把 tagIndex 缓存回滚成旧正文
   func loadTagPool() async {
+    tagPoolSeq += 1
+    let seq = tagPoolSeq
+    let cardId = editingCardId
     guard let service = noteService, let all = try? await service.allCards() else { return }
-    tagPool = await tagIndex.usage(of: all, excluding: editingCardId)
+    guard seq == tagPoolSeq, editingCardId == cardId else { return }
+    let pool = await tagIndex.usage(of: all, excluding: cardId)
+    guard seq == tagPoolSeq, editingCardId == cardId else { return }
+    tagPool = pool
   }
 
   /// # 补全的候选：库里别的卡片的标签 + 这张草稿里的标签（start 处正在写的那个不算）
@@ -34,7 +41,7 @@ extension NotesStore {
   /// 预览里点了 #标签：在卡片分段按它筛选（搜索框里显示「#标签」，可以接着加词；当前卡片还在结果里就留着）
   func filterByTag(_ name: String) async {
     exitChain()
-    if segment != .cards { await setSegment(.cards) }
+    if segment != .cards { resetForSegment(.cards) }
     query = "#" + name
     searchTask?.cancel()
     await reload()

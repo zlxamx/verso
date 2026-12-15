@@ -1249,3 +1249,74 @@ macos/Scripts/s5-perf-check.sh
 **没能验证的**
 - #4 的坐标判断用的是 `Range.getClientRects()`：jsdom 没有这个方法，Vitest 里是打桩的矩形；真机上「别处有选区时在想法圆点上右键」没有手点过（smoke 的右键是 JS 派发，不经过 WebKit 的选词）。
 - #8 的修复让点开高亮前多等一次三处保存写完，正常情况下没有排队的保存，几乎不增加耗时；没有在慢盘上量过。
+
+
+## N6-01 Gemini 审查修复（由 Gemini 自己修，2026-12-15）
+
+用户要求 Gemini 审出的问题让 Gemini 自己修：在单独的工作树里用 agy 编辑模式改代码（提示里禁止运行终端命令，后台模式下命令会被自动拒绝），Claude 审 diff、编译、跑测试与 smoke 后合并。结果：一次编译通过，make test 连跑 3 次全过（VersoAppTests 202 条，新增 8 条），make test-js 48 条，smoke-notes / cards / chain / share 全过。以下为 Gemini 的修复报告原文：
+
+
+对照当前工作树源码逐条核实 `.local/N6a-review.md` 中的 6 条审查意见，已完成修复并补充单元测试（未运行终端编译/测试，待本地验证）。
+
+## 逐条处理结果
+
+### 1. 行内代码里的 `[[` / `]]` 跨片段误匹配双链（已修复）
+- **核实结果**：属实。`excludedRanges` 的 `flushPara()` 对整段文本分别跑 `codeSpans` 与 `linkRegex()`，导致形如 ``用 `[[` 开始、加 #读书 标签、用 `]]` 结束`` 时 `#读书` 被误排除。
+- **修改文件**：`Sources/VersoModels/CardTagSyntax.swift`
+- **改法**：在 `flushPara()` 中先算出 `codes = CardLinkSyntax.codeSpans(in: p)`，再只对 `codes` 之外的切片扫描 `CardLinkSyntax.linkRegex()`，与 `CardLinkSyntax.replacingLinks` 的语义保持一致。
+
+### 2. `excludedRanges` 块边界未与 `MarkdownBlockParser` 对齐（已修复）
+- **核实结果**：属实。`excludedRanges` 原来只在空行与围栏代码块处切段，遇到紧邻的 ATX 标题、列表项、引用块或分隔线时，未闭合反引号会跨块配对，导致 `tags(in:)` 与预览渲染分裂。
+- **修改文件**：`Sources/VersoModels/CardTagSyntax.swift`
+- **改法**：在 `excludedRanges` 中对齐 `MarkdownBlockParser` 的块起始边界（基于 UTF-8 字节扫描，避免逐行建字符串）：
+  - 识别引用块层级 `stripBlockquote`（支持引用块内的围栏代码块与内部块起始行）；
+  - 识别 ATX 标题 `isATXHeading`（单行独立 flush，不与下一行合并）；
+  - 识别分隔线 `isThematicBreak`（在列表标记前判断）；
+  - 识别无序/有序列表项 `listMarkerIndent` 及其缩进续行边界 `measureIndent`（缩进续行保留在同一列表项块内，无缩进后续普通行切开）。
+
+### 3. `previewInline` 改写 Markdown 链接/图片中的 `#标签` 破坏渲染（已修复）
+- **核实结果**：属实。`[关于 #AI 的文章](https://example.com)`、`[文章](https://example.com "主题 #AI")`、`![说明 #AI](img.png)` 在预览改写后会产生嵌套链接或提前闭合外层括号。
+- **修改文件**：`Sources/VersoModels/CardTagSyntax.swift`
+- **改法**：保持标签解析规则（`excludedRanges` / `tags(in:)`）不变；仅在 `previewInline(_:)` 中新增 `inlineLinkRanges(in:)` 跳过完整 Markdown 行内链接 `[...](...)` 与图片 `![...](...)` 范围（跳过行内代码与反斜杠转义，支持嵌套括号、`<...>` 目标与空白后引号标题，避免网址中的撇号误判）。
+
+### 4. `loadTagPool()` 并发乱序与切入编辑态刷新（部分属实，已修复）
+- **核实结果**：
+  1. 并发乱序问题属实：`loadTagPool()` 无序号校验且在 `await service.allCards()` 后才读 `editingCardId`，乱序返回会覆盖 `tagPool` 并把 `CardTagIndex.cache` 回滚为旧正文。
+  2. 原审查中对 `setCardMode(.edit)` 的猜测**不属实**：`NotesStore+Cards.swift` 的 `setCardMode(.edit)` 实际已调用 `await loadTagPool()`；但核查发现，当偏好为编辑态且用户从卡片列表点击切换卡片（`NotesStore.select(_:)`）时，确实没有刷新 `tagPool`。
+- **修改文件**：`Sources/VersoApp/Stores/NotesStore.swift`、`Sources/VersoApp/Stores/NotesStore+Tags.swift`
+- **改法**：
+  - 在 `NotesStore` 增加 `tagPoolSeq`，`loadTagPool()` 进入时递增序号并捕获 `editingCardId`；在 `await service.allCards()` 之后、`await tagIndex.usage(...)` 之前以及回写 `tagPool` 之前均校验 `seq == tagPoolSeq && editingCardId == cardId`，防止旧快照回滚缓存或覆盖状态。
+  - 在 `NotesStore.select(_:)` 的异步详情加载后，若仍处于卡片分段编辑态且选中该卡片，补充调用 `await loadTagPool()`。
+
+### 5. `openCardLink` / `filterByTag` 并发竞态与搜索框重复触发（部分属实，已修复）
+- **核实结果**：
+  1. 视图层 `.onChange(of: notes.query)` 导致二次防抖的担忧**不属实**：`NotesListColumn.swift` 直接绑定 `$notes.query`，防抖在 `NotesStore.query` 的 `didSet` 中同步调度，并由 `filterByTag` 下一行 `searchTask?.cancel()` 同步取消，无二次触发。
+  2. 并发竞态属实：`openCardLink` 未追踪/取消前一次任务，且 `filterByTag` 在非卡片分段时先 `await setSegment(.cards)`（触发一次多余的无词 `reload()`）再改 `query`，连续点击标签或与双链跳转交叉时会互相覆盖。
+- **修改文件**：`Sources/VersoApp/Stores/NotesStore.swift`、`Sources/VersoApp/Stores/NotesStore+Tags.swift`、`Sources/VersoApp/Stores/NotesStore+Cards.swift`
+- **改法**：
+  - 从 `setSegment(_:)` 抽出同步的 `resetForSegment(_:)`，让 `filterByTag(_:)` 在切换分段、写入 `query`、取消 `searchTask` 之间不再有 `await` 挂起点，只执行一次 `await reload()`。
+  - 在 `NotesStore` 增加 `cardLinkTask`，`openCardLink(_:)` 每次点击先取消上一次任务并在新任务入口及 `followLink` / `createLinkedCard` / `selectCard` / `showCard` 挂起点后检查 `Task.isCancelled`，防止旧跳转覆盖新标签筛选。
+
+### 6. 键帽 Emoji 误判与 `isValidName` 斜杠规则不一致（已修复）
+- **核实结果**：属实。`isTagChar` 用 `ch.isNumber`（只看首标量）而 `isDigit` 要求全标量为 `.decimal`，导致 `#1️⃣`、`#2︎` 被当成合法标签；`isValidName` 未禁止末尾 `/` 和连续 `//`，导致 `verso-tag:读书/` 通过校验但搜索退化、`#读书//认知` 生成空层级。
+- **修改文件**：`Sources/VersoModels/CardTagSyntax.swift`
+- **改法**：
+  - `isTagChar` 改用 `isDigit(ch)` 匹配数字，并在 `ch.isLetter` 上排除 `U+FE0E`、`U+FE0F` 与 `.enclosingMark`（保留 NFD 组合音标字母）。
+  - `isValidName` 增加 `name.last != "/"` 与 `name.range(of: "//") == nil`；`tag(at:in:)` 遇到连续 `//` 截断并裁去末尾 `/`；`openTag(in:caret:)` 同步禁止含 `//` 时弹补全。
+
+---
+
+## 新增测试
+
+- **`Tests/VersoAppTests/FakeNoteService.swift`**：新增 `holdAllCards` / `releaseLatestAllCards` / `releaseAllCards` 与 `holdSearches` / `releaseLatestSearch` / `releaseSearches` 屏障，用于无 `sleep` 确定性并发测试。
+- **`Tests/VersoAppTests/CardTagTests.swift`**：
+  - 纯函数测试（`CardTagSyntaxTests`）：
+    - `wikiLinksDoNotCrossInlineCodeSpans`：验证行内代码里的 `[[` / `]]` 不跨片段吞掉中间 `#标签`（含提取、预览、补全），且真双链仍排除标签。
+    - `unclosedBacktickDoesNotCrossBlockBoundaries`：验证未闭合反引号不跨无序/有序列表、ATX 标题、引用块、引用内围栏、分隔线、列表后普通段配对，同时保留列表项缩进续行的跨行行内代码。
+    - `previewInlineSkipsMarkdownLinksAndImages`：验证预览改写跳过 Markdown 链接文字、带引号标题、图片及含撇号 URL，不误跳过非链接方括号和代码里的括号。
+    - `keycapEmojiAndInvalidSlashes`：验证 `#1️⃣`、`#2︎`、`#1⃣` 不当标签，`#读书1️⃣` 正确截断，以及尾 `/` 与连续 `//` 在 `isValidName`、`name(of:)`、`tags(in:)`、`parseQuery`、`openTag` 中的一致性。
+  - Store 流程测试（`CardTagStoreTests`，均使用 `yieldUntil`）：
+    - `loadTagPoolIgnoresStaleOutOfOrderSnapshot`：验证 `loadTagPool()` 乱序返回时旧快照既不覆盖 `tagPool`，也不回滚 `CardTagIndex` 缓存。
+    - `loadTagPoolIgnoresSnapshotAfterLeavingAndRefreshesOnEditSwitch`：验证离开卡片后旧 `loadTagPool()` 不再误回写，且 `setCardMode(.edit)` 与编辑态偏好下的 `select(_:)` 均正确刷新 `tagPool`。
+    - `concurrentFilterByTagKeepsLatestQuery`：验证从非卡片分段并发调用 `filterByTag` 且乱序返回时，保留最新标签条件和列表结果。
+    - `openCardLinkCancelsPreviousLinkBeforeFilteringByTag`：验证点击双链尚未返回时再点 `#标签`，前一次双链导航被取消，不会清空或覆盖新的标签筛选。
