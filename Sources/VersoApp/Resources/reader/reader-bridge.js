@@ -1620,9 +1620,21 @@
     }
   }
 
+  /** 点 (x, y) 落在选区的某个矩形里（容差 2px）；拿不到矩形的环境（jsdom）按落在里面算 */
+  function pointInRange(range, x, y) {
+    if (!range.getClientRects) return true
+    var rects = range.getClientRects()
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i]
+      if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return true
+    }
+    return false
+  }
+
   // N6-03：在高亮上右键 → 不出 WebKit 的菜单，把 excerptId 和位置交给 Swift 弹原生菜单；不在高亮上的右键照旧。
   // 按下鼠标时记下选区：右键落在自己选中的文字里时 WebKit 不改选区，这时保留默认菜单（拷贝选中的文字）；
   // 否则 WebKit 在派发 contextmenu 之前已经把右键处的词选中了，清掉它，免得弹出划词浮层。
+  // 选区没变不一定是落在选区里：在想法圆点、标点、空白上右键时 WebKit 选不到词，别处的旧选区原样留着，所以还要看坐标。
   var selAtMouseDown = null
   document.addEventListener(
     'mousedown',
@@ -1635,10 +1647,16 @@
   document.addEventListener(
     'contextmenu',
     function (e) {
+      // 只用这一次右键按下时记的（没有按下就派发的 contextmenu 不拿上一次的）
+      var before = selAtMouseDown
+      selAtMouseDown = null
       var hit = highlightTarget(e.target)
       if (!hit) return
       var sel = window.getSelection ? window.getSelection() : null
-      if (selAtMouseDown && sel && sel.rangeCount && !sel.isCollapsed && sameRange(selAtMouseDown, sel.getRangeAt(0))) return
+      if (before && sel && sel.rangeCount && !sel.isCollapsed) {
+        var range = sel.getRangeAt(0)
+        if (sameRange(before, range) && pointInRange(range, e.clientX, e.clientY)) return
+      }
       e.preventDefault()
       clearTimeout(selTimer)
       selTimer = 0
