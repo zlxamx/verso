@@ -185,6 +185,25 @@ public enum ShareLayout {
       : ChainPalette(bg: 0xEEEEEA, tile: 0xFFFFFF, ink: 0x1F1E1B, sub: 0x86837B, sub2: 0x4A4842, faint: 0xA8A59D, mark: 0xE2B93B)
   }
 
+  /// 固定尺寸（竖版、方形）最小一档字号仍装不下时：几块可压缩的内容（引文、译文、想法，或卡片的标题、正文、摘录）
+  /// 总高超过 available，就按同一个上限削平——矮的不动，高的削到同一高度，总高正好等于 available（出处和页脚因此总留在画布内）
+  public static func shrink(_ heights: [Double], toFit available: Double) -> [Double] {
+    guard heights.reduce(0, +) > available else { return heights }
+    var rest = max(0, available)
+    var left = Double(heights.count)
+    var cap = 0.0
+    for h in heights.sorted() {
+      if h <= rest / left {
+        rest -= h
+        left -= 1
+      } else {
+        cap = rest / left
+        break
+      }
+    }
+    return heights.map { min($0, cap) }
+  }
+
   /// 存储时的默认文件名：标题或原文的前 20 个字（文件名不能用的字符换成全角，同导出 Markdown），后缀 .png
   public static func fileName(_ text: String) -> String {
     let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -384,12 +403,11 @@ public enum ShareContent {
     CardLinkSyntax.replacingLinks(in: text) { t, _ in "[\(CardLinkSyntax.escapeMarkdown(t))](\(linkScheme):link)" }
   }
 
-  /// 段落的纯文字（量行数用）：去掉链接标记，保留链接文字
+  /// 段落在图片里显示的文字（量行数用）：按行内 Markdown 解析（与视图同一套选项），链接只留文字、去掉 URL 和 ** ` 等格式符
   public static func plain(_ p: ShareParagraph) -> String {
     guard p.style != .code else { return p.text }
-    return p.text.replacing(#/\[((?:\\.|[^\]\\])*)\]\(verso-share:link\)/#) { m in
-      String(m.1).replacing(#/\\(.)/#) { String($0.1) }
-    }
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+    return (try? AttributedString(markdown: p.text, options: options)).map { String($0.characters) } ?? p.text
   }
 
   // MARK: 连读

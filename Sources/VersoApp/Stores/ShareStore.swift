@@ -197,19 +197,20 @@ final class ShareStore {
     try png.write(to: url, options: .atomic)
   }
 
-  /// 存储…：保存面板（挂在分享面板上），默认文件名见 fileName
-  func save() async {
-    guard !saving, image != nil else { return }
+  /// 存储…：保存面板挂在分享面板所在的窗口上（window：「存储…」按钮所在的窗口），默认文件名见 fileName。
+  /// 弹面板前先把 PNG 拍下来：写进文件的就是点「存储…」时看到的那张
+  func save(in window: NSWindow?) async {
+    guard !saving, let png = pngData() else { return }
     saving = true
     defer { saving = false }
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.png]
     panel.nameFieldStringValue = fileName
     panel.canCreateDirectories = true
-    let ok = if let w = NSApp.keyWindow { await panel.beginSheetModal(for: w) == .OK } else { panel.runModal() == .OK }
+    let ok = if let w = window ?? NSApp.keyWindow { await panel.beginSheetModal(for: w) == .OK } else { panel.runModal() == .OK }
     guard ok, let url = panel.url else { return }
     do {
-      try write(to: url)
+      try png.write(to: url, options: .atomic)
       Log.info("分享图：存储 \(url.lastPathComponent)", "notes")
       toast("已存储图片")
     } catch {
@@ -219,15 +220,24 @@ final class ShareStore {
 
   /// 共享…：先把图片写成临时文件（隔空投送、邮件里有文件名），再弹系统的共享菜单
   func share(from view: NSView) {
-    let dir = FileManager.default.temporaryDirectory.appending(path: "Verso-share", directoryHint: .isDirectory)
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let url = dir.appending(path: fileName)
-    do {
-      try write(to: url)
-    } catch {
-      return toast("生成图片失败")
-    }
+    guard let url = try? writeShareFile() else { return toast("生成图片失败") }
     NSSharingServicePicker(items: [url]).show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+  }
+
+  /// 共享用的临时文件：每次写进 Verso-share 下新的子目录（文件名不变），上一次共享的接收方还在读旧文件时不会被覆盖；
+  /// 一小时前的子目录顺手删掉
+  func writeShareFile(root: URL = FileManager.default.temporaryDirectory.appending(path: "Verso-share", directoryHint: .isDirectory)) throws -> URL {
+    let fm = FileManager.default
+    let old = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    for dir in old {
+      let modified = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if modified < Date(timeIntervalSinceNow: -3600) { try? fm.removeItem(at: dir) }
+    }
+    let dir = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appending(path: fileName)
+    try write(to: url)
+    return url
   }
 }
 
@@ -235,15 +245,37 @@ final class ShareStore {
 enum ShareMeasure {
   /// 连读图卡片正文的宽度：540 − 两边 28 − 卡片内边距两边 26
   static let chainBodyWidth: CGFloat = ShareLayout.width - 28 * 2 - 26 * 2
+  /// 连读图正文字号（ChainShareTileView 的 ShareBody）
+  static let size: CGFloat = 15.5
 
   static func lines(_ paragraphs: [ShareParagraph]) -> Int {
-    paragraphs.reduce(0) { $0 + lines(ShareContent.plain($1), width: chainBodyWidth - CGFloat($1.indent) * 18) }
+    paragraphs.reduce(0) { $0 + lines($1, width: chainBodyWidth) }
   }
 
-  static func lines(_ text: String, width: CGFloat) -> Int {
-    let storage = NSTextStorage(string: text.isEmpty ? " " : text, attributes: [.font: NoteType.nsSerif(15.5)])
+  /// 一段的行数：扣掉与 ShareParagraphView 相同的缩进（列表层级、引用竖线、列表符号、代码块内边距），用同样的字体量
+  static func lines(_ p: ShareParagraph, width: CGFloat) -> Int {
+    var w = width - CGFloat(p.indent) * 18 - (p.quoted ? 14 : 0)
+    let font: NSFont
+    switch p.style {
+    case .body:
+      font = NoteType.nsSerif(size)
+    case .heading:
+      font = NoteType.nsSerif(size * 1.12, .bold)
+    case .item(let marker):
+      font = NoteType.nsSerif(size)
+      w -= ceil((marker as NSString).size(withAttributes: [.font: font]).width) + 8
+    case .code:
+      font = NSFont.monospacedSystemFont(ofSize: size * 0.8, weight: .regular)
+      w -= 20
+    }
+    return lines(ShareContent.plain(p), width: w, font: font)
+  }
+
+  static func lines(_ text: String, width: CGFloat, font: NSFont = NoteType.nsSerif(size)) -> Int {
+    let storage = NSTextStorage(string: text.isEmpty ? " " : text, attributes: [.font: font])
     let layout = NSLayoutManager()
-    let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+    // 宽度至少 1pt：嵌套极深时扣完缩进可能 ≤ 0，TextKit 会当成不换行
+    let container = NSTextContainer(size: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
     container.lineFragmentPadding = 0
     layout.addTextContainer(container)
     storage.addLayoutManager(layout)
