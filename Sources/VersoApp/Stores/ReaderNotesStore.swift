@@ -223,12 +223,14 @@ final class ReaderNotesStore {
     if ok { app?.show("已关联到『\(card.title)』") }
   }
 
-  /// 「写成卡片」：新摘录 + 新卡片 + 关联一个事务。撞名抛 DUPLICATE，由面板提示「已有同名卡片」
+  /// 「写成卡片」：新摘录 + 新卡片 + 关联一个事务。填了标题且撞名时抛 DUPLICATE，由面板提示「已有同名卡片」；没填标题按正文派生
   func writeCard(title: String, body: String) async throws(VersoError) {
     guard let service, !saving, let input = newExcerpt() else { return }
     saving = true
     defer { saving = false }
-    let detail = try await service.writeCard(from: input, title: title, body: body)
+    let detail = try await NotesStore.withCardTitle(title, body: body) { t throws(VersoError) in
+      try await service.writeCard(from: input, title: t, body: body)
+    }
     finishSelection()
     // 建好后切到笔记页的卡片分段，打开新卡片的编辑态，光标在正文末尾（N2-02）
     app?.openCardInNotes(detail.card.id, editing: true)
@@ -373,10 +375,12 @@ final class ReaderNotesStore {
     }
   }
 
-  /// 「+ 写成卡片」：已有摘录挂进新卡片
+  /// 「+ 写成卡片」：已有摘录挂进新卡片（没填标题按正文派生）
   func writeCardFromHighlight(title: String, body: String) async throws(VersoError) {
     guard let e = highlight, let service else { return }
-    let card = try await service.createCard(title: title, body: body, excerptId: e.id)
+    let card = try await NotesStore.withCardTitle(title, body: body) { t throws(VersoError) in
+      try await service.createCard(title: t, body: body, excerptId: e.id)
+    }
     highlightMode = .main
     highlightCardTitle = ""
     highlightCardBody = ""

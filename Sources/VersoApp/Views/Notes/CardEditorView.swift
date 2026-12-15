@@ -9,8 +9,7 @@ struct CardEditorView: View {
   let app: AppStore
   let detail: CardDetail
   @State private var completion = LinkCompletion()
-  /// 等着放焦点（新建卡片进标题；写成卡片、切到编辑、标题回车后进正文末尾），放好后置回 false
-  @State private var titleFocusPending = false
+  /// 等着放焦点（新建、写成卡片、切到编辑、标题回车后进正文末尾），放好后置回 false
   @State private var bodyFocusPending = false
   @Environment(\.colorScheme) private var scheme
 
@@ -22,7 +21,7 @@ struct CardEditorView: View {
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 0) {
           if notes.cardMode == .edit {
-            CardTitleField(notes: notes, focusPending: $titleFocusPending) { bodyFocusPending = true }
+            CardTitleField(notes: notes) { bodyFocusPending = true }
           } else {
             Text(notes.titleDraft)
               .font(.system(size: 26, weight: .semibold))
@@ -57,13 +56,9 @@ struct CardEditorView: View {
     .onChange(of: notes.pendingFocus) { _, _ in applyFocus() }
   }
 
-  /// 新建卡片进标题（全选），写成卡片、切到编辑进正文末尾
+  /// 新建、写成卡片、切到编辑：光标进正文末尾
   private func applyFocus() {
-    switch notes.takeFocus(for: detail.id) {
-    case .titleAll: titleFocusPending = true
-    case .bodyEnd: bodyFocusPending = true
-    case nil: break
-    }
+    if notes.takeFocus(for: detail.id) == .bodyEnd { bodyFocusPending = true }
   }
 }
 
@@ -97,16 +92,15 @@ private struct CardTopBar: View {
   }
 }
 
-/// 编辑态标题：大号无边框，淡虚线下边。失焦、回车时提交（回车后进正文）
+/// 编辑态标题：大号无边框，淡虚线下边。失焦、回车时提交（回车后进正文）；清空后提交 = 按正文第一句重新派生
 private struct CardTitleField: View {
   let notes: NotesStore
-  @Binding var focusPending: Bool
   let onSubmit: () -> Void
   @FocusState private var focused: Bool
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    TextField("卡片标题", text: Binding(get: { notes.titleDraft }, set: { notes.titleEdited($0) }), prompt: Text("卡片标题"))
+    TextField("卡片标题", text: Binding(get: { notes.titleDraft }, set: { notes.titleEdited($0) }), prompt: Text("不填就取正文第一句"))
       .labelsHidden()
       .textFieldStyle(.plain)
       .font(.system(size: 26, weight: .semibold))
@@ -120,20 +114,10 @@ private struct CardTitleField: View {
         }
       }
       .onChange(of: focused) { _, now in if !now { Task { await notes.commitTitle() } } }
-      .onChange(of: focusPending) { _, _ in takeFocus() }
-      .onAppear { DispatchQueue.main.async { takeFocus() } }
       .padding(.bottom, 4)
       .overlay(alignment: .bottom) {
         Line().stroke(VersoPalette.line(scheme == .dark), style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
       }
-  }
-}
-
-extension CardTitleField {
-  private func takeFocus() {
-    guard focusPending else { return }
-    focusPending = false
-    focused = true
   }
 }
 

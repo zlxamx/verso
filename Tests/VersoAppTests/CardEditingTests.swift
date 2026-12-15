@@ -19,14 +19,14 @@ struct CardEditingTests {
 
   // MARK: - N2-01
 
-  @Test func newCardGetsUniqueUntitledTitleAndOpensInEditWithTitleFocus() async throws {
+  @Test func newCardGetsUniqueUntitledTitleAndOpensInEditWithBodyFocus() async throws {
     let (store, svc) = makeStore()
     await store.newCard()
     #expect(store.segment == .cards)
     #expect(store.cardMode == .edit)
     #expect(store.titleDraft == "未命名卡片")
     let first = try #require(store.selectedId)
-    #expect(store.takeFocus(for: first) == .titleAll)
+    #expect(store.takeFocus(for: first) == .bodyEnd)
     #expect(store.takeFocus(for: first) == nil, "焦点请求只给一次")
     await store.newCard()
     #expect(store.titleDraft == "未命名卡片 2")
@@ -94,10 +94,10 @@ struct CardEditingTests {
     #expect(await svc.cardsById[id]?.title == "新名字")
     #expect(store.titleDraft == "新名字")
     #expect(store.cards.first { $0.id == id }?.title == "新名字", "列表跟着改名")
-    store.titleEdited("")
+    store.titleEdited("有[括号]")
     await store.setCardMode(.preview)
     #expect(store.cardMode == .edit, "标题不合规时留在编辑态")
-    #expect(store.titleProblem == .invalid("卡片标题不能为空。"))
+    #expect(store.titleProblem == .invalid("卡片标题不能包含 [ 或 ]。"))
   }
 
   @Test func leavingCardDropsFailedRenameButKeepsPendingBody() async throws {

@@ -135,7 +135,7 @@ struct ThoughtPanel: View {
   private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// 「写成卡片」/「新建卡片」：标题 + 用自己的话写几句（+ 附带摘录）。撞名时提示「已有同名卡片」并能打开它
+/// 「写成卡片」/「新建卡片」：标题（可不填，不填就取正文第一句）+ 用自己的话写几句（+ 附带摘录）。填的标题撞名时提示「已有同名卡片」并能打开它
 struct WriteCardPanel: View {
   @State private var localTitle: String
   @State private var localBody: String
@@ -175,13 +175,13 @@ struct WriteCardPanel: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      PanelLabel(text: "卡片标题")
+      PanelLabel(text: "卡片标题（可不填）")
       titleField
       problemLine
       PanelLabel(text: "用自己的话写几句").padding(.top, 4)
       NoteTextEditor(text: bodyBinding, minLines: 3, focus: $bodyFocused)
       if let quote, !quote.isEmpty { attachedQuote(quote) }
-      PanelFooter(hint: "⌘↩ 创建 · Esc 取消", action: "创建卡片", enabled: !trimmedTitle.isEmpty, busy: busy, run: create)
+      PanelFooter(hint: "⌘↩ 创建 · Esc 取消", action: "创建卡片", busy: busy, run: create)
         .padding(.top, 4)
     }
     .frame(width: 356)
@@ -196,7 +196,7 @@ struct WriteCardPanel: View {
   }
 
   private var titleField: some View {
-    TextField("卡片标题", text: titleBinding, prompt: Text("一句话说清这个想法"))
+    TextField("卡片标题", text: titleBinding, prompt: Text("不填就取正文第一句"))
       .labelsHidden()
       .textFieldStyle(.plain)
       .font(.system(size: 14, weight: .semibold))
@@ -249,16 +249,17 @@ struct WriteCardPanel: View {
     }
   }
 
+  /// 标题为空也能创建（按正文派生，撞名自动加序号）；「已有同名卡片」只在自己填了标题时出现
   private func create() {
     let t = trimmedTitle
-    guard !t.isEmpty, !busy else { return }
+    guard !busy else { return }
     busy = true
     Task {
       defer { busy = false }
       do throws(VersoError) {
         try await onCreate(t, bodyBinding.wrappedValue)
       } catch {
-        if error.code == .duplicate { duplicateOf = t } else { self.error = error.message }
+        if error.code == .duplicate, !t.isEmpty { duplicateOf = t } else { self.error = error.message }
       }
     }
   }
