@@ -154,7 +154,7 @@ enum SmokeCards {
     pass("划词浮层写成卡片：切到卡片分段、编辑态、光标在正文末尾")
 
     // 待整理顶栏「写成卡片」
-    guard let e2 = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 待整理里的一句"), note: "SC 想法")) else {
+    guard let e2 = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 待整理里的一句"), note: "SC 待整理的想法")) else {
       return fail("建摘录失败")
     }
     await notes.setSegment(.inbox)
@@ -164,11 +164,14 @@ enum SmokeCards {
       return fail("待整理写成卡片失败：\(error.message)")
     }
     if let failure = await expectEditingAtBodyEnd(app, title: prefix + "从待整理") { return fail("待整理写成卡片后：" + failure) }
-    pass("待整理顶栏写成卡片（标题不填，取正文第一句）：同上")
+    // N6-02 搬家：写成卡片后摘录上的想法清空
+    if (try? await svc.excerpt(e2.id))?.note != "" { return fail("待整理写成卡片后摘录的想法没清空") }
+    pass("待整理顶栏写成卡片（标题不填，取正文第一句）：同上，摘录想法清空")
 
     // 卡片里「+ 关联已有摘录」：按关联时间排在后面
     guard let cardId = notes.selectedId, let first = notes.cardDetail?.excerpts.first else { return fail("卡片里没有摘录") }
-    guard let other = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 另一篇的印证"))) else {
+    // 关联（不是写成卡片）的摘录想法留在摘录上：下面按它搜卡片
+    guard let other = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 另一篇的印证"), note: "SC 想法")) else {
       return fail("建第二条摘录失败")
     }
     let candidates = await notes.searchExcerptsForCard("SC 另一篇")

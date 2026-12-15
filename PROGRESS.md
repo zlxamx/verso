@@ -1151,6 +1151,7 @@ macos/Scripts/s5-perf-check.sh
 - 服务层新增 `NoteService.writeCard(fromExcerpt:title:body:)`：建卡片 + 挂上摘录（变已整理）+ 清空摘录的想法，一个事务；撞名、摘录不存在、关联失败整体回滚（想法、状态都不变）。`createCard(excerptId:)` 不动（关联已有卡片、smoke 造数据仍用它）。没有加迁移。
 - 四个入口：待整理顶栏（`NotesStore.writeCard(from:)`，关联选择器最后一行「以「词」为标题写成卡片」也走这里）、高亮面板（`ReaderNotesStore.writeCardFromHighlight`，面板里的选择器最后一行同样）改调新方法；划词浮层建的是新摘录，`newExcerpt()` 的 note 本来就是空串（想法只进卡片正文），没改，smoke 补了核对。
 - **防抖竞态**：建卡片之前先 `AppStore.settleThoughtSaves()`——笔记页、高亮面板、本文笔记抽屉三个 `noteSaver` 都 `settle()`（排队的立即存、再等正在写的写完），之后在事务里清空；建好后 `AppStore.thoughtMoved(id)`：三处的想法草稿 / 想法框清空并作废排队的保存，摘录列表行、抽屉行里的想法清空，阅读页重画高亮（「有想法」小点消失）。写失败（如撞名）时想法已经存好，不丢。
+- `smoke-cards` 原来用「待整理写成卡片的那条摘录的想法」核对「按摘录想法能搜到卡片」，搬家以后那条想法清空了：改成核对写成卡片后摘录想法为空，搜索改用另一条**关联**（不是写成卡片）进来的摘录的想法。
 - 测试：`ThoughtMoveTests`——排队中的保存、**正在写的慢保存**（FakeNoteService 写入延迟，yield 循环等它真的开始写）都不会在清空后写回（去掉 settle 后这两条会失败，已验证）；想法为空照常写；撞名时想法保留；高亮面板入口；`thoughtMoved` 只动那一条。
 
 **N6-03 右键菜单**
