@@ -61,11 +61,14 @@ struct MainView: View {
   /// 侧栏右边的栏：笔记页 / 速览 / 列表 + 正文
   @ViewBuilder private var contentColumns: some View {
     if app.selection == .notes {
-      NotesListColumn(app: app)
-        .frame(width: listWidth)
-      ColumnResizer(
-        width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
-      )
+      // 连读是沉浸式长文：收起中栏，把宽度留给路线和正文
+      if !(app.notes.segment == .cards && app.notes.chain != nil) {
+        NotesListColumn(app: app)
+          .frame(width: listWidth)
+        ColumnResizer(
+          width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
+        )
+      }
       NoteDetailColumn(app: app)
         .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
     } else if app.skimMode {
