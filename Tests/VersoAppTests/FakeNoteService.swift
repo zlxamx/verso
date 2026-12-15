@@ -121,6 +121,14 @@ actor FakeNoteService: NoteService {
     return try await card(c.id)
   }
 
+  func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card {
+    guard excerptsById[excerptId] != nil else { throw VersoError(.validation, "摘录不存在") }
+    let c = try await createCard(title: title, body: body, excerptId: excerptId)
+    calls.append("writeCard(fromExcerpt:)")
+    excerptsById[excerptId]?.note = ""
+    return c
+  }
+
   func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card {
     calls.append("saveCard")
     await slowWrite()

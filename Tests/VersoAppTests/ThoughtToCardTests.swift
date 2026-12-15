@@ -1,4 +1,4 @@
-// 想法升级为卡片：写成卡片时把已写的想法带过去当正文，摘录上的想法保留
+// 想法升级为卡片：写成卡片时把已写的想法带过去当正文（建成后摘录上的想法清空，见 ThoughtMoveTests）
 
 import Foundation
 import Testing

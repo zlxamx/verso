@@ -168,6 +168,17 @@ final class ArticleNotesStore {
     noteSaver.schedule { [weak self] in await self?.saveNote(id, text) }
   }
 
+  /// 这条摘录的想法已经搬进卡片（§4.11，库里已清空）：草稿和列表跟着清空，排队的保存作废
+  func thoughtMoved(_ excerptId: Int64) {
+    if noteDraftId == excerptId {
+      noteSaver.cancel()
+      noteDraft = ""
+    }
+    guard let i = excerpts.firstIndex(where: { $0.id == excerptId }) else { return }
+    excerpts[i].note = ""
+    rebuildRows()
+  }
+
   private func saveNote(_ id: Int64, _ text: String) async {
     noteSavesInFlight += 1
     defer { noteSavesInFlight -= 1 }

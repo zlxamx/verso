@@ -313,7 +313,7 @@ final class ReaderNotesStore {
     if m == .main {
       highlightPickerQuery = ""
     }
-    // 从已有高亮写成卡片：这条摘录的想法带过去当正文（摘录上的想法保留）
+    // 从已有高亮写成卡片：这条摘录的想法带过去当正文（卡片建成后摘录上的想法清空，§4.11）
     if m == .writeCard, highlightCardBody.isEmpty { highlightCardBody = NotesStore.cardBodySeed(highlightNote) }
     highlightMode = m
   }
@@ -383,17 +383,28 @@ final class ReaderNotesStore {
     }
   }
 
-  /// 「+ 写成卡片」：已有摘录挂进新卡片（没填标题按正文派生）
+  /// 「+ 写成卡片」：已有摘录挂进新卡片（没填标题按正文派生）。§4.11 搬家：正文框预填的是这条的想法，
+  /// 建卡片、挂上、清空摘录的想法一个事务；之前先把排队的想法存掉、等正在写的写完，免得清空后又被旧内容写回去
   func writeCardFromHighlight(title: String, body: String) async throws(VersoError) {
     guard let e = highlight, let service else { return }
+    if let app { await app.settleThoughtSaves() } else { await noteSaver.settle() }
     let card = try await NotesStore.withCardTitle(title, body: body) { t throws(VersoError) in
-      try await service.createCard(title: t, body: body, excerptId: e.id)
+      try await service.writeCard(fromExcerpt: e.id, title: t, body: body)
     }
+    if let app { app.thoughtMoved(e.id) } else { thoughtMoved(e.id) }
     highlightMode = .main
     highlightCardTitle = ""
     highlightCardBody = ""
     closeHighlightPanel()
     app?.openCardInNotes(card.id, editing: true)
+  }
+
+  /// 这条摘录的想法已经搬进卡片（§4.11，库里已清空）：面板开着就清空想法框，排队的保存作废
+  func thoughtMoved(_ excerptId: Int64) {
+    guard highlight?.id == excerptId else { return }
+    noteSaver.cancel()
+    highlight?.note = ""
+    highlightNote = ""
   }
 
   func openHighlightCard(_ card: CardRef) {

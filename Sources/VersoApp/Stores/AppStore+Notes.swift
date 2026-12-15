@@ -59,6 +59,22 @@ extension AppStore {
     await articleNotes.flushBeforeQuit()
   }
 
+  /// §4.11 写成卡片 = 搬家：建卡片之前，笔记页、高亮面板、本文笔记抽屉三处排队的想法存掉，并等正在写的写完
+  /// （之后清空想法，不会再有旧内容写回去）
+  func settleThoughtSaves() async {
+    await notes.noteSaver.settle()
+    await readerNotes.noteSaver.settle()
+    await articleNotes.noteSaver.settle()
+  }
+
+  /// 摘录的想法已经搬进卡片：三处的想法草稿 / 想法框跟着清空，阅读页重画高亮（去掉「有想法」小点）
+  func thoughtMoved(_ excerptId: Int64) {
+    notes.thoughtMoved(excerptId)
+    readerNotes.thoughtMoved(excerptId)
+    articleNotes.thoughtMoved(excerptId)
+    Task { await reader.refreshHighlights() }
+  }
+
   /// ⇧⌘N 新建卡片：任何页面都可用，切到笔记页并进入编辑态（§4.4）
   func newCard() {
     select(.notes)

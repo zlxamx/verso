@@ -179,6 +179,56 @@ struct NoteServiceTests {
     #expect(try await env.count("cards") == 1)
   }
 
+  // MARK: - N6-02：已有摘录写成卡片 = 搬家
+
+  @Test("N6-02：已有摘录写成卡片：建卡片、挂上、标为已整理、清空想法，一个事务")
+  func writeCardFromExcerptMovesThought() async throws {
+    let env = try await Env()
+    let e = try await env.excerpt("复利是世界第八大奇迹", note: "长期主义的底层")
+    let card = try await env.notes.writeCard(fromExcerpt: e.id, title: "复利", body: "长期主义的底层")
+    #expect(card.title == "复利" && card.body == "长期主义的底层")
+    let after = try await env.notes.excerpt(e.id)
+    #expect(after.note == "")
+    #expect(after.status == .archived)
+    #expect(after.cards == [CardRef(id: card.id, title: "复利")])
+    #expect(after.updatedAt > e.updatedAt)
+    let detail = try await env.notes.card(card.id)
+    #expect(detail.excerpts.map(\.id) == [e.id])
+    #expect(try await env.notes.totals() == NoteTotals(inbox: 0, cards: 1, excerpts: 1))
+    // 想法搬进了卡片：按想法搜摘录搜不到了，搜卡片能搜到
+    #expect(titles(try await env.notes.search(.excerpts, "底层")).isEmpty)
+    #expect(titles(try await env.notes.search(.cards, "底层")) == ["复利"])
+  }
+
+  @Test("N6-02：想法为空照常写成卡片；已整理的摘录也能写成卡片")
+  func writeCardFromExcerptWithoutThought() async throws {
+    let env = try await Env()
+    let e = try await env.excerpt("一句话")
+    _ = try await env.notes.updateExcerpt(e.id, ExcerptPatch(status: .archived))
+    let card = try await env.notes.writeCard(fromExcerpt: e.id, title: "  一句  ", body: "")
+    #expect(card.title == "一句")
+    let after = try await env.notes.excerpt(e.id)
+    #expect(after.note == "" && after.status == .archived && after.cards.map(\.id) == [card.id])
+  }
+
+  @Test("N6-02：撞名、摘录不存在、关联那一步失败都整体回滚：想法、状态、卡片都不变")
+  func writeCardFromExcerptRollback() async throws {
+    let env = try await Env()
+    _ = try await env.card("已有")
+    let e = try await env.excerpt("一句话", note: "我的想法")
+    await expectError(.duplicate) { _ = try await env.notes.writeCard(fromExcerpt: e.id, title: "已有", body: "我的想法") }
+    await expectError(.validation) { _ = try await env.notes.writeCard(fromExcerpt: e.id, title: "  ", body: "") }
+    await expectError(.validation) { _ = try await env.notes.writeCard(fromExcerpt: 424_242, title: "孤卡", body: "") }
+    try await env.db.writer.write {
+      try $0.execute(sql: "CREATE TEMP TRIGGER boom BEFORE INSERT ON card_excerpts BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    }
+    await expectError(.internal) { _ = try await env.notes.writeCard(fromExcerpt: e.id, title: "新卡", body: "我的想法") }
+    let after = try await env.notes.excerpt(e.id)
+    #expect(after.note == "我的想法" && after.status == .inbox && after.cards.isEmpty)
+    #expect(try await env.count("cards") == 1)
+    #expect(try await env.count("card_excerpts") == 0)
+  }
+
   // MARK: - 验收 4：标题规则
 
   @Test("N1-01：同名卡片（含大小写不同、首尾空白）建不出来；标题含 [ 或 ]、为空被拒绝")

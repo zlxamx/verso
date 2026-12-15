@@ -152,6 +152,9 @@ public protocol NoteService: Sendable {
   func createCard(title: String, body: String, excerptId: Int64?) async throws(VersoError) -> Card
   /// 「写成卡片」：新摘录 + 新卡片 + 关联，一个事务
   func writeCard(from excerpt: NewExcerpt, title: String, body: String) async throws(VersoError) -> CardDetail
+  /// 已有摘录「写成卡片」（§4.11 搬家，不复制）：新卡片 + 关联（摘录变已整理）+ 清空摘录的想法，一个事务。
+  /// 想法由调用方预填进 body；撞名 → DUPLICATE，摘录不存在 → VALIDATION，都不留半截
+  func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card
   /// 保存标题与正文：重写本卡双链；改名时把引用处的 [[旧标题]] 换成新标题；让别处悬空的 [[新标题]] 生效
   func saveCard(_ id: Int64, title: String, body: String) async throws(VersoError) -> Card
   /// 摘录保留；别的卡片正文不动（指向它的 [[链接]] 变成悬空）
