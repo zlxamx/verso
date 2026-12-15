@@ -1081,3 +1081,41 @@ macos/Scripts/s5-perf-check.sh
 - 连读页「当前读到的那张」：规则有单元测试，真实界面里滚到底、点路线最后几张的高亮没有用鼠标点过（smoke 不滚动）。
 - 标题框改成多行后：鼠标点、输入法组字、⌥↩（多行 `TextField` 的换行键，这里会被换成空格）没有在真实界面里试过；粘贴多行文字只在代码里处理了。
 - 「解除关联」悬停态、VoiceOver 下的可达性没有实测。
+
+## N5-01 / N5-02 分享为图片（2026-12-15）
+
+**自查**：`make build`、`make test`（VersoAppTests 141 条，新增 `ShareContentTests` 15 条、`ShareStoreTests` 6 条；其余目标不变）、`make test-js`（40 条）全过；`smoke-share`（新增，7 项）、`smoke-cards`（18 项）、`smoke-chain`（11 项）、`smoke-notes`（9 项）在工作树的 `.local/work.db` 上通过。用户的开发版开着，smoke 照上次的办法：`make app` 的包拷到 `build/smoke-app/`、Bundle ID 改成 `local.verso.reader.smoketest`、ad-hoc 重签，带 `VERSO_NO_KEYCHAIN=1` 和 Makefile 里同样的环境变量直接执行，跑完删掉拷贝。导出的图和两种面板截图在 `build/smoke-share/`，已拷到主仓库 `docs/design/notes/previews/impl-share-*.png` 与设计稿对照。设计方案新增 §4.9。
+
+**N5-01 单张分享**（摘录、卡片）
+- 纯函数 `VersoModels/ShareImage.swift`：选项（`ShareLook` / `ShareSize` / `ShareToggle` / `ShareOptions`）、配色（照抄设计稿）、`ShareLayout`（每种内容有哪些样式和开关、默认尺寸、记住的样式在卡片上没有时退回纸张、尺寸说明、默认文件名）、`ShareContent`（摘录图 / 卡片图里放什么：想法为空时不放色线和想法、译文只在原文和译文都有且打开时放、出处的两种写法、卡片正文按 Markdown 块拍平，双链换成下划线标记，行内代码原样）。
+- 视图 `Views/Share/ShareImageViews.swift`：540pt 宽、ImageRenderer 2× 输出 1080 像素。CSS 的 line-height 换成 SwiftUI 行距、上下各补半份；设计稿上下留白 `flex .7 : 1` 用一个按权重分剩余高度的 `Layout`（`WeightedColumn`）。
+- 面板 `Views/Share/SharePanel.swift`（sheet，920 × 760）+ `Stores/ShareStore.swift`：预览就是导出的那张图（选项一改就重画，长图在框里滚动）；拷贝写 `public.png` + TIFF；存储用 NSSavePanel（挂在分享面板上）；共享先写临时文件再弹 NSSharingServicePicker。⌘C（拷贝按钮的快捷键）、Esc（关闭按钮的 cancelAction）。
+- 入口：卡片顶栏（先存掉正在编辑的标题和正文，再从库里读一遍；`NotesStore+Share.swift`）、待整理 / 摘录详情顶栏（想法取还没存的草稿）、阅读页高亮面板右下「分享为图片」（收起面板，想法取面板里正在写的）。
+- **同图标的处理**：卡片顶栏原有「导出 Markdown…」用的就是 `square.and.arrow.up`。分享照要求用 `square.and.arrow.up`，导出 Markdown 改成 `arrow.up.doc`（「导出成文件」，2019 年起就有，macOS 14 可用）。帮助文字不变。
+
+**N5-02 连读分享**
+- `ShareContent.chain`：每张「k / N」；下一张的 `via` 不是上一张时连接处写「承接自『via 的标题』」，否则「↓」；节选时正文超过 3 行的淡出（行数由调用方量：界面层用 TextKit 按图片里的字体和宽度量，`ShareMeasure`；测试传假的）；「写于 X 至 Y」跨年时两头补年份。
+- `ChainSection` 多带 `viaId`、`createdAt`（只加字段，连读的展开、保存流程没动）。连读页顶栏右侧加分享按钮。N = 当前已经展开的张数（图片里的「k / N」也按这个数），要更多先「继续展开」。
+
+**自己决定的事**（设计稿没覆盖的）
+- 面板用 sheet（macOS 的模态面板）而不是稿子上的居中浮层加暗色遮罩：Esc、⌘C 只作用于面板，连读页自己的 Esc（退出连读）不会被一起触发。主窗口的提示条被面板挡住，面板开着时在面板底部也显示（「已拷贝图片」）。拷贝后面板不关，可以接着换样式再拷。
+- 「我的想法」开关在想法为空时、「译文」开关在没有译文（或只划在译文上，译文就是主引文）时变灰不可点；卡片的「来源」开关控制附带摘录的出处行。
+- 卡片图和连读图里附的摘录用原文（只划在译文上时用译文），不附译文。
+- 摘录色：黄色照抄稿子（底 #F6E7A6），绿 / 蓝 / 粉按同样的明度关系配了底色、墨色和细线色。
+- 固定尺寸（竖版、方形）装不下时依次把字号缩到 0.88 / 0.76 / 0.66 / 0.6，最后一档再限制行数（原文 8 行、想法 6 行、译文 3 行）；卡片缩到 0.66 还装不下就截掉底部。
+- 卡片正文里的标题、列表、引用、代码块、表格：标题加粗略大，列表带圆点或序号，引用左边一条淡线，代码块等宽字浅底，表格按行写成文字，分隔线不画。普通 Markdown 链接只留文字（不加下划线）。
+- 「写于 X 至 Y」只在跨年时写年份（按任务说明），同一年但不是今年的也不写；同一天只写一个日期。日期和「至」之间加空格（「11 月 20 日至 12 月 11 日」）。
+- 默认文件名取前 20 个字，文件名不能用的字符换成全角（同导出 Markdown 的规则），空的叫「Verso.png」。
+- 记住的偏好：单张的样式共用一个键（卡片上记着「摘录色」时退回纸张）、尺寸按摘录 / 卡片分开记；连读另记样式和「节选 / 全文」。开关不记。
+- 节选的「前几行」= 3 行（稿子 max-height 86px = 15.5px × 1.85 × 3），淡出从 55% 处开始（照稿子）。
+
+**坑**
+- **自定义 `Shape`、`Layout`、`LayoutValueKey` 在 App 目标里要写 `nonisolated`**（默认主线程隔离，坑 16 的同类），否则「conformance crosses into main actor-isolated code」编译不过。
+- **`ChainSection` 的成员初始化器按声明顺序传参**：新字段要加在最后并给默认值，已有的构造调用才不用改顺序。
+
+**没能验证的**
+- 真的粘进微信（只核对了剪贴板里同时有 `public.png` 和 TIFF、像素宽 1080）。
+- 「存储…」「共享…」两个系统面板没有在 smoke 里弹出（要用户点）；smoke 直接调 `write(to:)` 写 PNG。
+- 真实窗口里鼠标点选项、按钮的手感；⌘C / Esc 是 smoke 给分享面板窗口发合成的按键事件验证的。
+- smoke 里的卡片都是同一天建的，连读图的副标题是「写于 12 月 15 日」；跨年等日期写法只有单元测试。
+- macOS 14 上的效果（本机 macOS 27）：ImageRenderer、`Text.LineStyle` 下划线颜色都是 macOS 13 / 12 起的 API。
