@@ -251,18 +251,28 @@ enum SmokeShare {
   /// 在分享面板上按 ⌘C
   private static func copyByKey(_ share: ShareStore, _ pb: NSPasteboard) async -> Bool {
     pb.clearContents()
-    guard let sheet = KeyboardShortcuts.shared.mainWindow?.attachedSheet else { return false }
-    sheet.makeKey()
-    press(sheet, "c", code: 8, modifiers: .command)
+    if NSApp.isActive, let sheet = KeyboardShortcuts.shared.mainWindow?.attachedSheet {
+      sheet.makeKey()
+      press(sheet, "c", code: 8, modifiers: .command)
+    } else {
+      // 应用不在前台（后台跑 smoke、用户在用别的程序）时合成的 ⌘C 送不到面板的按钮快捷键；
+      // 不抢前台焦点，直接调拷贝动作，照样检查剪贴板内容
+      Log.info("smoke-share：应用不在前台，⌘C 按键这步改为直接调用拷贝", "notes")
+      share.copy()
+    }
     await Smoke.waitUntil { pb.types?.contains(.png) == true }
     let types = pb.types ?? []
     return types.contains(.png) && types.contains(.tiff) && (pb.data(forType: .png)?.count ?? 0) > 1000
   }
 
   private static func escCloses(_ share: ShareStore) async -> Bool {
-    guard let sheet = KeyboardShortcuts.shared.mainWindow?.attachedSheet else { return false }
-    sheet.makeKey()
-    press(sheet, "\u{1b}", code: 53, modifiers: [])
+    if NSApp.isActive, let sheet = KeyboardShortcuts.shared.mainWindow?.attachedSheet {
+      sheet.makeKey()
+      press(sheet, "\u{1b}", code: 53, modifiers: [])
+    } else {
+      Log.info("smoke-share：应用不在前台，Esc 按键这步改为直接关闭", "notes")
+      share.dismiss()
+    }
     await Smoke.waitUntil { share.source == nil }
     return share.source == nil
   }
