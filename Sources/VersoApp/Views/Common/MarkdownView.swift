@@ -42,17 +42,27 @@ struct MarkdownStyle: Equatable, Sendable {
   var links: [CardRef]? = nil
   var linkColor: Color? = nil
   var danglingColor: Color? = nil
+  /// 正文排版的标题用衬线体（卡片）
+  var serifHeadings = false
+  var codeSize: CGFloat = 11.5
 
-  /// 卡片预览：15pt 正文、行距约 1.8（视觉稿 Notes.dc.html 的 card 场景）
+  /// 卡片预览（改版稿 NotesV2.dc.html）：17pt 衬线正文、行高约 1.8，段距与编辑器里一个空行一样高（切换编辑 / 预览不跳）
   static func card(links: [CardRef], ink: Color, link: Color, dangling: Color) -> MarkdownStyle {
     MarkdownStyle(
-      bodyFont: .system(size: 15), bodyColor: ink, lineSpacing: 9, blockSpacing: 10, largeHeadings: true, links: links,
-      linkColor: link, danglingColor: dangling)
+      bodyFont: NoteType.serif(NoteType.bodySize), bodyColor: ink, lineSpacing: NoteType.bodyLineSpacing, blockSpacing: NoteType.paragraphGap,
+      largeHeadings: true, links: links, linkColor: link, danglingColor: dangling, serifHeadings: true, codeSize: 15)
   }
 
   var bodyStyle: AnyShapeStyle { bodyColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary) }
 
   func headingFont(_ level: Int) -> Font {
+    if serifHeadings {
+      switch level {
+      case 1: return NoteType.serif(22, .semibold)
+      case 2: return NoteType.serif(19, .semibold)
+      default: return NoteType.serif(17, .semibold)
+      }
+    }
     if largeHeadings {
       switch level {
       case 1: return .system(size: 20, weight: .semibold)
@@ -318,7 +328,7 @@ private struct MarkdownInlineText: View {
     }
     for run in attr.runs {
       if let intent = run.inlinePresentationIntent, intent.contains(.code) {
-        attr[run.range].font = .system(size: 11.5, design: .monospaced)
+        attr[run.range].font = .system(size: style.codeSize, design: .monospaced)
         attr[run.range].backgroundColor = Color.primary.opacity(0.07)
       }
       // 双链：能解析的用强调色，悬空的用淡色（都可点）

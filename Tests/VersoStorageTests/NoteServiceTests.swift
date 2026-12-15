@@ -434,6 +434,44 @@ struct NoteServiceTests {
     #expect(try await env.notes.cards().first?.bodyPreview == "第一行\n第二行")
   }
 
+  // MARK: - 连读（N4-02）
+
+  @Test("allCards 给出全部卡片的完整正文，按 id 先后")
+  func allCardsFullBodies() async throws {
+    let env = try await Env()
+    let long = String(repeating: "很长的正文。", count: 200) + "[[B]]"
+    let a = try await env.card("A", long)
+    let b = try await env.card("B", "第二张")
+    let all = try await env.notes.allCards()
+    #expect(all.map(\.id) == [a.id, b.id])
+    #expect(all.first?.body == long)
+    #expect(all.map(\.title) == ["A", "B"])
+  }
+
+  @Test("cards(ids:) 按给定顺序返回详情（含摘录、出链），不存在的跳过")
+  func cardsByIds() async throws {
+    let env = try await Env()
+    let e = try await env.excerpt("一句话")
+    let a = try await env.card("A", "[[B]]", excerpt: e.id)
+    let b = try await env.card("B")
+    let got = try await env.notes.cards(ids: [b.id, 9_999, a.id])
+    #expect(got.map(\.id) == [b.id, a.id])
+    #expect(got.last?.excerpts.map(\.id) == [e.id])
+    #expect(got.last?.links.map(\.title) == ["B"])
+    #expect(try await env.notes.cards(ids: []).isEmpty)
+  }
+
+  @Test("按库里的正文展开连读：顺序与 CardChain 一致，悬空链接跳过")
+  func chainFromStorage() async throws {
+    let env = try await Env()
+    let a = try await env.card("A", "先 [[B]]，再 [[还没有]]，最后 [[c]]")
+    let b = try await env.card("B", "[[A]] 和 [[C]]")
+    let c = try await env.card("C")
+    let walk = CardChain.start(a.id, links: CardChain.links(of: try await env.notes.allCards()))
+    #expect(walk.steps.map(\.cardId) == [a.id, b.id, c.id])
+    #expect(walk.steps.map(\.via) == [nil, a.id, b.id])
+  }
+
   // MARK: - 观察
 
   @Test("任何笔记写入提交后都推送一次（改想法这类不改变总数的也推）")

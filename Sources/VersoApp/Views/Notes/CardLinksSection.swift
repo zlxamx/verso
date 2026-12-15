@@ -1,28 +1,9 @@
-// 卡片底部的连接区（§4.3「卡片笔记法的灵魂」，N2-02 / N2-03）：
-// 「摘录 · N」按关联时间排列（来源与日期、原文（有译文可展开）、想法、跳回原文、解除关联），标题右侧「+ 关联已有摘录」选择器，
-// 0 条时一行引导（§4.6）；「反向链接 · N」0 条时整节隐藏，点击直达并进返回栈。
+// 卡片底部的连接区（§4.3「卡片笔记法的灵魂」，N2-02 / N2-03；N4-01 按改版稿重排）：
+// 「摘录 · N」按关联时间排列（竖线 + 衬线引文 + 译文 + 想法 + 来源，点来源跳回原文，悬停出现「解除关联」），标题右侧「+ 关联已有摘录」选择器，
+// 0 条时一行引导（§4.6）；「被引用 · N」（原「反向链接」）0 条时整节隐藏，点击直达并进返回栈。
 
 import SwiftUI
 import VersoModels
-
-/// 小节标题 + 底部分隔线（右侧可放一个按钮）
-private struct SectionHeader<Trailing: View>: View {
-  let title: String
-  @ViewBuilder var trailing: Trailing
-  @Environment(\.colorScheme) private var scheme
-
-  var body: some View {
-    HStack {
-      Text(title)
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(VersoPalette.muted(scheme == .dark))
-      Spacer()
-      trailing
-    }
-    .padding(.bottom, 8)
-    .overlay(alignment: .bottom) { Rectangle().fill(VersoPalette.line(scheme == .dark)).frame(height: 1) }
-  }
-}
 
 /// 摘录 · N：按关联时间排列；0 条时仍显示标题、「+ 关联已有摘录」和一行引导
 struct CardExcerptsSection: View {
@@ -35,7 +16,9 @@ struct CardExcerptsSection: View {
   var body: some View {
     let dark = scheme == .dark
     VStack(alignment: .leading, spacing: 0) {
-      SectionHeader(title: "摘录 · \(detail.excerpts.count)") {
+      HStack {
+        NoteSectionLabel("摘录 · \(detail.excerpts.count)")
+        Spacer()
         Button("+ 关联已有摘录") { picking = true }
           .buttonStyle(.plain)
           .font(.system(size: 12))
@@ -51,74 +34,44 @@ struct CardExcerptsSection: View {
       if detail.excerpts.isEmpty {
         Text("读到能印证它的句子时，用「关联卡片」挂过来。")
           .font(.system(size: 13))
-          .foregroundStyle(VersoPalette.faint(dark))
-          .padding(.vertical, 14)
+          .foregroundStyle(NoteColors.faint(dark))
+          .padding(.top, 10)
       }
       ForEach(detail.excerpts) { e in
-        CardExcerptRow(app: app, excerpt: e, card: CardRef(id: detail.card.id, title: detail.card.title))
+        CardExcerptRow(app: app, excerpt: e, card: CardRef(id: detail.card.id, title: detail.card.title)).padding(.top, 14)
       }
     }
   }
 }
 
+/// 卡片底部的一条摘录：竖线 + 衬线引文 + 译文 + 想法 + 来源（点击跳回原文），悬停时右侧出现「解除关联」
 private struct CardExcerptRow: View {
   let app: AppStore
   let excerpt: Excerpt
   let card: CardRef
-  @State private var showsTranslation = false
+  @State private var hovered = false
   @Environment(\.colorScheme) private var scheme
-  @Environment(\.versoAccent) private var accent
-
-  /// 原文和译文都有时可以展开译文
-  private var translation: String? {
-    guard !excerpt.anchor.quoteText.isEmpty, let t = excerpt.quoteTranslated, !t.isEmpty else { return nil }
-    return t
-  }
 
   var body: some View {
-    let dark = scheme == .dark
     let jump = NotesStore.sourceJump(excerpt)
-    let quote = excerpt.anchor.quoteText.isEmpty ? (excerpt.quoteTranslated ?? "") : excerpt.anchor.quoteText
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 10) {
-        ExcerptSourceLine(app: app, excerpt: excerpt, iconSize: 14, titleIsLink: false)
-        Spacer(minLength: 8)
-        if translation != nil {
-          Button(showsTranslation ? "收起译文" : "译文") { showsTranslation.toggle() }
-            .buttonStyle(.plain)
-            .foregroundStyle(VersoPalette.faint(dark))
-        }
-        Button(jump.isBrowser ? "在浏览器打开" : "跳回原文") { app.jumpToSource(excerpt) }
-          .buttonStyle(.plain)
-          .foregroundStyle(jump == .unavailable ? VersoPalette.faint(dark) : accent.color(dark: dark))
-          .disabled(jump == .unavailable)
-          .help(jump == .unavailable ? NotesStore.unavailableHelp : "")
-        Button("解除关联") { Task { await app.notes.unlink(excerpt: excerpt, card: card) } }
-          .buttonStyle(.plain)
-          .foregroundStyle(VersoPalette.faint(dark))
-      }
-      .font(.system(size: 12))
-      Text(quote)
-        .font(.system(size: 15, design: NotePalette.prefersSerif(quote) ? .serif : .default))
-        .lineSpacing(5)
-        .foregroundStyle(VersoPalette.ink(dark))
-        .padding(.horizontal, 2)
-        .background(NotePalette.soft(excerpt.color, dark))
-        .textSelection(.enabled)
-        .padding(.top, 8)
-      if showsTranslation, let translation {
-        Text(translation).font(.system(size: 14)).lineSpacing(4).foregroundStyle(VersoPalette.muted(dark)).textSelection(.enabled).padding(.top, 6)
-      }
-      if !excerpt.note.isEmpty {
-        Text("想法：" + excerpt.note).font(.system(size: 13)).lineSpacing(4).foregroundStyle(VersoPalette.muted(dark)).padding(.top, 6)
-      }
+    ExcerptQuote(
+      color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation, note: excerpt.note,
+      source: excerpt.sourceText(),
+      onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
+      sourceHelp: jump.isBrowser ? "在浏览器打开原文" : "跳回原文"
+    ) {
+      Button("解除关联") { Task { await app.notes.unlink(excerpt: excerpt, card: card) } }
+        .buttonStyle(.plain)
+        .opacity(hovered ? 1 : 0)
+        .help("从这张卡片解除关联（摘录本身保留）")
+        .accessibilityHidden(!hovered)
     }
-    .padding(.vertical, 14)
-    .overlay(alignment: .bottom) { Rectangle().fill(VersoPalette.skel(dark)).frame(height: 1) }
+    .contentShape(Rectangle())
+    .onHover { hovered = $0 }
   }
 }
 
-/// 反向链接 · N：来源卡片标题 + 匹配句子片段，点击直达（进返回栈）
+/// 被引用 · N（原「反向链接」）：来源卡片标题 + 提到本卡的句子，点击直达（进返回栈）；0 条时整节不显示（外面判断）
 struct BacklinksSection: View {
   let notes: NotesStore
   let items: [BacklinkItem]
@@ -127,20 +80,19 @@ struct BacklinksSection: View {
 
   var body: some View {
     let dark = scheme == .dark
-    VStack(alignment: .leading, spacing: 0) {
-      SectionHeader(title: "反向链接 · \(items.count)") { EmptyView() }
+    VStack(alignment: .leading, spacing: 6) {
+      NoteSectionLabel("被引用 · \(items.count)").padding(.bottom, 4)
       ForEach(items) { b in
         Button { Task { await notes.followLink(to: b.sourceCardId) } } label: {
-          VStack(alignment: .leading, spacing: 3) {
-            Text(b.sourceTitle).font(.system(size: 14, weight: .semibold)).foregroundStyle(accent.color(dark: dark))
-            Text(b.snippet).font(.system(size: 13)).foregroundStyle(VersoPalette.muted(dark)).lineLimit(3)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.vertical, 12)
-          .contentShape(Rectangle())
+          (Text(b.sourceTitle).fontWeight(.medium).foregroundColor(accent.color(dark: dark))
+            + Text("　" + CardLinkSyntax.plainText(b.snippet)).foregroundColor(NoteColors.secondary(dark)))
+            .font(.system(size: 13.5))
+            .lineSpacing(4)
+            .lineLimit(3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Rectangle().fill(VersoPalette.skel(dark)).frame(height: 1) }
       }
     }
   }

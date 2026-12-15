@@ -48,8 +48,6 @@ struct CardBodyEditor: NSViewRepresentable {
   /// 「新建卡片并链接」：建好后返回标题
   let onCreateLinked: (String) async -> String?
 
-  static let fontSize: CGFloat = 15
-
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeNSView(context: Context) -> CardTextView {
@@ -61,7 +59,10 @@ struct CardBodyEditor: NSViewRepresentable {
     tv.isVerticallyResizable = false
     tv.isHorizontallyResizable = false
     tv.textContainer?.widthTracksTextView = true
-    tv.textContainerInset = NSSize(width: 9, height: 12)
+    // 与预览的文字对齐：不留内边距（编辑 / 预览切换时版面不跳）
+    tv.textContainer?.lineFragmentPadding = 0
+    tv.textContainerInset = .zero
+    tv.minHeight = NoteType.naturalLineHeight(NoteType.bodySize) + NoteType.bodyLineSpacing
     tv.isAutomaticQuoteSubstitutionEnabled = false
     tv.isAutomaticDashSubstitutionEnabled = false
     tv.isAutomaticTextReplacementEnabled = false
@@ -128,11 +129,13 @@ struct CardBodyEditor: NSViewRepresentable {
       guard force || styledInk != ink else { return }
       styledInk = ink
       let para = NSMutableParagraphStyle()
-      para.lineSpacing = 8
-      let attrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: CardBodyEditor.fontSize), .foregroundColor: ink, .paragraphStyle: para,
-      ]
-      tv.font = NSFont.systemFont(ofSize: CardBodyEditor.fontSize)
+      para.lineSpacing = NoteType.bodyLineSpacing
+      // 固定行高：含中文的行不被宋体撑高，与预览（SwiftUI Text）逐行对齐
+      para.minimumLineHeight = NoteType.naturalLineHeight(NoteType.bodySize)
+      para.maximumLineHeight = para.minimumLineHeight
+      let font = NoteType.bodyFont
+      let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .paragraphStyle: para]
+      tv.font = font
       tv.textColor = ink
       tv.typingAttributes = attrs
       tv.defaultParagraphStyle = para
@@ -261,7 +264,13 @@ final class CardTextView: NSTextView {
       tc.containerSize = NSSize(width: inner, height: .greatestFiniteMagnitude)
     }
     lm.ensureLayout(for: tc)
-    return max(minHeight, ceil(lm.usedRect(for: tc).height + textContainerInset.height * 2))
+    let h = max(minHeight, ceil(lm.usedRect(for: tc).height + textContainerInset.height * 2))
+    // SwiftUI 也会拿别的宽度来量（试探性的提议）：量完把容器宽度放回当前宽度，否则文字按试探的宽度折行、和框的高度对不上
+    let actual = bounds.width - textContainerInset.width * 2
+    if bounds.width > 0, actual != inner {
+      tc.containerSize = NSSize(width: max(1, actual), height: .greatestFiniteMagnitude)
+    }
+    return h
   }
 
   override var intrinsicContentSize: NSSize {

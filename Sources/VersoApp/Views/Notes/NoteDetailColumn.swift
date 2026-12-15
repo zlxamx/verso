@@ -15,6 +15,8 @@ struct NoteDetailColumn: View {
       if let e = notes.selectedExcerpt {
         // 换一条摘录就整个重建（顶栏弹出框里的表单不会带到下一条）
         ExcerptDetailView(app: app, excerpt: e).id(e.id)
+      } else if notes.segment == .cards, let c = notes.chain {
+        CardChainView(notes: notes, chain: c)
       } else if notes.segment == .cards, let d = notes.cardDetail, d.id == notes.selectedId {
         // 换一张卡片就整个重建（补全、焦点请求等状态不带到下一张）
         CardEditorView(app: app, detail: d).id(d.id)
@@ -26,7 +28,7 @@ struct NoteDetailColumn: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(VersoPalette.bg(scheme == .dark))
+    .background(NoteColors.detail(scheme == .dark))
     .alert(alertTitle, isPresented: confirming, presenting: notes.confirmingDelete) { _ in
       Button("删除", role: .destructive) { Task { await notes.confirmDelete() } }
       Button("取消", role: .cancel) { notes.cancelDelete() }
@@ -54,37 +56,5 @@ enum NoteDate {
     if cal.isDateInYesterday(d) { return "昨天" }
     if c.year == cal.component(.year, from: Date()) { return "\(c.month ?? 0) 月 \(c.day ?? 0) 日" }
     return "\(c.year ?? 0) 年 \(c.month ?? 0) 月 \(c.day ?? 0) 日"
-  }
-}
-
-/// 摘录的来源行：订阅源图标 + 文章标题 + 「订阅源 · 日期」（原文章已删除时注明）
-struct ExcerptSourceLine: View {
-  let app: AppStore
-  let excerpt: Excerpt
-  var iconSize: CGFloat = 16
-  var titleIsLink = true
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.versoAccent) private var accent
-
-  var body: some View {
-    let dark = scheme == .dark
-    let feed = app.tree.feeds.first { $0.title == excerpt.feedTitle }
-    HStack(spacing: 8) {
-      FeedIcon(title: excerpt.feedTitle.isEmpty ? excerpt.sourceTitle : excerpt.feedTitle, iconURL: feed?.iconUrl.flatMap(URL.init(string:)), size: iconSize)
-      Text(excerpt.sourceTitle.isEmpty ? "未命名文章" : excerpt.sourceTitle)
-        .fontWeight(.medium)
-        .foregroundStyle(titleIsLink ? accent.color(dark: dark) : VersoPalette.ink(dark))
-        .lineLimit(1)
-      Text(meta).foregroundStyle(VersoPalette.faint(dark)).lineLimit(1).layoutPriority(-1)
-    }
-    .font(.system(size: 12))
-  }
-
-  private var meta: String {
-    var parts: [String] = []
-    if !excerpt.feedTitle.isEmpty { parts.append(excerpt.feedTitle) }
-    parts.append(NoteDate.short(excerpt.createdAt, withTime: titleIsLink))
-    if excerpt.articleId == nil { parts.append("原文已删除") }
-    return parts.joined(separator: " · ")
   }
 }

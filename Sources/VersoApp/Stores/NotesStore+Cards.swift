@@ -49,13 +49,14 @@ extension NotesStore {
   var isEditingCard: Bool { segment == .cards && cardMode == .edit && editingCardId != nil && editingCardId == selectedId }
 
   /// 卡片分段打开着一张卡片（⌘E 可用）
-  var hasOpenCard: Bool { segment == .cards && cardDetail != nil && cardDetail?.id == selectedId }
+  var hasOpenCard: Bool { segment == .cards && chain == nil && cardDetail != nil && cardDetail?.id == selectedId }
 
   // MARK: - 打开
 
   /// 切到卡片分段打开这张卡片。editing：新建 / 写成卡片直接进编辑态；否则按上次的偏好。keepHistory：双链、反链、返回时保留返回栈
   func showCard(_ id: Int64, editing: Bool = false, focus: FocusTarget? = nil, keepHistory: Bool = false) async {
     if !keepHistory { backStack = [] }
+    chain = nil
     if selectedId != id || segment != .cards { leaveCard() }
     cardMode = editing ? .edit : preferredCardMode
     pendingFocus = focus.map { PendingFocus(cardId: id, target: $0) }

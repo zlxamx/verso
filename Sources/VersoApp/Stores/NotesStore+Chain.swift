@@ -1,0 +1,128 @@
+// 思维链连读（N4-02）：卡片正文下面的提示条「从这里出发能连读 N 张卡片 · A → B → C …」，点「连读 →」打开连读页——
+// 从当前卡片出发，按 [[链接]] 出现的顺序深度优先连成一篇长文（规则在 VersoModels.CardChain，这里只取数据、映射成值类型）。
+// 一次最多 12 张、4 层，超出的在末尾「还有 N 张没展开」，点了接着往下展开。连读页里点双链：退出连读，按普通方式打开那张卡片（进返回栈）。
+
+import Foundation
+import VersoModels
+
+/// 提示条：从这张卡片出发能连读几张（含它自己），以及接下来几张的简短名称
+struct ChainPreview: Equatable {
+  let cardId: Int64
+  let total: Int
+  /// 起点之后前三张的简短名称
+  let names: [String]
+
+  /// 「A → B → C …」：多于三张时末尾加「…」
+  var route: String {
+    names.joined(separator: " → ") + (total - 1 > names.count ? " …" : "")
+  }
+}
+
+/// 连读页里的一张卡片（视图只接收值）
+struct ChainSection: Identifiable, Equatable {
+  let id: Int64
+  /// 第几张（从 1 开始）
+  let index: Int
+  /// 离起点几跳（路线缩进用）
+  let depth: Int
+  let title: String
+  let body: String
+  /// 正文里能解析到的双链（预览把 [[标题]] 换成链接）
+  let links: [CardRef]
+  /// 从哪张链过来的（分隔线「经由『…』」；起点为 nil）
+  let viaTitle: String?
+  /// 只显示第一条摘录，其余写「另有 N 条摘录」
+  let firstExcerpt: Excerpt?
+  let moreExcerpts: Int
+}
+
+/// 打开着的连读页
+struct ChainReading: Equatable {
+  let startId: Int64
+  let startTitle: String
+  var walk: CardChain.Walk
+  /// 展开时用的出链表（继续展开用同一份，顺序不会因为中途改了正文而乱）
+  var links: [Int64: [Int64]]
+  var titles: [Int64: String]
+  var sections: [ChainSection]
+
+  var total: Int { walk.total }
+  var hidden: Int { walk.hidden }
+}
+
+extension NotesStore {
+  /// 读完卡片详情后算提示条（全部卡片的标题和正文一次读出，按正文顺序展开）
+  func refreshChainPreview(for id: Int64) async {
+    chainSeq += 1
+    let seq = chainSeq
+    guard let service = noteService, let all = try? await service.allCards() else { return }
+    guard seq == chainSeq, selectedId == id, segment == .cards else { return }
+    let walk = CardChain.start(id, links: CardChain.links(of: all))
+    let titles = Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+    guard walk.total > 1 else {
+      chainPreview = nil
+      return
+    }
+    let names = walk.steps.dropFirst().prefix(3).compactMap { titles[$0.cardId] }.map(CardChain.shortName)
+    let preview = ChainPreview(cardId: id, total: walk.total, names: names)
+    if chainPreview != preview { chainPreview = preview }
+  }
+
+  /// 点「连读 →」：先存掉正在编辑的标题和正文，再从当前卡片展开第一批
+  func openChain() async {
+    guard segment == .cards, let id = selectedId, let service = noteService else { return }
+    await flushCardEdits()
+    do throws(VersoError) {
+      let all = try await service.allCards()
+      let links = CardChain.links(of: all)
+      let titles = Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+      let walk = CardChain.start(id, links: links)
+      let sections = try await chainSections(walk.steps, from: 0, titles: titles, service: service)
+      guard segment == .cards, selectedId == id else { return }
+      chain = ChainReading(startId: id, startTitle: titles[id] ?? "", walk: walk, links: links, titles: titles, sections: sections)
+    } catch {
+      app?.show(error.message)
+    }
+  }
+
+  /// 「还有 N 张没展开」：接着往下展开一批，接在后面
+  func continueChain() async {
+    guard let c = chain, c.hidden > 0, let service = noteService else { return }
+    let walk = CardChain.more(c.walk, links: c.links)
+    let added = Array(walk.steps.dropFirst(c.walk.steps.count))
+    do throws(VersoError) {
+      let more = try await chainSections(added, from: c.walk.steps.count, titles: c.titles, service: service)
+      guard chain?.startId == c.startId, chain?.walk == c.walk else { return }
+      chain?.walk = walk
+      chain?.sections += more
+    } catch {
+      app?.show(error.message)
+    }
+  }
+
+  /// 「← 退出连读」：回到起点卡片
+  func exitChain() {
+    chain = nil
+  }
+
+  /// 连读页里点了双链：退出连读，按普通方式打开（当前这张进返回栈；悬空的照常以它为标题新建）
+  @discardableResult
+  func openChainLink(_ url: URL) -> Bool {
+    guard CardLinkSyntax.target(of: url) != nil else { return false }
+    chain = nil
+    return openCardLink(url)
+  }
+
+  /// 按步骤取详情并映射成值类型；offset：这批第一张在整条链里的位置
+  private func chainSections(
+    _ steps: [CardChain.Step], from offset: Int, titles: [Int64: String], service: any NoteService
+  ) async throws(VersoError) -> [ChainSection] {
+    let details = Dictionary(try await service.cards(ids: steps.map(\.cardId)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    return steps.enumerated().compactMap { i, step in
+      guard let d = details[step.cardId] else { return nil }
+      return ChainSection(
+        id: d.id, index: offset + i + 1, depth: step.depth, title: d.card.title, body: d.card.body, links: d.links,
+        viaTitle: step.via.flatMap { titles[$0] }, firstExcerpt: d.excerpts.first, moreExcerpts: max(0, d.excerpts.count - 1))
+    }
+  }
+}
