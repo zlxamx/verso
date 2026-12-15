@@ -1,5 +1,6 @@
-// 右栏模式 B「处理摘录」（§4.3，视觉稿 Notes.dc.html 的 inbox 场景）：
-// 顶栏「关联卡片 / 写成卡片 / 标为已整理（移回待整理）/ 跳回原文 / 删除」，引用块 + 4 色切换 + 我的想法（自动保存）+ 已关联卡片。
+// 右栏模式 B「处理摘录」（§4.3；N4-01 按改版稿 NotesV2.dc.html 的 inbox 场景）：
+// 顶栏「关联卡片 / 写成卡片 / 标为已整理（移回待整理）/ 跳回原文 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
+// 我的想法（像正文一样直接书写，下面一条细线，自动保存）+ 已关联卡片（没有时一行浅灰字）。
 
 import SwiftUI
 import VersoModels
@@ -9,27 +10,26 @@ struct ExcerptDetailView: View {
   let excerpt: Excerpt
 
   var body: some View {
+    let jump = NotesStore.sourceJump(excerpt)
     VStack(spacing: 0) {
       ExcerptToolbar(app: app, excerpt: excerpt)
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 0) {
-          Button { app.jumpToSource(excerpt) } label: { ExcerptSourceLine(app: app, excerpt: excerpt) }
-            .buttonStyle(.plain)
-            .disabled(NotesStore.sourceJump(excerpt) == .unavailable)
-            .help(NotesStore.sourceJump(excerpt) == .unavailable ? NotesStore.unavailableHelp : "跳回原文")
-          ExcerptQuoteBlock(excerpt: excerpt).padding(.top, 14)
-          HStack(spacing: 12) {
-            Text("颜色").font(.system(size: 12)).foregroundStyle(.secondary)
-            ColorSwatches(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
-          }
-          .padding(.top, 12)
-          ExcerptNoteEditor(notes: app.notes).padding(.top, 28)
-          LinkedCardsSection(app: app, excerpt: excerpt).padding(.top, 28)
+          ExcerptQuote(
+            color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation, source: excerpt.sourceText(withTime: true),
+            quoteSize: 24, quoteLineHeight: 1.5, translationSize: 14,
+            onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
+            sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文"))
+          NoteColorDots(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
+            .padding(.leading, 18)
+            .padding(.top, 16)
+          ExcerptNoteEditor(notes: app.notes).padding(.top, 48)
+          LinkedCardsSection(app: app, excerpt: excerpt).padding(.top, 40)
         }
-        .frame(maxWidth: 620, alignment: .leading)
-        .padding(.horizontal, 28)
-        .padding(.top, 28)
-        .padding(.bottom, 40)
+        .frame(maxWidth: 600, alignment: .leading)
+        .padding(.horizontal, 40)
+        .padding(.top, 56)
+        .padding(.bottom, 60)
         .frame(maxWidth: .infinity)
         .background(OverlayScrollEnforcer())
       }
@@ -47,6 +47,7 @@ private struct ExcerptToolbar: View {
   @State private var pickerNote = ""
   @State private var writeTitle = ""
   @State private var writeBody = ""
+  @Environment(\.colorScheme) private var scheme
 
   private var notes: NotesStore { app.notes }
   private var jump: NotesStore.SourceJump { NotesStore.sourceJump(excerpt) }
@@ -56,13 +57,12 @@ private struct ExcerptToolbar: View {
       Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
         .buttonStyle(.verso(.soft))
         .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-      Button { openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt))) } label: { Label("写成卡片", systemImage: "plus.square") }
-        .buttonStyle(.verso(.secondary))
+      Button { openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt))) } label: { Text("写成卡片").fontWeight(.medium) }
+        .buttonStyle(.verso(.ghost))
+        .foregroundStyle(VersoPalette.ink(scheme == .dark))
         .popover(isPresented: $writing, arrowEdge: .bottom) { writer }
-      Button { Task { await notes.toggleProcessed(excerpt) } } label: {
-        Label(excerpt.status == .inbox ? "标为已整理" : "移回待整理", systemImage: excerpt.status == .inbox ? "checkmark" : "tray.and.arrow.up")
-      }
-      .buttonStyle(.verso(.ghost))
+      Button(excerpt.status == .inbox ? "标为已整理" : "移回待整理") { Task { await notes.toggleProcessed(excerpt) } }
+        .buttonStyle(.verso(.ghost))
       Spacer(minLength: 8)
       Button { app.jumpToSource(excerpt) } label: {
         HStack(spacing: 5) {
@@ -129,33 +129,35 @@ extension NotesStore.SourceJump {
   var isBrowser: Bool { if case .browser = self { true } else { false } }
 }
 
-/// 引用块：高亮色底，原文大字；同时有译文时译文在下
-struct ExcerptQuoteBlock: View {
-  let excerpt: Excerpt
+/// 换色：4 个 14pt 小圆点，当前色外面一圈白边加墨色描边（改版稿 inbox 场景）
+private struct NoteColorDots: View {
+  let current: HighlightColor
+  let onPick: (HighlightColor) -> Void
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let dark = scheme == .dark
-    let original = excerpt.anchor.quoteText
-    let main = original.isEmpty ? (excerpt.quoteTranslated ?? "") : original
-    VStack(alignment: .leading, spacing: 8) {
-      Text(main)
-        .font(.system(size: 21, design: NotePalette.prefersSerif(main) ? .serif : .default))
-        .lineSpacing(5)
-        .foregroundStyle(VersoPalette.ink(dark))
-        .textSelection(.enabled)
-      if !original.isEmpty, let zh = excerpt.quoteTranslated, !zh.isEmpty {
-        Text(zh).font(.system(size: 14)).lineSpacing(4).foregroundStyle(VersoPalette.zh(dark)).textSelection(.enabled)
+    HStack(spacing: 10) {
+      ForEach(HighlightColor.allCases, id: \.self) { c in
+        Button { onPick(c) } label: {
+          Circle()
+            .fill(NotePalette.swatch(c, dark))
+            .frame(width: 14, height: 14)
+            .padding(2)
+            .overlay(Circle().strokeBorder(c == current ? VersoPalette.ink(dark) : .clear, lineWidth: 1.5))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(-2)
+        .help(NotePalette.name(c))
+        .accessibilityLabel(NotePalette.name(c) + (c == current ? "（当前）" : ""))
       }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.vertical, 18)
-    .padding(.horizontal, 20)
-    .background(NotePalette.soft(excerpt.color, dark), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
   }
 }
 
-/// 我的想法：草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）
+/// 我的想法：像正文一样直接书写（衬线、无边框），下面一条细线，右上角「已保存」。
+/// 草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）
 private struct ExcerptNoteEditor: View {
   let notes: NotesStore
   @FocusState private var focused: Bool
@@ -163,42 +165,51 @@ private struct ExcerptNoteEditor: View {
 
   var body: some View {
     let dark = scheme == .dark
-    VStack(alignment: .leading, spacing: 8) {
+    let size: CGFloat = 17
+    VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Text("我的想法").fontWeight(.semibold).foregroundStyle(VersoPalette.muted(dark))
+        NoteSectionLabel("我的想法")
         Spacer()
-        Text(notes.noteSaved ? "已自动保存" : "自动保存").foregroundStyle(VersoPalette.faint(dark))
+        Text(notes.noteSaved ? "已保存" : "自动保存").font(.system(size: 11)).foregroundStyle(NoteColors.faintest(dark))
       }
-      .font(.system(size: 12))
-      NoteTextEditor(
-        text: Binding(get: { notes.noteDraft }, set: { notes.noteEdited($0) }), placeholder: "写下你的回应…", minLines: 3,
-        maxHeight: 400, fontSize: 14, focus: $focused)
+      TextEditor(text: Binding(get: { notes.noteDraft }, set: { notes.noteEdited($0) }))
+        .font(NoteType.serif(size))
+        .lineSpacing(NoteType.lineSpacing(size, 1.8))
+        .foregroundStyle(NoteColors.body(dark))
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.never)
+        .focused($focused)
+        .frame(minHeight: size * 1.8 * 2, maxHeight: 600)
+        .fixedSize(horizontal: false, vertical: true)
+        // TextEditor 自带 5pt 行首留白：往左挪回去，与上面的标签对齐
+        .padding(.horizontal, -5)
+        .overlay(alignment: .topLeading) {
+          if notes.noteDraft.isEmpty {
+            Text("写下你的回应…").font(NoteType.serif(size)).foregroundStyle(NoteColors.faint(dark)).allowsHitTesting(false)
+          }
+        }
+        .padding(.top, 10)
+      Rectangle().fill(focused ? VersoPalette.line(dark) : NoteColors.hairline(dark)).frame(height: 1).padding(.top, 14)
     }
     .onDisappear { notes.noteSaver.flushSoon() }
   }
 }
 
-/// 已关联卡片：胶囊（点文字打开卡片，× 解除关联）；没有关联时一行引导文字
+/// 已关联卡片：胶囊（点文字打开卡片，× 解除关联）；没有关联时只有一行浅灰字
 private struct LinkedCardsSection: View {
   let app: AppStore
   let excerpt: Excerpt
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    let dark = scheme == .dark
-    VStack(alignment: .leading, spacing: 8) {
-      Text("已关联卡片").font(.system(size: 12, weight: .semibold)).foregroundStyle(VersoPalette.muted(dark))
+    VStack(alignment: .leading, spacing: 10) {
+      NoteSectionLabel("已关联卡片")
       if excerpt.cards.isEmpty {
-        Text("还没有关联到卡片。读到内核一致的言论时，用上方「关联卡片」把它们挂到同一张卡片下。")
+        Text("还没有。读到内核一致的言论时，用「关联卡片」把它们挂到同一张卡片下。")
           .font(.system(size: 13))
           .lineSpacing(3)
-          .foregroundStyle(VersoPalette.muted(dark))
-          .padding(.vertical, 16)
-          .padding(.horizontal, 18)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .strokeBorder(VersoPalette.line(dark), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+          .foregroundStyle(NoteColors.faint(scheme == .dark))
+          .fixedSize(horizontal: false, vertical: true)
       } else {
         CardChips(cards: excerpt.cards) { app.openCardInNotes($0.id) } onUnlink: { card in
           Task { await app.notes.unlink(excerpt: excerpt, card: card) }

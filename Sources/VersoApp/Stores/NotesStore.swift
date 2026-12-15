@@ -601,45 +601,47 @@ final class NotesStore {
   }
 }
 
-/// 摘录列表行（待整理 / 全部摘录）：高亮色竖条 + 原文（只有译文时显示译文）+ 想法 + 来源与时间 + 已关联卡片数
+/// 摘录列表行（待整理 / 全部摘录）：高亮色竖线 + 原文（只有译文时显示译文）+ 想法 + 来源（左）与时间（右）+ 已关联卡片数
 struct ExcerptRowModel: Identifiable, Equatable {
   let id: Int64
   let color: HighlightColor
   let quote: String
-  /// 只有译文（原文为空）
-  let translatedOnly: Bool
   let note: String
-  let meta: String
+  let source: String
+  let date: String
   let cardCount: Int
   let archived: Bool
 
   init(_ e: Excerpt, now: EpochMillis) {
     id = e.id
     color = e.color
-    let original = e.anchor.quoteText
-    translatedOnly = original.isEmpty
-    quote = original.isEmpty ? (e.quoteTranslated ?? "") : original
+    quote = e.mainQuote
     note = e.note
-    var parts = [e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle]
-    if translatedOnly { parts.append("译文") }
-    parts.append(TimeText.relative(e.createdAt, now: now))
-    meta = parts.joined(separator: " · ")
+    source = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
+    date = TimeText.relative(e.createdAt, now: now)
     cardCount = e.cards.count
     archived = e.status == .archived
   }
 }
 
-/// 卡片列表行：标题 + 正文前两行 + 「X 条摘录 · Y 条链接 · 更新时间」
+/// 卡片列表行：标题 + 正文前两行摘要（[[T]] 显示成 T）+ 只列不为零的「N 条摘录」「链接 N」，时间靠右
 struct CardRowModel: Identifiable, Equatable {
   let id: Int64
   let title: String
   let preview: String
-  let meta: String
+  let counts: [String]
+  let date: String
 
   init(_ c: CardSummary, now: EpochMillis) {
     id = c.id
     title = c.title
-    preview = c.bodyPreview
-    meta = "\(c.excerptCount) 条摘录 · \(c.linkCount) 条链接 · \(TimeText.relative(c.updatedAt, now: now))"
+    // 摘要在 200 字处截断，可能留下没闭合的 [[：剩下的方括号也去掉
+    preview = CardLinkSyntax.plainText(c.bodyPreview).replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+    counts = Self.counts(excerpts: c.excerptCount, links: c.linkCount)
+    date = TimeText.relative(c.updatedAt, now: now)
+  }
+
+  static func counts(excerpts: Int, links: Int) -> [String] {
+    (excerpts > 0 ? ["\(excerpts) 条摘录"] : []) + (links > 0 ? ["链接 \(links)"] : [])
   }
 }

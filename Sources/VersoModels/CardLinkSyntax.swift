@@ -65,6 +65,11 @@ public enum CardLinkSyntax {
     }
   }
 
+  /// 显示用的纯文字：行内代码之外的 [[T]] 换成 T（列表摘要、被引用片段里不露出方括号）
+  public static func plainText(_ text: String) -> String {
+    replacingLinks(in: text) { t, _ in t }
+  }
+
   /// 把行内代码之外的每个 [[T]] 换成 transform(T 去首尾空白, 原文)；T 为空的原样保留
   public static func replacingLinks(in text: String, _ transform: (String, Substring) -> String) -> String {
     guard text.contains("[[") else { return text }

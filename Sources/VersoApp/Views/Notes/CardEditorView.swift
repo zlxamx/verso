@@ -1,6 +1,6 @@
-// 笔记页右栏的卡片（§4.3 模式 A，视觉稿 Notes.dc.html 的 card / edit 场景；N2-01 ~ N2-03）：
-// 52pt 顶栏（有跳转历史时的返回 + 编辑 / 预览 + 删除）；一个外层滚动容器里依次是标题、创建 / 保存时间、正文（编辑态原生编辑器，
-// 预览态 MarkdownView，[[标题]] 可点）、「摘录 · N」、反向链接。预览里的链接由 .environment(\.openURL) 交给 NotesStore。
+// 笔记页右栏的卡片（§4.3 模式 A；N2-01 ~ N2-03，N4-01 按改版稿 NotesV2.dc.html 的 card 场景重排）：
+// 52pt 顶栏（有跳转历史时的返回 + 编辑 / 预览 + 导出 + 删除）；一个外层滚动容器里，居中 620pt 窄栏依次是标题、日期、正文（编辑态原生编辑器，
+// 预览态 MarkdownView，[[标题]] 可点；两态同一衬线字体与行距）、「摘录 · N」、「被引用 · N」。预览里的链接由 .environment(\.openURL) 交给 NotesStore。
 
 import SwiftUI
 import VersoModels
@@ -20,15 +20,7 @@ struct CardEditorView: View {
       CardTopBar(app: app, detail: detail)
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 0) {
-          if notes.cardMode == .edit {
-            CardTitleField(notes: notes) { bodyFocusPending = true }
-          } else {
-            Text(notes.titleDraft)
-              .font(.system(size: 26, weight: .semibold))
-              .foregroundStyle(VersoPalette.ink(scheme == .dark))
-              .textSelection(.enabled)
-              .padding(.bottom, 5)
-          }
+          CardTitleArea(notes: notes) { bodyFocusPending = true }
           CardTitleProblem(notes: notes)
           CardMetaLine(notes: notes, detail: detail)
           Group {
@@ -38,15 +30,15 @@ struct CardEditorView: View {
               CardPreviewBody(notes: notes, links: detail.links)
             }
           }
-          .padding(.top, 16)
+          .padding(.top, 26)
           .zIndex(1)
-          CardExcerptsSection(app: app, detail: detail).padding(.top, 30)
-          if !detail.backlinks.isEmpty { BacklinksSection(notes: notes, items: detail.backlinks).padding(.top, 26) }
+          CardExcerptsSection(app: app, detail: detail).padding(.top, 44)
+          if !detail.backlinks.isEmpty { BacklinksSection(notes: notes, items: detail.backlinks).padding(.top, 40) }
         }
-        .frame(maxWidth: 620, alignment: .leading)
-        .padding(.horizontal, 28)
-        .padding(.top, 20)
-        .padding(.bottom, 40)
+        .frame(maxWidth: NoteType.columnWidth, alignment: .leading)
+        .padding(.horizontal, 40)
+        .padding(.top, 44)
+        .padding(.bottom, 60)
         .frame(maxWidth: .infinity)
         .background(OverlayScrollEnforcer())
       }
@@ -92,6 +84,27 @@ private struct CardTopBar: View {
   }
 }
 
+/// 标题：编辑态是输入框（淡虚线下边），预览态是只读文字；同一字体、同一高度，切换时不跳
+private struct CardTitleArea: View {
+  let notes: NotesStore
+  let onSubmit: () -> Void
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    if notes.cardMode == .edit {
+      CardTitleField(notes: notes, onSubmit: onSubmit)
+    } else {
+      Text(notes.titleDraft)
+        .font(NoteType.serif(NoteType.titleSize, .semibold))
+        .lineSpacing(NoteType.lineSpacing(NoteType.titleSize, 1.3, .semibold))
+        .foregroundStyle(VersoPalette.ink(scheme == .dark))
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 4)
+    }
+  }
+}
+
 /// 编辑态标题：大号无边框，淡虚线下边。失焦、回车时提交（回车后进正文）；清空后提交 = 按正文第一句重新派生
 private struct CardTitleField: View {
   let notes: NotesStore
@@ -103,7 +116,7 @@ private struct CardTitleField: View {
     TextField("卡片标题", text: Binding(get: { notes.titleDraft }, set: { notes.titleEdited($0) }), prompt: Text("不填就取正文第一句"))
       .labelsHidden()
       .textFieldStyle(.plain)
-      .font(.system(size: 26, weight: .semibold))
+      .font(NoteType.serif(NoteType.titleSize, .semibold))
       .foregroundStyle(VersoPalette.ink(scheme == .dark))
       .focused($focused)
       .onSubmit {
@@ -157,19 +170,20 @@ private struct CardTitleProblem: View {
   }
 }
 
-/// 「创建于 12 月 2 日 · 已自动保存」（编辑态）/「创建于 … · 更新于 …」（预览态）
+/// 「12 月 2 日 · 已自动保存」（编辑态）/「12 月 2 日 · 更新于今天」（预览态）；前面是创建日期
 private struct CardMetaLine: View {
   let notes: NotesStore
   let detail: CardDetail
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    let created = "创建于 \(NoteDate.short(detail.card.createdAt))"
+    let created = NoteDate.short(detail.card.createdAt)
     let tail = notes.cardMode == .edit ? (notes.cardSaved ? "已自动保存" : "正在编辑") : "更新于\(NoteDate.short(detail.card.updatedAt))"
     Text("\(created) · \(tail)")
       .font(.system(size: 12))
-      .foregroundStyle(VersoPalette.faint(scheme == .dark))
-      .padding(.top, 6)
+      .foregroundStyle(NoteColors.faint(scheme == .dark))
+      .help("创建于 \(created)")
+      .padding(.top, 10)
   }
 }
 
@@ -178,33 +192,26 @@ private struct CardBodyArea: View {
   let notes: NotesStore
   let completion: LinkCompletion
   @Binding var focusPending: Bool
-  @State private var focused = false
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let dark = scheme == .dark
     CardBodyEditor(
-      text: notes.bodyDraft, ink: VersoPalette.ink(dark), focusRequest: focusPending, onFocusHandled: { focusPending = false },
+      text: notes.bodyDraft, ink: NoteColors.body(dark), focusRequest: focusPending, onFocusHandled: { focusPending = false },
       completion: completion, suggest: notes.linkSuggestions, titleExists: notes.linkTitleExists,
       onChange: notes.bodyEdited,
-      onFocusChange: { now in
-        focused = now
-        if !now { notes.bodyBlurred() }
-      },
+      onFocusChange: { now in if !now { notes.bodyBlurred() } },
       onCompletionBegin: { Task { await notes.loadCardRefs() } },
       onCreateLinked: notes.createCardForLink
     )
     .overlay(alignment: .topLeading) {
       if notes.bodyDraft.isEmpty && !completion.composing {
         Text("用自己的话写下这个想法。输入 [[ 链接到其他卡片。")
-          .font(.system(size: CardBodyEditor.fontSize))
-          .foregroundStyle(VersoPalette.faint(dark))
-          .padding(.horizontal, 14)
-          .padding(.vertical, 12)
+          .font(NoteType.serif(NoteType.bodySize))
+          .foregroundStyle(NoteColors.faint(dark))
           .allowsHitTesting(false)
       }
     }
-    .noteField(focused: focused, radius: 10)
     .overlay(alignment: .topLeading) {
       if completion.active {
         // 行尾输入 [[ 时不超出编辑器右边（列表宽 300）
@@ -230,12 +237,12 @@ private struct CardPreviewBody: View {
     let dark = scheme == .dark
     if notes.bodyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       Text("还没有正文。点「编辑」或按 ⌘E 写下你的想法。")
-        .font(.system(size: 14))
-        .foregroundStyle(VersoPalette.faint(dark))
+        .font(NoteType.serif(NoteType.bodySize))
+        .foregroundStyle(NoteColors.faint(dark))
     } else {
       MarkdownView(
         markdown: notes.bodyDraft,
-        style: .card(links: links, ink: VersoPalette.ink(dark), link: accent.color(dark: dark), dangling: VersoPalette.faint(dark)))
+        style: .card(links: links, ink: NoteColors.body(dark), link: accent.color(dark: dark), dangling: NoteColors.faint(dark)))
     }
   }
 }

@@ -1,4 +1,4 @@
-// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html）：52pt 顶栏（待整理 / 卡片 / 摘录 + 随机重温 + 新建卡片）、
+// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html；N4-01 按改版稿 NotesV2.dc.html：浅灰底、行间无分隔线）：52pt 顶栏（待整理 / 卡片 / 摘录 + 随机重温 + 新建卡片）、
 // 只搜当前分段的搜索框（占位符带总数）、摘录行 / 卡片行、空状态。列宽太窄放不下分段时，分段移到搜索框上方单独一行。
 
 import SwiftUI
@@ -24,12 +24,11 @@ struct NotesListColumn: View {
       }
       NotesSearchField(notes: notes)
         .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-      Rectangle().fill(VersoPalette.skel(isDark)).frame(height: 1)
+        .padding(.bottom, 10)
       NotesListContent(app: app, onNewCard: { Task { await notes.newCard() } })
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background(VersoPalette.list(isDark))
+    .background(NoteColors.list(isDark))
   }
 
   private var segmentControl: some View {
@@ -61,6 +60,7 @@ struct NotesListColumn: View {
 private struct NotesSearchField: View {
   @Bindable var notes: NotesStore
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
   @FocusState private var focused: Bool
 
   var body: some View {
@@ -85,7 +85,8 @@ private struct NotesSearchField: View {
     }
     .padding(.horizontal, 10)
     .frame(height: 32)
-    .noteField(focused: focused)
+    .background(NoteColors.search(dark), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(focused ? accent.color(dark: dark) : .clear, lineWidth: 1))
   }
 }
 
@@ -107,16 +108,15 @@ private struct NotesListContent: View {
         LazyVStack(spacing: 0) {
           if notes.isExcerptSegment {
             ForEach(notes.excerptRows) { row in
-              ExcerptListRow(row: row, selected: row.id == notes.selectedId, first: row.id == notes.excerptRows.first?.id)
-                .onTapGesture { notes.select(row.id) }
+              ExcerptListRow(row: row, selected: row.id == notes.selectedId).onTapGesture { notes.select(row.id) }
             }
           } else {
             ForEach(notes.cardRows) { row in
-              CardListRow(row: row, selected: row.id == notes.selectedId, first: row.id == notes.cardRows.first?.id)
-                .onTapGesture { notes.select(row.id) }
+              CardListRow(row: row, selected: row.id == notes.selectedId).onTapGesture { notes.select(row.id) }
             }
           }
         }
+        .padding(.bottom, 12)
         .background(OverlayScrollEnforcer())
       }
     }
