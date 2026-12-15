@@ -62,6 +62,8 @@ struct CardChainView: View {
   let chain: ChainReading
   /// 当前读到的那张（视口顶部附近）
   @State private var current: Int64?
+  /// 算「当前读到的那张」用的位置（引用类型：滚动时更新它不触发重画，只有 current 变了才重画）
+  @State private var spy = ChainScrollSpy()
 
   var body: some View {
     VStack(spacing: 0) {
@@ -69,6 +71,7 @@ struct CardChainView: View {
       ScrollViewReader { proxy in
         HStack(alignment: .top, spacing: 48) {
           ChainRoute(sections: chain.sections, startId: chain.startId, current: current ?? chain.startId) { id in
+            spy.picked = id
             current = id
             withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
           }
@@ -79,21 +82,56 @@ struct CardChainView: View {
               .frame(maxWidth: 640, alignment: .leading)
               .padding(.top, 40)
               .padding(.bottom, 80)
+              .background(GeometryReader { g in Color.clear.preference(key: ChainContentKey.self, value: g.frame(in: .named(ChainOffsetKey.space))) })
+              // 滚动区铺满路线右边的全部宽度（空白处也能滚、滚动条在最右边），正文贴着路线
+              .frame(maxWidth: .infinity, alignment: .leading)
               .background(OverlayScrollEnforcer())
           }
           .coordinateSpace(name: ChainOffsetKey.space)
-          .onPreferenceChange(ChainOffsetKey.self) { offsets in
-            // 顶部 120pt 以内最后一张就是正在读的；都还在下面时是第一张
-            let passed = chain.sections.filter { (offsets[$0.id] ?? .infinity) <= 120 }
-            let now = passed.last?.id ?? chain.sections.first?.id
-            if now != current { current = now }
-          }
+          .background(GeometryReader { g in Color.clear.preference(key: ChainViewportKey.self, value: g.size.height) })
+          .onPreferenceChange(ChainOffsetKey.self) { spy.offsets = $0; updateCurrent() }
+          .onPreferenceChange(ChainContentKey.self) { spy.content = $0; updateCurrent() }
+          .onPreferenceChange(ChainViewportKey.self) { spy.viewport = $0; updateCurrent() }
         }
         .padding(.leading, 40)
         .padding(.trailing, 48)
       }
     }
     .environment(\.openURL, OpenURLAction { url in notes.openChainLink(url) ? .handled : .systemAction })
+  }
+
+  private func updateCurrent() {
+    let now = spy.current(chain.sections.map(\.id))
+    if now != current { current = now }
+  }
+}
+
+/// 连读页「当前读到的那张」：视口顶部 120pt 以内最后一张，都还在下面时是第一张。
+/// 滚到底（或整篇不用滚）时末尾几张矮的永远到不了顶部：点过的那张还在视口里就是它，否则滚到底时是最后一张。
+/// 从底部往上滚开时忘掉点过的那张
+@MainActor
+final class ChainScrollSpy {
+  /// 每张卡片顶部在滚动区里的位置
+  var offsets: [Int64: CGFloat] = [:]
+  /// 整篇内容在滚动区里的位置（含上下留白）
+  var content: CGRect = .zero
+  var viewport: CGFloat = 0
+  /// 在路线里点过的那张
+  var picked: Int64?
+  private var wasAtEnd = false
+
+  static let band: CGFloat = 120
+
+  func current(_ ids: [Int64]) -> Int64? {
+    // 内容底边进了视口：滚到底了，或者整篇不用滚
+    let atEnd = viewport > 0 && content.maxY <= viewport + 1
+    if wasAtEnd && !atEnd { picked = nil }
+    wasAtEnd = atEnd
+    if atEnd {
+      if let p = picked, ids.contains(p), let y = offsets[p], y < viewport { return p }
+      if content.minY < -1 { return ids.last }
+    }
+    return ids.last { (offsets[$0] ?? .infinity) <= Self.band } ?? ids.first
   }
 }
 
@@ -104,6 +142,18 @@ private struct ChainOffsetKey: PreferenceKey {
   nonisolated static func reduce(value: inout [Int64: CGFloat], nextValue: () -> [Int64: CGFloat]) {
     value.merge(nextValue()) { $1 }
   }
+}
+
+/// 整篇内容在滚动区里的位置
+private struct ChainContentKey: PreferenceKey {
+  nonisolated static let defaultValue: CGRect = .zero
+  nonisolated static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+/// 滚动区（视口）的高度
+private struct ChainViewportKey: PreferenceKey {
+  nonisolated static let defaultValue: CGFloat = 0
+  nonisolated static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// 顶栏：「← 退出连读」「从『起点』出发 · N 张卡片」

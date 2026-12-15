@@ -154,8 +154,13 @@ actor FakeNoteService: NoteService {
     cardsById.values.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }.map(summary)
   }
 
+  /// 读全部卡片前先等这么久（模拟慢的读取：等待期间退出连读、再点一次）
+  var readDelay: Duration?
+  func setReadDelay(_ d: Duration?) { readDelay = d }
+
   func allCards() async throws(VersoError) -> [Card] {
     calls.append("allCards")
+    if let readDelay { try? await Task.sleep(for: readDelay) }
     return cardsById.values.sorted { $0.id < $1.id }
   }
 

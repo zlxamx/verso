@@ -108,7 +108,8 @@ private struct CardTitleArea: View {
   }
 }
 
-/// 编辑态标题：大号无边框，淡虚线下边。失焦、回车时提交（回车后进正文）；清空后提交 = 按正文第一句重新派生
+/// 编辑态标题：大号无边框，淡虚线下边。失焦、回车时提交（回车后进正文）；清空后提交 = 按正文第一句重新派生。
+/// 长标题和预览一样折行、同样的行距（切换编辑 / 预览时下面的正文不跳）；标题里不能有换行（粘贴进来的换成空格）
 private struct CardTitleField: View {
   let notes: NotesStore
   let onSubmit: () -> Void
@@ -116,10 +117,14 @@ private struct CardTitleField: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    TextField("卡片标题", text: Binding(get: { notes.titleDraft }, set: { notes.titleEdited($0) }), prompt: Text("不填就取正文第一句"))
+    TextField(
+      "卡片标题", text: Binding(get: { notes.titleDraft }, set: { notes.titleEdited($0.components(separatedBy: .newlines).joined(separator: " ")) }),
+      prompt: Text("不填就取正文第一句"), axis: .vertical
+    )
       .labelsHidden()
       .textFieldStyle(.plain)
       .font(NoteType.serif(NoteType.titleSize, .semibold))
+      .lineSpacing(NoteType.lineSpacing(NoteType.titleSize, 1.3, .semibold))
       .foregroundStyle(VersoPalette.ink(scheme == .dark))
       .focused($focused)
       .onSubmit {

@@ -82,6 +82,10 @@ final class NotesStore {
   /// 打开着的连读页（右栏显示它而不是卡片）
   var chain: ChainReading?
   @ObservationIgnored var chainSeq = 0
+  /// 打开 / 关掉连读页时 +1：关掉以后，还没回来的「打开连读」「继续展开」作废
+  @ObservationIgnored var chainOpenSeq = 0
+  /// 全部卡片的出链，按正文缓存（提示条和连读共用）
+  @ObservationIgnored let chainIndex = CardChainIndex()
 
   // MARK: 想法草稿（右栏「我的想法」）：放在这里而不是视图里，删除分级、关联卡片要看到还没存的内容
   /// 正在编辑的想法（可能还没存）
@@ -90,6 +94,9 @@ final class NotesStore {
   private(set) var noteDraftId: Int64?
   /// 这条摘录的想法自动保存过
   private(set) var noteSaved = false
+  /// 「我的想法」里输入法正在组字（拼音还没上屏，不算草稿）：这时不显示占位文字
+  var noteComposing = false
+  var showsNotePlaceholder: Bool { noteDraft.isEmpty && !noteComposing }
   @ObservationIgnored let noteSaver = Debouncer()
   @ObservationIgnored private var noteSavesInFlight = 0
 
@@ -184,7 +191,7 @@ final class NotesStore {
     noteSaver.flushSoon()
     leaveCard()
     backStack = []
-    chain = nil
+    exitChain()
     segment = s
     wantedId = nil
     query = ""
@@ -272,7 +279,7 @@ final class NotesStore {
       // 从列表直接点开：没有返回历史，按上次的偏好打开
       leaveCard()
       backStack = []
-      chain = nil
+      exitChain()
       cardMode = preferredCardMode
     }
     selectedId = id
@@ -324,6 +331,7 @@ final class NotesStore {
       noteDraftId = e.id
       noteDraft = e.note
       noteSaved = false
+      noteComposing = false
     } else if !noteSaver.hasPending, noteSavesInFlight == 0, noteDraft != e.note {
       noteDraft = e.note
     }
@@ -645,8 +653,8 @@ struct CardRowModel: Identifiable, Equatable {
   init(_ c: CardSummary, now: EpochMillis) {
     id = c.id
     title = c.title
-    // 摘要在 200 字处截断，可能留下没闭合的 [[：剩下的方括号也去掉
-    preview = CardLinkSyntax.plainText(c.bodyPreview).replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+    // 摘要在 200 字处截断，可能留下没闭合的 [[：只去掉截断留下的那半个，代码里成对的 [[ ]] 不动
+    preview = CardLinkSyntax.plainSnippet(c.bodyPreview)
     counts = Self.counts(excerpts: c.excerptCount, links: c.linkCount)
     date = TimeText.relative(c.updatedAt, now: now)
   }
