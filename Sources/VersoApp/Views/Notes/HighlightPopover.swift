@@ -123,6 +123,8 @@ private struct SelectionToolbar: View {
         rn.open(.writeCard)
       }
     }
+    // 按钮文字永远单行：窗口窄、浮层贴右边时也不把「关联卡片」挤成两行
+    .fixedSize()
     .disabled(rn.saving)
     .notePanel(padding: 4, radius: 10)
   }
@@ -142,8 +144,9 @@ private struct ToolbarButton<Icon: View>: View {
     Button(action: action) {
       HStack(spacing: 6) {
         icon().font(.system(size: 13, weight: .medium))
-        Text(title).font(.system(size: 13, weight: .medium))
+        Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
       }
+      .fixedSize()
       .foregroundStyle(active ? accent.color(dark: dark) : VersoPalette.ink(dark))
       .padding(.horizontal, 11)
       .frame(height: 32)
