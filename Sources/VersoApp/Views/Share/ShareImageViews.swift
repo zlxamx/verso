@@ -127,7 +127,7 @@ private struct CardShareLayout: View {
           .shrinkable(compress, weight: 3)
       }
       if let q = content.excerpt {
-        ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: 12, sourceColor: sub, bar: mark, inset: 16, sourceGap: 6, truncates: compress)
+        ShareQuoteView(quote: q, size: 15.5 * k, color: ink, sourceSize: max(10, 12 * k), sourceColor: sub, bar: mark, inset: 16, sourceGap: 6, truncates: compress)
           .padding(.top, 30 * k)
           .shrinkable(compress, weight: 1)
       }
