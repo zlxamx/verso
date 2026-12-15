@@ -102,6 +102,13 @@ final class NotesStore {
   @ObservationIgnored let noteSaver = Debouncer()
   @ObservationIgnored private var noteSavesInFlight = 0
 
+  // MARK: 右键菜单（N6-03，逻辑在 NotesStore+Menus.swift）
+  /// 摘录行菜单里要借顶栏弹出框完成的操作（写成卡片、关联卡片…）：先选中那一条，等它的顶栏接住
+  var excerptToolbarRequest: ExcerptToolbarRequest?
+  /// 卡片分段里能「从这里连读」的卡片（正文里有指向别的卡片的链接）：卡片行菜单据此决定出不出现这一项
+  var chainableIds: Set<Int64> = []
+  @ObservationIgnored var chainableSeq = 0
+
   /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
   private(set) var pendingUndo: UndoEntry?
 
@@ -240,6 +247,7 @@ final class NotesStore {
       self.error = error.message
     }
     loadedOnce = true
+    if seg == .cards { Task { await refreshChainableIds() } }
     await reselect()
   }
 

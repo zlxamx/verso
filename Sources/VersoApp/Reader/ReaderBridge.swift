@@ -27,6 +27,8 @@ final class ReaderBridge: NSObject {
     case selectionCleared
     /// 点了已有高亮（链接里的高亮按链接处理）
     case highlightClicked(excerptId: Int64, rect: Rect)
+    /// N6-03：在已有高亮上右键（JS 已拦下 WebKit 的菜单）：point 是右键处（视口 CSS 像素），rect 同 highlightClicked
+    case highlightContextMenu(excerptId: Int64, point: CGPoint, rect: Rect)
   }
 
   // MARK: - 摘录（N1-02，设计方案 §3.1 / §3.3）
@@ -239,6 +241,16 @@ final class ReaderBridge: NSObject {
         var rect: Rect
       }
       if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect)) }
+    case "highlightContextMenu":
+      struct Menu: Decodable {
+        var excerptId: Int64
+        var x: Double
+        var y: Double
+        var rect: Rect
+      }
+      if let m = Self.decodeMessage(msg, as: Menu.self) {
+        onMessage?(.highlightContextMenu(excerptId: m.excerptId, point: CGPoint(x: m.x, y: m.y), rect: m.rect))
+      }
     default: break
     }
   }

@@ -2,7 +2,7 @@
 // 浮层弹出时把 JS 上报的选区负载复制一份（WebView 失焦后选区可能消失），保存时只用这份；块 id 存库前换成段落 hash。
 // 收起规则：Esc、点正文其他处、滚动、换文章。展开了输入框的草稿不丢：按「文章 + 选区」记下，再次选中同一段时连同面板一起恢复。
 
-import Foundation
+import AppKit
 import VersoModels
 
 @MainActor
@@ -61,6 +61,25 @@ final class ReaderNotesStore {
   var highlightCardBody = ""
   /// 带想法或已关联卡片的高亮，删除前确认（§4.5）
   var confirmDelete = false
+  /// 等确认的那条（面板里的删除、右键菜单的删除共用一个确认框）
+  @ObservationIgnored private var deleteTarget: Excerpt?
+  /// 面板打开后想法框要拿焦点（右键菜单「记想法…」）；视图拿到焦点后置回 false
+  var wantsNoteFocus = false
+
+  // MARK: 高亮右键菜单（N6-03）
+  enum HighlightMenuAction: Equatable { case color(HighlightColor), thought, writeCard, share, copyQuote, delete }
+  struct HighlightMenuRequest: Equatable {
+    let excerpt: Excerpt
+    /// 右键处（视口 CSS 像素 = WKWebView 里的点，左上角为原点）
+    let point: CGPoint
+    /// 这条高亮最后一行（打开高亮面板时贴着它放）
+    let rect: ReaderBridge.Rect
+  }
+  /// 最近一次右键到的高亮（make smoke-notes 核对 Swift 收到了哪条）
+  private(set) var lastHighlightMenu: HighlightMenuRequest?
+  /// 换掉真正的弹出（NSMenu 弹出后要人点，smoke 里换成直接记下）
+  @ObservationIgnored var highlightMenuHook: ((HighlightMenuRequest) -> Void)?
+  @ObservationIgnored private var menuSeq = 0
   @ObservationIgnored let noteSaver = Debouncer()
   /// 点高亮的请求序号：查询期间关面板、换文章、新划选区、又点了别的高亮，旧请求的结果作废
   @ObservationIgnored private var clickSeq = 0
@@ -279,7 +298,8 @@ final class ReaderNotesStore {
 
   // MARK: - 高亮面板（点已有高亮）
 
-  func highlightClicked(_ excerptId: Int64, rect: ReaderBridge.Rect) {
+  /// 点已有高亮：打开高亮面板。mode / focusNote：右键菜单「写成卡片…」直接进写成卡片，「记想法…」把焦点放进想法框
+  func highlightClicked(_ excerptId: Int64, rect: ReaderBridge.Rect, mode: HighlightMode = .main, focusNote: Bool = false) {
     dismissSelection()
     clickSeq += 1
     let seq = clickSeq
@@ -287,6 +307,7 @@ final class ReaderNotesStore {
     if highlight?.id == excerptId {
       // 再点一次同一条：只更新位置，不动正在写的想法
       highlightRect = rect
+      applyOpening(mode, focusNote: focusNote)
       return
     }
     Task {
@@ -297,6 +318,72 @@ final class ReaderNotesStore {
       highlight = e
       highlightRect = rect
       highlightNote = e.note
+      applyOpening(mode, focusNote: focusNote)
+    }
+  }
+
+  private func applyOpening(_ mode: HighlightMode, focusNote: Bool) {
+    if mode != .main { highlightModeChange(mode) }
+    if focusNote { wantsNoteFocus = true }
+  }
+
+  // MARK: - 高亮右键菜单（N6-03）
+
+  /// JS 报来在高亮上右键：先把各处排队的想法存掉（删除分级、分享要看到刚写的想法），读出这条摘录，在右键处弹原生菜单。
+  /// 等待期间换了文章、正文重载、又右键了别处，这次作废
+  func highlightContextMenu(_ excerptId: Int64, at point: CGPoint, rect: ReaderBridge.Rect) {
+    dismissSelection()
+    menuSeq += 1
+    let seq = menuSeq
+    let articleId = app?.reader.article?.id
+    let gen = app?.reader.contentGen
+    Task {
+      if let app { await app.settleThoughtSaves() } else { await noteSaver.settle() }
+      guard let service, let e = try? await service.excerpt(excerptId) else { return }
+      guard seq == menuSeq, app?.reader.article?.id == articleId, app?.reader.contentGen == gen else { return }
+      let req = HighlightMenuRequest(excerpt: e, point: point, rect: rect)
+      lastHighlightMenu = req
+      if let hook = highlightMenuHook {
+        hook(req)
+      } else if let webView = app?.reader.bridge.webView {
+        HighlightContextMenu.present(req, in: webView) { [weak self] action in
+          Task { await self?.performHighlightMenu(action, req) }
+        }
+      }
+    }
+  }
+
+  /// 菜单项：颜色、记想法…、写成卡片…、分享为图片、拷贝原文、删除高亮（分级同 §4.5）。
+  /// 都调用面板按钮的同一套方法；要看想法的（分享、删除）重读一次这条摘录，用最新的
+  func performHighlightMenu(_ action: HighlightMenuAction, _ req: HighlightMenuRequest) async {
+    let id = req.excerpt.id
+    switch action {
+    case .color(let c):
+      guard c != req.excerpt.color else { return }
+      await mutate { s throws(VersoError) in _ = try await s.updateExcerpt(id, ExcerptPatch(color: c)) }
+    case .thought:
+      highlightClicked(id, rect: req.rect, focusNote: true)
+    case .writeCard:
+      highlightClicked(id, rect: req.rect, mode: .writeCard)
+    case .share:
+      guard let e = await freshExcerpt(id) else { return }
+      app?.share.present(.excerpt(e, thought: e.note))
+    case .copyQuote:
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(req.excerpt.mainQuote, forType: .string)
+    case .delete:
+      guard let e = await freshExcerpt(id) else { return }
+      await deleteExcerpt(e, confirmed: false)
+    }
+  }
+
+  private func freshExcerpt(_ id: Int64) async -> Excerpt? {
+    guard let service else { return nil }
+    do throws(VersoError) {
+      return try await service.excerpt(id)
+    } catch {
+      app?.show(error.message)
+      return nil
     }
   }
 
@@ -415,21 +502,35 @@ final class ReaderNotesStore {
   /// 删除：纯高亮直接删（可撤销），带想法或已关联卡片的先确认
   func deleteHighlight(confirmed: Bool = false) async {
     // 分级按面板里正在写的想法判断（可能还没存）
-    guard let e = highlight.map({ var x = $0; x.note = highlightNote; return x }), let service else { return }
+    guard let e = highlight.map({ var x = $0; x.note = highlightNote; return x }) else { return }
+    await deleteExcerpt(e, confirmed: confirmed)
+  }
+
+  /// 确认框点了「删除」
+  func confirmPendingDelete() async {
+    guard let e = deleteTarget else { return }
+    deleteTarget = nil
+    await deleteExcerpt(e, confirmed: true)
+  }
+
+  /// 删除一条高亮（面板、右键菜单共用）：纯高亮直接删、Toast 可撤销；带想法或已关联卡片的先弹确认框
+  func deleteExcerpt(_ e: Excerpt, confirmed: Bool) async {
+    guard let service else { return }
     let level = NotesStore.deleteLevel(e)
     if level == .confirmExcerpt && !confirmed {
+      deleteTarget = e
       confirmDelete = true
       return
     }
-    // 要删了，排队的想法不用再存
-    noteSaver.cancel()
+    // 要删了，面板里排队的想法不用再存
+    if highlight?.id == e.id { noteSaver.cancel() }
     do throws(VersoError) {
       try await service.deleteExcerpt(e.id)
     } catch {
       app?.show(error.message)
       return
     }
-    closeHighlightPanel()
+    if highlight?.id == e.id { closeHighlightPanel() }
     await app?.reader.refreshHighlights()
     guard level == .immediate, let articleId = e.articleId else {
       app?.show(level == .immediate ? "已删除高亮" : "已删除摘录")

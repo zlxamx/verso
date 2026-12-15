@@ -50,7 +50,7 @@ struct ReaderNotesOverlay: View {
     .onAppear { rn.overlayMonitor = monitor }
     .onDisappear { monitor.stop() }
     .alert(NotesStore.confirmText(.confirmExcerpt).title, isPresented: Bindable(rn).confirmDelete) {
-      Button("删除", role: .destructive) { Task { await rn.deleteHighlight(confirmed: true) } }
+      Button("删除", role: .destructive) { Task { await rn.confirmPendingDelete() } }
       Button("取消", role: .cancel) {}
     } message: {
       Text(NotesStore.confirmText(.confirmExcerpt).message)
@@ -240,6 +240,12 @@ private struct HighlightMain: View {
       guard key == .escape else { return false }
       rn.closeHighlightPanel()
       return true
+    }
+    // 右键菜单「记想法…」：面板出来后焦点放进想法框
+    .onChange(of: rn.wantsNoteFocus, initial: true) { _, on in
+      guard on else { return }
+      rn.wantsNoteFocus = false
+      DispatchQueue.main.async { noteFocused = true }
     }
   }
 }

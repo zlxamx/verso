@@ -104,6 +104,8 @@ enum SmokeNotes {
     pass("高亮面板：换成绿色，重开文章后仍是绿色")
 
     await notesPage(app, svc: svc, e1: e1, cardId: card.id)
+    // N6-02 / N6-03：写成卡片 = 搬家、右键菜单（SmokeMenus）
+    await SmokeMenus.run(app, articleId: articleId)
   }
 
   /// 笔记页：分段、占位符、处理后选下一条、撤销、跳回原文
