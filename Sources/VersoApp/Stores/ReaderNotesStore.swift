@@ -318,6 +318,14 @@ final class ReaderNotesStore {
     highlightMode = m
   }
 
+  /// 高亮面板里的「分享为图片」：带上正在写的想法（可能还没存），收起面板后打开分享面板
+  func shareHighlight() {
+    guard let e = highlight else { return }
+    let thought = highlightNote
+    closeHighlightPanel()
+    app?.share.present(.excerpt(e, thought: thought))
+  }
+
   func closeHighlightPanel() {
     clickSeq += 1
     noteSaver.flushSoon()

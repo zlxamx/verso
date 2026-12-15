@@ -44,6 +44,7 @@ struct MainView: View {
     .environment(\.versoAccent, app.settings.accentColor)
     .environment(\.versoReduceMotion, app.settings.reduceMotion)
     .modifier(FeedSheets(app: app))
+    .modifier(ShareSheetHost(app: app))
     .sheet(isPresented: Binding(
       get: { app.opmlProgress != nil },
       set: { if !$0 { app.cancelOPMLImport() } }

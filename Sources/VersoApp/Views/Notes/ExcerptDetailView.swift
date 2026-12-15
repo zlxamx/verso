@@ -1,5 +1,5 @@
 // 右栏模式 B「处理摘录」（§4.3；N4-01 按改版稿 NotesV2.dc.html 的 inbox 场景）：
-// 顶栏「关联卡片 / 写成卡片 / 标为已整理（移回待整理）/ 跳回原文 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
+// 顶栏「关联卡片 / 写成卡片 / 标为已整理（移回待整理）/ 跳回原文 / 分享为图片 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
 // 我的想法（像正文一样直接书写，下面一条细线，自动保存）+ 已关联卡片（没有时一行浅灰字）。
 
 import SwiftUI
@@ -37,7 +37,7 @@ struct ExcerptDetailView: View {
   }
 }
 
-/// 顶栏：主操作在左，跳回原文与删除在右
+/// 顶栏：主操作在左，跳回原文、分享为图片与删除在右
 private struct ExcerptToolbar: View {
   let app: AppStore
   let excerpt: Excerpt
@@ -73,6 +73,7 @@ private struct ExcerptToolbar: View {
       .buttonStyle(.verso(.ghost))
       .disabled(jump == .unavailable)
       .help(jump == .unavailable ? NotesStore.unavailableHelp : "")
+      VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片") { notes.shareExcerpt(excerpt) }
       VersoIconButton(systemImage: "trash", helpText: "删除摘录") { Task { await notes.requestDelete(excerpt) } }
     }
     .padding(.leading, 20)

@@ -18,6 +18,8 @@ final class AppStore {
   /// 阅读页「本文笔记」抽屉（N3-01）
   let articleNotes: ArticleNotesStore
   let updater = AppUpdater()
+  /// 分享为图片的面板（N5-01 / N5-02）
+  let share = ShareStore()
 
   // MARK: - 数据（只由观察流写入）
   private(set) var tree = FeedTree(folders: [], feeds: [])
@@ -91,6 +93,7 @@ final class AppStore {
     notes.app = self
     readerNotes.app = self
     articleNotes.app = self
+    share.toast = { [weak self] in self?.show($0) }
     wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
     Task { await self.observeAll() }

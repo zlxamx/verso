@@ -160,7 +160,7 @@ private struct ToolbarButton<Icon: View>: View {
   }
 }
 
-/// 点已有高亮：换 4 色、删除、我的想法（自动保存）、已关联卡片胶囊、底部「+ 关联卡片」「+ 写成卡片」
+/// 点已有高亮：换 4 色、删除、我的想法（自动保存）、已关联卡片胶囊、底部「+ 关联卡片」「+ 写成卡片」，右下「分享为图片」
 private struct HighlightPanel: View {
   let app: AppStore
   private var rn: ReaderNotesStore { app.readerNotes }
@@ -225,6 +225,9 @@ private struct HighlightMain: View {
       HStack(spacing: 16) {
         Button("+ 关联卡片") { rn.highlightModeChange(.picker) }
         Button("+ 写成卡片") { rn.highlightModeChange(.writeCard) }
+        Spacer(minLength: 0)
+        Button { rn.shareHighlight() } label: { Label("分享为图片", systemImage: "square.and.arrow.up") }
+          .foregroundStyle(VersoPalette.muted(dark))
       }
       .buttonStyle(.plain)
       .font(.system(size: 12))
