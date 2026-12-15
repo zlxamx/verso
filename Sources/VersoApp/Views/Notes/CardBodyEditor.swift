@@ -51,23 +51,7 @@ struct CardBodyEditor: NSViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeNSView(context: Context) -> CardTextView {
-    let tv = CardTextView(usingTextLayoutManager: false)
-    tv.isRichText = false
-    tv.importsGraphics = false
-    tv.allowsUndo = true
-    tv.drawsBackground = false
-    tv.isVerticallyResizable = false
-    tv.isHorizontallyResizable = false
-    tv.textContainer?.widthTracksTextView = true
-    // 与预览的文字对齐：不留内边距（编辑 / 预览切换时版面不跳）
-    tv.textContainer?.lineFragmentPadding = 0
-    tv.textContainerInset = .zero
-    tv.minHeight = NoteType.naturalLineHeight(NoteType.bodySize) + NoteType.bodyLineSpacing
-    tv.isAutomaticQuoteSubstitutionEnabled = false
-    tv.isAutomaticDashSubstitutionEnabled = false
-    tv.isAutomaticTextReplacementEnabled = false
-    tv.identifier = NSUserInterfaceItemIdentifier("verso.cardBody")
-    tv.setAccessibilityLabel("正文")
+    let tv = CardTextView.noteEditor(identifier: "verso.cardBody", label: "正文", lines: 1)
     tv.delegate = context.coordinator
     tv.onFocusChange = { [weak tv, completion] focused in
       // 焦点去了别的输入框（标题、搜索框）：补全收起。点补全列表本身不算（那时第一响应者不是文本输入）
@@ -76,6 +60,7 @@ struct CardBodyEditor: NSViewRepresentable {
       }
       context.coordinator.parent.onFocusChange(focused)
     }
+    tv.onComposingChange = { [completion] now in if completion.composing != now { completion.composing = now } }
     tv.string = text
     context.coordinator.applyStyle(tv, ink: NSColor(ink))
     context.coordinator.handleFocusRequest(tv)
@@ -128,19 +113,7 @@ struct CardBodyEditor: NSViewRepresentable {
     func applyStyle(_ tv: NSTextView, ink: NSColor, force: Bool = false) {
       guard force || styledInk != ink else { return }
       styledInk = ink
-      let para = NSMutableParagraphStyle()
-      para.lineSpacing = NoteType.bodyLineSpacing
-      // 固定行高：含中文的行不被宋体撑高，与预览（SwiftUI Text）逐行对齐
-      para.minimumLineHeight = NoteType.naturalLineHeight(NoteType.bodySize)
-      para.maximumLineHeight = para.minimumLineHeight
-      let font = NoteType.bodyFont
-      let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .paragraphStyle: para]
-      tv.font = font
-      tv.textColor = ink
-      tv.typingAttributes = attrs
-      tv.defaultParagraphStyle = para
-      tv.insertionPointColor = ink
-      tv.textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: (tv.string as NSString).length))
+      tv.applyNoteBodyStyle(ink: ink)
     }
 
     func textDidChange(_ notification: Notification) {
@@ -251,10 +224,33 @@ struct CardBodyEditor: NSViewRepresentable {
   }
 }
 
-/// 随内容长高的 NSTextView：高度由 sizeThatFits 按宽度算，不在框内滚动
+/// 随内容长高的 NSTextView：高度由 sizeThatFits 按宽度算，不在框内滚动（卡片正文、摘录的「我的想法」共用）
 final class CardTextView: NSTextView {
+  /// 正文样式的编辑器：不留内边距（与预览的文字对齐，编辑 / 预览切换时版面不跳），关掉自动替换；lines：最少几行高
+  static func noteEditor(identifier: String, label: String, lines: Int) -> CardTextView {
+    let tv = CardTextView(usingTextLayoutManager: false)
+    tv.isRichText = false
+    tv.importsGraphics = false
+    tv.allowsUndo = true
+    tv.drawsBackground = false
+    tv.isVerticallyResizable = false
+    tv.isHorizontallyResizable = false
+    tv.textContainer?.widthTracksTextView = true
+    tv.textContainer?.lineFragmentPadding = 0
+    tv.textContainerInset = .zero
+    tv.minHeight = (NoteType.naturalLineHeight(NoteType.bodySize) + NoteType.bodyLineSpacing) * CGFloat(lines)
+    tv.isAutomaticQuoteSubstitutionEnabled = false
+    tv.isAutomaticDashSubstitutionEnabled = false
+    tv.isAutomaticTextReplacementEnabled = false
+    tv.identifier = NSUserInterfaceItemIdentifier(identifier)
+    tv.setAccessibilityLabel(label)
+    return tv
+  }
+
   var minHeight: CGFloat = 150
   var onFocusChange: (Bool) -> Void = { _ in }
+  /// 输入法开始 / 结束组字。setMarkedText 不发 textDidChange（smoke-chain 实测），只靠 textDidChange 判断组字会漏掉
+  var onComposingChange: (Bool) -> Void = { _ in }
   private var wantsFocusAtEnd = false
 
   func height(forWidth width: CGFloat) -> CGFloat {
@@ -301,6 +297,16 @@ final class CardTextView: NSTextView {
     if wantsFocusAtEnd { DispatchQueue.main.async { [weak self] in self?.focusAtEnd() } }
   }
 
+  override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+    super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    onComposingChange(hasMarkedText())
+  }
+
+  override func unmarkText() {
+    super.unmarkText()
+    onComposingChange(hasMarkedText())
+  }
+
   override func becomeFirstResponder() -> Bool {
     let ok = super.becomeFirstResponder()
     if ok { DispatchQueue.main.async { [weak self] in self?.onFocusChange(true) } }
@@ -311,6 +317,24 @@ final class CardTextView: NSTextView {
     let ok = super.resignFirstResponder()
     if ok { DispatchQueue.main.async { [weak self] in self?.onFocusChange(false) } }
     return ok
+  }
+}
+
+extension NSTextView {
+  /// 笔记正文样式：衬线 17pt、行高约 1.8；固定行高，含中文的行不被宋体撑高，与预览（SwiftUI Text）逐行对齐
+  func applyNoteBodyStyle(ink: NSColor) {
+    let para = NSMutableParagraphStyle()
+    para.lineSpacing = NoteType.bodyLineSpacing
+    para.minimumLineHeight = NoteType.naturalLineHeight(NoteType.bodySize)
+    para.maximumLineHeight = para.minimumLineHeight
+    let font = NoteType.bodyFont
+    let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink, .paragraphStyle: para]
+    self.font = font
+    textColor = ink
+    typingAttributes = attrs
+    defaultParagraphStyle = para
+    insertionPointColor = ink
+    textStorage?.setAttributes(attrs, range: NSRange(location: 0, length: (string as NSString).length))
   }
 }
 

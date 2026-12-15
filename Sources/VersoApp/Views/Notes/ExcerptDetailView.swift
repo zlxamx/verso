@@ -157,41 +157,94 @@ private struct NoteColorDots: View {
 }
 
 /// 我的想法：像正文一样直接书写（衬线、无边框），下面一条细线，右上角「已保存」。
-/// 草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）
+/// 草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）。
+/// 编辑器与卡片正文同一个原生 NSTextView（随内容长高、外层只有一个滚动；输入法组字时不同步草稿、占位文字隐藏）
 private struct ExcerptNoteEditor: View {
   let notes: NotesStore
-  @FocusState private var focused: Bool
+  @State private var focused = false
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let dark = scheme == .dark
-    let size: CGFloat = 17
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         NoteSectionLabel("我的想法")
         Spacer()
         Text(notes.noteSaved ? "已保存" : "自动保存").font(.system(size: 11)).foregroundStyle(NoteColors.faintest(dark))
       }
-      TextEditor(text: Binding(get: { notes.noteDraft }, set: { notes.noteEdited($0) }))
-        .font(NoteType.serif(size))
-        .lineSpacing(NoteType.lineSpacing(size, 1.8))
-        .foregroundStyle(NoteColors.body(dark))
-        .scrollContentBackground(.hidden)
-        .scrollIndicators(.never)
-        .focused($focused)
-        .frame(minHeight: size * 1.8 * 2, maxHeight: 600)
-        .fixedSize(horizontal: false, vertical: true)
-        // TextEditor 自带 5pt 行首留白：往左挪回去，与上面的标签对齐
-        .padding(.horizontal, -5)
+      ThoughtTextEditor(text: notes.noteDraft, ink: NoteColors.body(dark), notes: notes) { focused = $0 }
         .overlay(alignment: .topLeading) {
-          if notes.noteDraft.isEmpty {
-            Text("写下你的回应…").font(NoteType.serif(size)).foregroundStyle(NoteColors.faint(dark)).allowsHitTesting(false)
+          if notes.showsNotePlaceholder {
+            Text("写下你的回应…").font(NoteType.serif(NoteType.bodySize)).foregroundStyle(NoteColors.faint(dark)).allowsHitTesting(false)
           }
         }
         .padding(.top, 10)
       Rectangle().fill(focused ? VersoPalette.line(dark) : NoteColors.hairline(dark)).frame(height: 1).padding(.top, 14)
     }
     .onDisappear { notes.noteSaver.flushSoon() }
+  }
+}
+
+/// 「我的想法」的原生编辑器（CardTextView，最少两行高）
+private struct ThoughtTextEditor: NSViewRepresentable {
+  let text: String
+  let ink: Color
+  let notes: NotesStore
+  let onFocusChange: (Bool) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeNSView(context: Context) -> CardTextView {
+    let tv = CardTextView.noteEditor(identifier: "verso.excerptNote", label: "我的想法", lines: 2)
+    tv.delegate = context.coordinator
+    tv.onFocusChange = { context.coordinator.parent.onFocusChange($0) }
+    tv.onComposingChange = { context.coordinator.setComposing($0) }
+    tv.string = text
+    tv.applyNoteBodyStyle(ink: NSColor(ink))
+    context.coordinator.styledInk = NSColor(ink)
+    return tv
+  }
+
+  func updateNSView(_ tv: CardTextView, context: Context) {
+    let c = context.coordinator
+    c.parent = self
+    let ink = NSColor(ink)
+    if tv.string != text, !tv.hasMarkedText() {
+      tv.string = text
+      tv.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+      tv.invalidateIntrinsicContentSize()
+      c.styledInk = nil
+    }
+    if c.styledInk != ink {
+      c.styledInk = ink
+      tv.applyNoteBodyStyle(ink: ink)
+    }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: CardTextView, context: Context) -> CGSize? {
+    guard let w = proposal.width, w.isFinite, w > 0 else { return nil }
+    return CGSize(width: w, height: nsView.height(forWidth: w))
+  }
+
+  @MainActor
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var parent: ThoughtTextEditor
+    var styledInk: NSColor?
+
+    init(_ parent: ThoughtTextEditor) { self.parent = parent }
+
+    func textDidChange(_ notification: Notification) {
+      guard let tv = notification.object as? NSTextView else { return }
+      // 输入法组字中：编辑器里是还没上屏的拼音，不当草稿存（上屏或取消组字时还会再来一次）
+      let composing = tv.hasMarkedText()
+      setComposing(composing)
+      if !composing { parent.notes.noteEdited(tv.string) }
+      tv.invalidateIntrinsicContentSize()
+    }
+
+    func setComposing(_ now: Bool) {
+      if parent.notes.noteComposing != now { parent.notes.noteComposing = now }
+    }
   }
 }
 

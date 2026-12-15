@@ -171,8 +171,11 @@ private struct ExcerptSourceRow<Accessory: View>: View {
     HStack(spacing: 10) {
       if let onSource {
         Button(action: onSource) { Text(source).lineLimit(1) }.buttonStyle(.plain).help(help)
-      } else {
+      } else if help.isEmpty {
         Text(source).lineLimit(1)
+      } else {
+        // 跳不回去时（原文删了、也没有链接）悬停说明原因
+        Text(source).lineLimit(1).help(help)
       }
       Spacer(minLength: 8)
       accessory

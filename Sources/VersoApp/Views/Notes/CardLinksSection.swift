@@ -58,13 +58,14 @@ private struct CardExcerptRow: View {
       color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation, note: excerpt.note,
       source: excerpt.sourceText(),
       onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
-      sourceHelp: jump.isBrowser ? "在浏览器打开原文" : "跳回原文"
+      sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文")
     ) {
+      // 悬停时才看得见、才能点；辅助功能里一直可用（VoiceOver / 键盘用户没有悬停）
       Button("解除关联") { Task { await app.notes.unlink(excerpt: excerpt, card: card) } }
         .buttonStyle(.plain)
         .opacity(hovered ? 1 : 0)
+        .allowsHitTesting(hovered)
         .help("从这张卡片解除关联（摘录本身保留）")
-        .accessibilityHidden(!hovered)
     }
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
@@ -85,7 +86,7 @@ struct BacklinksSection: View {
       ForEach(items) { b in
         Button { Task { await notes.followLink(to: b.sourceCardId) } } label: {
           (Text(b.sourceTitle).fontWeight(.medium).foregroundColor(accent.color(dark: dark))
-            + Text("　" + CardLinkSyntax.plainText(b.snippet)).foregroundColor(NoteColors.secondary(dark)))
+            + Text("　" + CardLinkSyntax.plainSnippet(b.snippet)).foregroundColor(NoteColors.secondary(dark)))
             .font(.system(size: 13.5))
             .lineSpacing(4)
             .lineLimit(3)

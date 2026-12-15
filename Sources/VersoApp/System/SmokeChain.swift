@@ -4,6 +4,7 @@
 // 用到的卡片按标题、摘录按原文认（开始和结束时删掉，只在 .local 副本上）。
 
 import AppKit
+import SwiftUI
 import VersoModels
 
 enum SmokeChain {
@@ -52,6 +53,7 @@ enum SmokeChain {
       return fail("编辑器折行宽度和框不一致（\(String(describing: SmokeCards.bodyEditor(app)?.frame))，容器 \(String(describing: SmokeCards.bodyEditor(app)?.textContainer?.containerSize))）")
     }
     pass("编辑态：正文按 \(Int(tv.frame.width))pt 折行，与预览同宽同字体")
+    if let problem = await checkTitleHeight(notes) { return fail(problem) }
     await notes.setCardMode(.preview)
 
     // 连读：深度优先、经由、序号
@@ -64,6 +66,13 @@ enum SmokeChain {
     guard c.sections[1].firstExcerpt != nil, c.sections[1].moreExcerpts == 2 else { return fail("第 2 张的摘录不对") }
     pass("连读：5 张按 [[链接]] 顺序深度优先，经由正确，第 2 张显示第一条摘录 + 另有 2 条")
     await snapshot(app, "chain")
+    // 正文的滚动区铺满路线右边（只留右侧 48pt 边距）：空白处也能滚，滚动条在最右边
+    if let cv = KeyboardShortcuts.shared.mainWindow?.contentView {
+      func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrolls) }
+      let right = scrolls(cv).map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
+      guard right >= cv.bounds.width - 48 - 1 else { return fail("连读正文的滚动区没有铺满（右边到 \(right)，窗口宽 \(cv.bounds.width)）") }
+      pass("连读：正文滚动区铺到窗口右侧 48pt 处")
+    }
 
     // 连读里点双链：退出连读，普通页面打开那张卡片，起点进返回栈
     _ = notes.openChainLink(CardLinkSyntax.url(.card(ids[2])))
@@ -91,6 +100,7 @@ enum SmokeChain {
     await Smoke.waitUntil { notes.selectedExcerpt?.id == inbox.id }
     await snapshot(app, "inbox")
     pass("待整理：选中带译文和想法的摘录")
+    if let problem = await checkNoteEditor(notes) { return fail(problem) }
 
     // 深色
     NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -106,6 +116,90 @@ enum SmokeChain {
     NSApp.appearance = nil
     pass("深色：待整理、卡片、连读各截一张")
     await cleanup(svc, articleId: articleId)
+  }
+
+  /// 编辑态标题框和预览的标题一样高：短标题一行，长标题折成同样的行数（不提交，量完改回原标题）。
+  /// 输入框不认 lineSpacing，多出的每一行比预览矮一份行距（32pt 标题约 2pt），允许这点差
+  private static func checkTitleHeight(_ notes: NotesStore) async -> String? {
+    let original = notes.titleDraft
+    defer { notes.titleEdited(original) }
+    for title in [original, String(repeating: "长标题在编辑态也要折行", count: 4)] {
+      notes.titleEdited(title)
+      await settle()
+      guard let field = titleField() else { return "找不到标题输入框" }
+      let preview = NSHostingView(
+        rootView: Text(title).font(NoteType.serif(NoteType.titleSize, .semibold))
+          .lineSpacing(NoteType.lineSpacing(NoteType.titleSize, 1.3, .semibold)).fixedSize(horizontal: false, vertical: true)
+          .frame(width: NoteType.columnWidth, alignment: .leading))
+      let want = preview.fittingSize.height
+      let line = NoteType.naturalLineHeight(NoteType.titleSize, .semibold)
+      let slack = 1 + NoteType.lineSpacing(NoteType.titleSize, 1.3, .semibold) * max(0, (want / line).rounded(.down) - 1)
+      Log.info("smoke-chain 标题框高 \(field.frame.height)，预览 \(want)（框宽 \(field.frame.width)）")
+      guard abs(field.frame.height - want) <= slack else { return "编辑态标题框高 \(field.frame.height)，预览标题高 \(want)：切换会跳" }
+    }
+    pass("编辑态标题：短标题、折成多行的长标题都和预览一样高")
+    return nil
+  }
+
+  private static func titleField() -> NSTextField? {
+    func find(_ v: NSView) -> NSTextField? {
+      if let f = v as? NSTextField, f.placeholderString == SmokeCards.titlePrompt { return f }
+      for s in v.subviews { if let hit = find(s) { return hit } }
+      return nil
+    }
+    return KeyboardShortcuts.shared.mainWindow?.contentView.flatMap(find)
+  }
+
+  /// 「我的想法」：多行时输入框跟着长高（外层只有一个滚动），输入法组字时占位文字不和拼音叠在一起
+  private static func checkNoteEditor(_ notes: NotesStore) async -> String? {
+    guard let tv = noteEditor() else { return "找不到「我的想法」输入框" }
+    let before = tv.frame.height
+    tv.window?.makeFirstResponder(tv)
+    tv.selectAll(nil)
+    tv.insertText((1...8).map { "第 \($0) 行想法，写得长一点看看会不会跟着长高。" }.joined(separator: "\n"), replacementRange: tv.selectedRange())
+    await Smoke.waitUntil { notes.noteDraft.hasPrefix("第 1 行") }
+    await settle()
+    guard let tv = noteEditor(), let lm = tv.layoutManager, let tc = tv.textContainer else { return "输入后找不到「我的想法」输入框" }
+    lm.ensureLayout(for: tc)
+    let used = lm.usedRect(for: tc).height
+    let box = tv.frame.height
+    Log.info("smoke-chain 我的想法：输入前框高 \(before)，8 行后框高 \(box)，文字高 \(used)")
+    guard box + 2 >= used, box > before + 50 else { return "「我的想法」没有跟着内容长高（框 \(box)，文字 \(used)，输入前 \(before)）" }
+    pass("我的想法：8 行时输入框长到 \(Int(box))pt，装得下文字（\(Int(used))pt）")
+
+    // 清空后用输入法组字：拼音还没上屏时占位文字要隐藏
+    tv.selectAll(nil)
+    tv.delete(nil)
+    await Smoke.waitUntil { notes.noteDraft.isEmpty }
+    tv.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    await settle()
+    let placeholder = notes.showsNotePlaceholder
+    Log.info("smoke-chain 我的想法组字中：草稿「\(notes.noteDraft)」，显示占位 \(placeholder)")
+    tv.unmarkText()
+    tv.selectAll(nil)
+    tv.delete(nil)
+    guard !placeholder else { return "「我的想法」组字时占位文字没有隐藏" }
+    pass("我的想法：输入法组字时占位文字隐藏")
+    return nil
+  }
+
+  private static func settle() async {
+    let w = KeyboardShortcuts.shared.mainWindow
+    for _ in 0..<3 {
+      w?.contentView?.layoutSubtreeIfNeeded()
+      w?.displayIfNeeded()
+      try? await Task.sleep(for: .milliseconds(150))
+    }
+  }
+
+  /// 待整理详情里「我的想法」的编辑器
+  private static func noteEditor() -> NSTextView? {
+    func find(_ v: NSView) -> NSTextView? {
+      if let tv = v as? CardTextView, tv.identifier?.rawValue == "verso.excerptNote" { return tv }
+      for s in v.subviews { if let hit = find(s) { return hit } }
+      return nil
+    }
+    return KeyboardShortcuts.shared.mainWindow?.contentView.flatMap(find)
   }
 
   /// 5 张互相链接的卡片 + 长链 + 摘录（第 1 张 1 条、第 2 张 3 条、待整理 1 条带译文和想法）

@@ -39,22 +39,32 @@ public enum CardChain {
 
   /// 每张卡片正文里的出链：按出现顺序，只算代码之外、能解析到卡片的（标题比较同 CardLinkSyntax.key）；可能有重复和自链（展开时跳过）
   public static func links(of cards: [Card]) -> [Int64: [Int64]] {
+    links(of: cards) { linkKeys(in: $0.body) }
+  }
+
+  /// 同上，每张卡片正文里的标题键由 keys 给（可以是缓存的 linkKeys 结果，见 CardChainIndex）
+  public static func links(of cards: [Card], keys: (Card) -> [String]) -> [Int64: [Int64]] {
     var index: [String: Int64] = [:]
     for c in cards where index[CardLinkSyntax.key(c.title)] == nil { index[CardLinkSyntax.key(c.title)] = c.id }
     var out: [Int64: [Int64]] = [:]
-    for c in cards { out[c.id] = targets(in: c.body, index: index) }
+    for c in cards { out[c.id] = keys(c).compactMap { index[$0] } }
+    return out
+  }
+
+  /// 一段正文里 [[ ]] 的标题键（CardLinkSyntax.key），按出现顺序；围栏代码块、行内代码里的不算
+  public static func linkKeys(in body: String) -> [String] {
+    guard body.contains("[[") else { return [] }
+    var out: [String] = []
+    _ = CardMarkdown.rewriteLinksOutsideCode(body) { t, raw in
+      out.append(CardLinkSyntax.key(t))
+      return String(raw)
+    }
     return out
   }
 
   /// 一段正文里的出链（index：标题键 → 卡片 id）；围栏代码块、行内代码里的不算，悬空的跳过
   public static func targets(in body: String, index: [String: Int64]) -> [Int64] {
-    guard body.contains("[[") else { return [] }
-    var out: [Int64] = []
-    _ = CardMarkdown.rewriteLinksOutsideCode(body) { t, raw in
-      if let id = index[CardLinkSyntax.key(t)] { out.append(id) }
-      return String(raw)
-    }
-    return out
+    linkKeys(in: body).compactMap { index[$0] }
   }
 
   // MARK: - 展开
@@ -124,5 +134,29 @@ public enum CardChain {
     let t = head.trimmingCharacters(in: .whitespaces)
     let base = t.isEmpty ? title.trimmingCharacters(in: .whitespaces) : t
     return base.count > 8 ? String(base.prefix(8)) + "…" : base
+  }
+}
+
+/// 全部卡片的出链（CardChain.links），每张卡片解析出的标题键按正文缓存：正文没变就不再解析。
+/// 切卡片、自动保存后都要重算提示条；解析全部正文是主要开销（500 张约 2 KB 的卡片约 0.12 秒），在这个 actor 上做，不占主线程
+public actor CardChainIndex {
+  private var keys: [Int64: (body: String, keys: [String])] = [:]
+  /// 实际解析过的正文数（测试用）
+  public private(set) var parsed = 0
+
+  public init() {}
+
+  public func links(of cards: [Card]) -> [Int64: [Int64]] {
+    var fresh: [Int64: (body: String, keys: [String])] = [:]
+    for c in cards {
+      if let old = keys[c.id], old.body == c.body {
+        fresh[c.id] = old
+      } else {
+        fresh[c.id] = (c.body, CardChain.linkKeys(in: c.body))
+        parsed += 1
+      }
+    }
+    keys = fresh
+    return CardChain.links(of: cards) { fresh[$0.id]?.keys ?? [] }
   }
 }

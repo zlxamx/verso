@@ -1055,3 +1055,29 @@ macos/Scripts/s5-perf-check.sh
 - 悬停才出现的「解除关联」（后台截图看不到悬停态）。
 - smoke-cards 的一张截图（`completion`）里卡片列表第一行画成了摘录行，像是 `cacheDisplay` 留下的旧画面（分段刚切换）；状态检查都过了，没在真实窗口里复现。
 - macOS 14 上的字体效果（本机 macOS 27）：Charter、Songti SC 在 14 上都自带，但中文标点间距问题只在本机验证过。
+
+## N4 Gemini 审查修复（2026-12-15）
+
+审查原文：`.local/gemini/N4-review.md`（N4-01 / N4-02，12 条）。逐条对照代码核实，界面上的几条在 smoke 里实测后再定。提交：`N4-fix`。
+
+**自查**：`make build`、`make test`（VersoAppTests 120 条，新增 `ChainReviewFixTests` 14 条；其余目标不变）、`make test-js`（40 条）全过；`smoke-chain`（11 项，新增 4 项）、`smoke-cards`（18 项）、`smoke-notes`（9 项）在工作树的 `.local/work.db` 上通过。用户的开发版开着，smoke 照上次的办法：`make app` 的包拷到 `build/smoke-app/`、Bundle ID 改成 `local.verso.reader.smoketest`、ad-hoc 重签，带 `VERSO_NO_KEYCHAIN=1` 和 Makefile 里同样的环境变量直接执行，跑完删掉拷贝。
+
+- #1 属实（部分）：`TextEditor` 加 `.fixedSize` 并没有锁死在两行，但 smoke 实测 8 行想法时框高 238、文字高 262——`TextEditor` 按宋体的回退行高排字、按别的行高算理想高度，最后一行被藏进框内滚动（还关了滚动条）。组字也实测属实：`setMarkedText` 后草稿仍是空的，占位文字和拼音叠在一起。改为与卡片正文同一个 `CardTextView`（`ThoughtTextEditor`，最少两行高、随内容长高、固定行高、组字时不同步草稿），占位文字看 `NotesStore.showsNotePlaceholder`（草稿空且不在组字）。另外实测 **`NSTextView.setMarkedText` 不发 `textDidChange`**，Phase 2 #5 的「组字时正文占位隐藏」只靠 `textDidChange` 判断，其实不生效：`CardTextView` 改为在 `setMarkedText` / `unmarkText` 里回调组字状态，卡片正文和「我的想法」共用。smoke-chain 加两项：8 行时框高 = 文字高；组字时占位隐藏。
+- #2 修了：`openChain` 入口记序号（`chainOpenSeq`），回来时核对；关连读页统一走 `exitChain()`（退出、换卡片、换分段、`showCard`、连读里点双链）并让序号 +1，在途的打开和「继续展开」作废；连点两次以最后一次为准。
+- #3 属实，修了。实测（`.local/work.db` 副本上另造约 2 KB 的卡片，每张 3 个链接、含代码块）：读全部卡片 500 张 4 ms、3000 张 23 ms；**解析全部正文 500 张约 0.12 秒、3000 张 0.7–1.1 秒**（debug 和 release 差不多，正则和代码判断是大头），原来每次切卡片、每次自动保存后都在主线程上做一遍。改为：当前卡片正文里没有 `[[` 时不读全部卡片（大多数卡片）；解析放到 `CardChainIndex`（VersoModels 里的 actor，不占主线程），按正文缓存每张卡片解析出的标题键，正文没变不再解析，标题键到 id 每次现查（改名不用重新解析）。缓存后 500 张 3 ms、3000 张 17 ms（只在第一次全部解析）。没有改成按需取正文：总张数要数到全部可达的卡片，按需取在连成一片的库上同样要读全部。
+- #4 属实，修了：标题框改为 `TextField(axis: .vertical)`，长标题和预览一样折行；回车照常提交（smoke-cards 的回车用例照过），粘贴进来的换行换成空格。`TextField` 不认 `lineSpacing`，多出的每一行比预览矮约 2pt（32pt 标题的行距），smoke-chain 新增一项按这个容差核对：短标题 39 / 39，三行标题 117 / 121。原来三行标题切编辑会塌成一行（差 82pt）。
+- #5 1 属实，修了：「当前读到的那张」抽成 `ChainScrollSpy`：滚到底（或整篇不用滚）时末尾几张顶不到顶部，点过的那张还在视口里就是它，否则是最后一张；从底部往上滚开时忘掉点过的那张。2 的「窄窗口正文只剩 14pt」已不成立：窗口最小 1000pt、连读时中栏收起（`50188ff`），侧栏最宽 360 时正文仍有约 290pt，不再改。2 的「滚动区不铺满」实测属实（窗口 1280 时滚动区只有 640 宽、右边空白滚不动）：内容外面加 `.frame(maxWidth: .infinity, alignment: .leading)`，smoke-chain 新增一项核对滚动区右边到窗口右侧 48pt 处。
+- #6 修了：`isEditingCard` 加 `chain == nil`（连读页开着时 ⌘S 不可用，退出后恢复）。
+- #7 修了：序号按实际取到的卡片连续编号，「继续展开」接在已有张数后面；`ChainReading.total` 减去展开时已被删掉的；起点卡片已经删了就不打开连读页。
+- #8 不属实：App 目标设了默认主线程隔离（`Package.swift` 的 `.defaultIsolation(MainActor.self)`，坑 16），`NoteType` 和 `MarkdownStyle.card` 都在主线程隔离里，非主线程调用编译不过。
+- #9 修了：「解除关联」加 `.allowsHitTesting(hovered)`；去掉 `.accessibilityHidden(!hovered)`，VoiceOver / 键盘用户随时可用。
+- #10 修了：来源行不能跳转时也挂上提示（有提示才挂）；卡片里的摘录跳不回去时传 `unavailableHelp`。
+- #11 修了：新增 `CardLinkSyntax.plainSnippet`：先同 `plainText`，再只去掉截断留下的半个链接（末尾没闭合的 `[[` 连同它后面那一个 `]`、开头没配对的 `]]` 连同它前面那一个 `[`，保留片段首尾的「…」）；卡片列表摘要和「被引用」的句子共用。代码里成对的 `[[ ]]` 不动。
+- #12 不属实：`openChainLink` 先确认是卡片链接才关连读页，`openCardLink` 对卡片链接总是返回 true；`followLink` 在目标就是当前卡片时不进返回栈。补了一条测试。
+- smoke-notes：「卡片分段没有选中卡片」三次里出现一次。原因是 `showCard` 读详情时，标为已整理 / 撤销触发的重读还在路上，把这次读详情顶掉、再读一次，`showCard` 返回时详情还没上屏；本次 #3 让没有 `[[` 的卡片不再等「读全部卡片」，`showCard` 返回得更快，更容易撞上。界面上详情随后就上屏，不是缺陷；smoke 改为等详情上屏再核对，之后连跑三次都过。
+
+**没能验证的**
+- 真的中文输入法：smoke 直接调 `setMarkedText` / `unmarkText`，系统输入法走的是同一个方法，但候选窗、取消组字（Esc）的实际调用顺序没在真实输入法下看过。
+- 连读页「当前读到的那张」：规则有单元测试，真实界面里滚到底、点路线最后几张的高亮没有用鼠标点过（smoke 不滚动）。
+- 标题框改成多行后：鼠标点、输入法组字、⌥↩（多行 `TextField` 的换行键，这里会被换成空格）没有在真实界面里试过；粘贴多行文字只在代码里处理了。
+- 「解除关联」悬停态、VoiceOver 下的可达性没有实测。

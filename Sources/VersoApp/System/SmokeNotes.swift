@@ -127,6 +127,8 @@ enum SmokeNotes {
     pass("笔记页：占位符「\(notes.placeholder)」、标为已整理后选下一条、撤销恢复")
 
     await notes.showCard(cardId)
+    // 标为已整理、撤销触发的重读可能还在路上，会把这次读详情顶掉、再读一次：等它上屏
+    await Smoke.waitUntil { notes.cardDetail?.id == cardId }
     if notes.cardDetail?.id != cardId { return fail("卡片分段没有选中卡片") }
     try? await Task.sleep(for: .milliseconds(300))
     if let out = ProcessInfo.processInfo.environment["VERSO_SMOKE"] {

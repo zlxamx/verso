@@ -70,6 +70,27 @@ public enum CardLinkSyntax {
     replacingLinks(in: text) { t, _ in t }
   }
 
+  /// 截断过的片段（卡片列表摘要、被引用的句子）：先同 plainText，再去掉截断留下的半个链接——
+  /// 末尾没闭合的 [[（连同它后面那一个 ]）、开头没配对的 ]]（连同它前面那一个 [，片段开头的「…」保留）。成对的 [[ ]]（如代码里的）不动
+  public static func plainSnippet(_ text: String) -> String {
+    var s = plainText(text)
+    if let open = s.range(of: "[[", options: .backwards), s[open.upperBound...].range(of: "]]") == nil {
+      var tail = String(s[open.upperBound...])
+      let ellipsis = tail.hasSuffix("…")
+      if ellipsis { tail.removeLast() }
+      if tail.hasSuffix("]") { tail.removeLast() }
+      s = String(s[..<open.lowerBound]) + tail + (ellipsis ? "…" : "")
+    }
+    if let close = s.range(of: "]]"), s[..<close.lowerBound].range(of: "[[") == nil {
+      var head = String(s[..<close.lowerBound])
+      let ellipsis = head.hasPrefix("…")
+      if ellipsis { head.removeFirst() }
+      if head.hasPrefix("[") { head.removeFirst() }
+      s = (ellipsis ? "…" : "") + head + String(s[close.upperBound...])
+    }
+    return s
+  }
+
   /// 把行内代码之外的每个 [[T]] 换成 transform(T 去首尾空白, 原文)；T 为空的原样保留
   public static func replacingLinks(in text: String, _ transform: (String, Substring) -> String) -> String {
     guard text.contains("[[") else { return text }
