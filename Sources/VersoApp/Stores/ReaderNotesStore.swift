@@ -311,7 +311,8 @@ final class ReaderNotesStore {
       return
     }
     Task {
-      await noteSaver.flush()
+      // 本文笔记抽屉里刚改的想法可能还在防抖：先存掉、等写完再读，面板（和「写成卡片」预填的正文）拿到的才是最新的想法
+      if let app { await app.settleThoughtSaves() } else { await noteSaver.flush() }
       guard let service, let e = try? await service.excerpt(excerptId) else { return }
       guard seq == clickSeq, app?.reader.article?.id == articleId, selection == nil else { return }
       resetHighlightFields()
@@ -479,10 +480,13 @@ final class ReaderNotesStore {
       try await service.writeCard(fromExcerpt: e.id, title: t, body: body)
     }
     if let app { app.thoughtMoved(e.id) } else { thoughtMoved(e.id) }
-    highlightMode = .main
-    highlightCardTitle = ""
-    highlightCardBody = ""
-    closeHighlightPanel()
+    // 写库期间面板可能已经换成了别的高亮（点外面收起、又点开另一条）：那块面板和它的表单不归这次管
+    if highlight?.id == e.id {
+      highlightMode = .main
+      highlightCardTitle = ""
+      highlightCardBody = ""
+      closeHighlightPanel()
+    }
     app?.openCardInNotes(card.id, editing: true)
   }
 

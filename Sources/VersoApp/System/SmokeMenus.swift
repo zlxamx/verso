@@ -16,6 +16,7 @@ enum SmokeMenus {
     await openArticle(app, articleId)
     await moveFromSelection(app, svc: svc, articleId: articleId, stamp: stamp)
     await moveFromHighlightPanel(app, svc: svc, articleId: articleId, stamp: stamp)
+    await moveWithDrawerDraft(app, svc: svc, articleId: articleId, stamp: stamp)
     await moveFromInbox(app, svc: svc, articleId: articleId, stamp: stamp)
     await excerptRowMenu(app, svc: svc, articleId: articleId)
     await cardRowMenu(app, svc: svc, stamp: stamp)
@@ -85,6 +86,43 @@ enum SmokeMenus {
     let dots = await domInt(app, "return document.querySelectorAll('mark.verso-hl[data-excerpt-id=\"\(e.id)\"] .verso-hl-note').length")
     if dots != 0 { return fail("高亮面板写成卡片：阅读页高亮上的想法小点还在（\(dots ?? -1)）") }
     pass("高亮面板写成卡片：正文是面板里改过的想法，摘录想法清空且防抖后没写回，想法小点消失")
+  }
+
+  /// Gemini N6b #8：本文笔记抽屉里刚改了想法（还在防抖），马上点开同一条高亮写成卡片：面板读到的是抽屉里改过的想法，
+  /// 卡片正文就是它；原来面板只存自己排队的想法就去读库，拿到旧想法，抽屉的新想法存进去后又被搬家事务清空，丢了
+  private static func moveWithDrawerDraft(_ app: AppStore, svc: any NoteService, articleId: Int64, stamp: Int) async {
+    let rn = app.readerNotes, drawer = app.articleNotes
+    guard let e = await newExcerpt(app, svc: svc, articleId: articleId, block: 11, note: "抽屉前的想法") else {
+      return fail("抽屉草稿：建不出摘录")
+    }
+    await drawer.open()
+    await Smoke.waitUntil { drawer.rows.contains { $0.id == e.id } }
+    await drawer.select(e.id)
+    if drawer.noteDraft != "抽屉前的想法" { return fail("抽屉草稿：抽屉的想法不对（\(drawer.noteDraft)）") }
+    drawer.noteEdited("抽屉里刚改的想法")
+    rn.highlightClicked(e.id, rect: .init(x: 40, y: 40, width: 100, height: 20), mode: .writeCard)
+    await Smoke.waitUntil { rn.highlight?.id == e.id }
+    if rn.highlight?.id != e.id { return fail("抽屉草稿：高亮面板没打开") }
+    if rn.highlightCardBody != "抽屉里刚改的想法" {
+      return fail("抽屉草稿：写成卡片预填的不是抽屉里刚改的想法（「\(rn.highlightCardBody)」）")
+    }
+    do throws(VersoError) {
+      try await rn.writeCardFromHighlight(title: "\(prefix)抽屉 \(stamp)", body: rn.highlightCardBody)
+    } catch {
+      return fail("抽屉草稿写成卡片失败：\(error.message)")
+    }
+    try? await Task.sleep(for: .milliseconds(800))
+    guard let after = try? await svc.excerpt(e.id), let id = try? await svc.cardId(titled: "\(prefix)抽屉 \(stamp)"),
+      let card = try? await svc.card(id)
+    else { return fail("抽屉草稿写成卡片：读不回来") }
+    if !after.note.isEmpty || card.card.body != "抽屉里刚改的想法" {
+      return fail("抽屉草稿写成卡片：摘录想法「\(after.note)」，卡片正文「\(card.card.body)」")
+    }
+    if !drawer.noteDraft.isEmpty { return fail("抽屉草稿写成卡片：抽屉的想法框没清空") }
+    drawer.close()
+    // 这条摘录不留在副本里（后面高亮右键那项按段落序号选词，多出来的高亮会改变可选的段落）
+    try? await svc.deleteExcerpt(e.id)
+    pass("抽屉里还在防抖的想法：点开同一条高亮写成卡片，正文就是它，摘录想法清空、抽屉清空")
   }
 
   /// 待整理顶栏：想法框里改了还没存就写成卡片 → 摘录想法为空、草稿清空

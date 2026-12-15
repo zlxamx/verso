@@ -1028,6 +1028,38 @@ describe('N6-03 高亮右键菜单', () => {
     expect(ctx.posted).toEqual([])
   })
 
+  // Gemini N6b #4：别处有选区时，在 WebKit 选不到词的地方（想法圆点、标点）右键，选区不变；原来只比选区就当成「在自己选中的文字里」
+  it('别处有选区、在高亮的想法圆点上右键（选区没变但不在选区里）：仍按高亮处理', () => {
+    const ctx = setupHighlights()
+    selectIn(ctx, article(ctx).querySelector('[data-block-id="b1"]'), 0, 5)
+    // 选区在 b1（y 200–220），右键点在第一段的想法圆点上（y 40）
+    ctx.window.Range.prototype.getClientRects = () => [{ left: 0, right: 100, top: 200, bottom: 220 }]
+    const dot = article(ctx).querySelector('.verso-hl-note')
+    mouseDown(ctx, dot)
+    expect(contextMenu(ctx, dot, 30, 40).defaultPrevented).toBe(true)
+    expect(ctx.window.getSelection().isCollapsed).toBe(true)
+    expect(types(ctx)).toEqual(['highlightContextMenu'])
+  })
+
+  it('选区没变且右键点在选区矩形里：保留默认菜单', () => {
+    const ctx = setupHighlights()
+    selectIn(ctx, marks(ctx, 11)[0], 0, 8)
+    ctx.window.Range.prototype.getClientRects = () => [{ left: 0, right: 100, top: 30, bottom: 50 }]
+    mouseDown(ctx, marks(ctx, 11)[0])
+    expect(contextMenu(ctx, marks(ctx, 11)[0], 101, 40).defaultPrevented).toBe(false)
+    expect(ctx.posted).toEqual([])
+  })
+
+  it('contextmenu 前没有按下鼠标：不拿上一次按下时记的选区', () => {
+    const ctx = setupHighlights()
+    selectIn(ctx, marks(ctx, 11)[0], 0, 8)
+    mouseDown(ctx, marks(ctx, 11)[0])
+    expect(contextMenu(ctx, marks(ctx, 11)[0]).defaultPrevented).toBe(false)
+    // 再来一次没有 mousedown 的 contextmenu（键盘、辅助功能）
+    expect(contextMenu(ctx, marks(ctx, 11)[0]).defaultPrevented).toBe(true)
+    expect(types(ctx)).toEqual(['highlightContextMenu'])
+  })
+
   it('对照模式下译文侧的高亮只作对照，右键照旧；只看译文模式下按高亮处理', () => {
     const ctx = setup()
     load(ctx, '<p data-block-id="b0">Alpha beta. Gamma delta.</p>')

@@ -43,11 +43,16 @@ extension NotesStore {
     if let s = await cardShareSource(id) { app?.share.present(s) }
   }
 
-  /// 卡片行菜单「删除…」：读出这张卡片（确认框要写清挂着几条摘录），之后同顶栏的删除按钮（总要确认）
+  /// 卡片行菜单「删除…」：读出这张卡片（确认框要写清挂着几条摘录），之后同顶栏的删除按钮（总要确认）。
+  /// 读库回来后核对：还是最后一次点的、还在卡片分段（换了分段就不弹，先点的晚回来也不顶掉后点的）
   func requestDeleteCard(_ id: Int64) async {
     guard let service = noteService else { return }
+    deleteCardSeq += 1
+    let seq = deleteCardSeq
     do throws(VersoError) {
-      requestDelete(try await service.card(id))
+      let d = try await service.card(id)
+      guard seq == deleteCardSeq, segment == .cards else { return }
+      requestDelete(d)
     } catch {
       app?.show(error.message)
     }

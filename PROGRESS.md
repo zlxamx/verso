@@ -1223,3 +1223,29 @@ macos/Scripts/s5-perf-check.sh
 - 「拷贝原文」没有在测试里执行（会改用户的剪贴板）。
 - 「记想法…」把焦点放进想法框（`FocusState`）、「写成卡片…」打开后的面板样子，只核对了状态，没有截图。
 - 菜单项触发顶栏弹出框：smoke 核对了真实的 `ExcerptToolbar` 接住了请求，弹出框本身是否在后台窗口里弹出来没法确认。
+
+## N6-02/03 Gemini 审查修复（2026-12-15）
+
+审查原文：`.local/gemini/N6b-review.md`（N6-02 / N6-03，11 条）。逐条对照代码核实；凡是「异步任务回来时状态已被别处换掉」的条目，按确认框删除修复（`435457b`）的思路核对：动作发生那一刻同步取快照，或给请求加序号。提交：`N6-fix`。
+
+**自查**：`make build`、`make test`（VersoAppTests 194 条，新增 `MenuReviewFixTests` 3 条；最后连跑 3 次都过）、`make test-js`（48 条，新增 3 条）全过；`smoke-notes`（新增 1 项，共 16 项，连跑 2 次）、`smoke-cards`（23 项）、`smoke-chain`（11 项）、`smoke-share`（9 项）在工作树的 `.local/work.db`（主仓库副本的 `.backup`）上通过。前两轮 `make test` 有 VersoTranslation 的几条计时用例（`TitleTests`、`CoordinatorTests`、`CoordinatorCoreTests`）失败，当时机器负载 20 以上（别的应用占满 CPU）；这个测试目标不依赖 VersoApp，本次没有改到它，负载降下来后连跑 3 次全过。smoke 照惯例：`make app` 的包拷到 `build/smoke-app-n6fix/`、Bundle ID 改成 `local.verso.reader.smoketest.n6fix`、ad-hoc 重签，带 `VERSO_NO_KEYCHAIN=1` 直接执行，跑完删掉。
+每个修复都把修复临时去掉跑过一次，对应的测试 / smoke 项会失败。
+
+- #1 不改：1b 不属实——换到另一条高亮时 `highlightClicked` 的异步分支先 `resetHighlightFields()` 再赋值，模式、卡片表单、选择器搜索词都清了。1a（同一条高亮、面板停在写成卡片 / 关联卡片时右键「记想法…」）界面上走不到：面板开着时 `OutsideEventMonitor` 也监听 `rightMouseDown`，在正文上右键先把面板收起，菜单项再打开面板走的是异步分支（同 1b）；右键点在面板上则不是 WebView 的右键。
+- #2 不改：删除分级和分享都合并了想法草稿——`requestDelete(e)` 先 `withDraft(e)`，`shareExcerpt(e)` 用 `thought(of:)`，所以「刚在想法框打字就右键删除，被当纯高亮直接删」不会发生（`NoteMenuTests` 已有带想法先确认的用例）。菜单打开期间（NSMenu 跟踪循环）用户改不了这条的状态、关联；防抖保存落盘只改 `note`，而 `note` 已经按草稿合并。
+- #3 不属实：`chainableIds` 不止在手动 `reload()` 时刷新——`LiveNoteService.observe()` 跟踪 `cards`、`card_links` 表，卡片保存、新建、改名、删除都会推送，`AppStore.observeNotes` 在笔记页时调 `notes.reload()`，卡片分段每次重读都会重算。切回卡片分段时旧集合只沿用到这次计算完（毫秒级），离开期间卡片和链接不会变（改卡片只能在卡片分段；从阅读页写成卡片会切到卡片分段并重读）。
+- #4 属实，修了（`reader-bridge.js`）：保留默认菜单的条件改为「选区和按下时相同」**且**右键坐标落在选区的某个矩形里（容差 2px；没有 `Range.getClientRects` 的环境按落在里面算）；`contextmenu` 用完就把按下时记的选区清掉，没有 mousedown 的 contextmenu 不拿上一次的。Vitest 新增 3 条：别处有选区、在想法圆点上右键仍按高亮处理并清掉选区；坐标在选区矩形里保留默认菜单；第二次没有 mousedown 的 contextmenu 按高亮处理。
+- #5 属实，修了（影响很小：写库只要几毫秒）：`writeCardFromHighlight` 写完后只在面板还是这条高亮时才清表单、关面板；写库期间点外面收起、又点开了 B，B 的面板和表单不动（之前 `closeHighlightPanel` 还会把 B 正在打开的请求作废）。写完照旧切到笔记页打开新卡片。测试 `writeCardFromHighlightLeavesLaterPanelAlone`（FakeNoteService 的 `writeCard(fromExcerpt:)` 加了写入延迟）。
+- #6 属实，修了：`requestDeleteCard` 加序号 `deleteCardSeq`，读库回来核对还是最后一次点的、还在卡片分段才弹确认框。原来不会删错（确认框写着读出来的那张的标题），但换了分段后会在摘录分段弹出删卡片的确认框、先点的晚回来会顶掉后点的。测试 2 条：读卡片期间换到摘录分段不弹；A、B 先后点，A 的读取晚回来，确认框仍是 B 的（FakeNoteService 加了 `releaseLatestCardRead` 只放行后发的读取）。
+- #7 不改：`NoteDetailColumn` 给 `ExcerptDetailView` 加了 `.id(e.id)`（第 3 点的前提不成立）；请求在 `select(id)` 之后同步发出，右栏总是显示选中摘录的顶栏，下一次渲染就由 `onChange(initial: true)` 接住并清掉，不会残留，所以也不会有「同值不触发」或之后左键选中时自动弹出。
+- #8 部分属实：
+  - 1 不属实：`thoughtMoved` 只清想法，但状态、关联卡片随后都会刷新——`app.thoughtMoved` 和 `observeNotes` 都会 `reader.refreshHighlights()` → `ArticleNotesStore.highlightsDrawn`，抽屉开着就重读；笔记页写成卡片后切到卡片分段并重读。`excerpts` 与 `excerptRows` 只在 `apply()` 里一起整体赋值（`setSegment` 一起清空），下标始终对齐，不会越界。
+  - 2 属实（高亮面板这条路），修了：在本文笔记抽屉里改了想法（还在防抖）马上点开同一条高亮，`highlightClicked` 原来只存高亮面板自己的排队保存就去读库，读到旧想法；写成卡片的正文按旧想法预填，提交时 `settleThoughtSaves()` 把抽屉的新想法存进去，随即被搬家事务清空——丢了。现在点开高亮前先 `app.settleThoughtSaves()`（三处排队的存掉、等写完）再读。单元测试建不出 AppStore（要真实环境），改在 `smoke-notes` 新增一项：抽屉 `noteEdited` 后立刻点开同一条高亮进写成卡片，核对预填正文、卡片正文是抽屉里刚改的、摘录想法和抽屉都清空（去掉修复后这项失败：预填的是「抽屉前的想法」）。
+  - 笔记页顶栏「写成卡片」也只读笔记页自己的草稿：要在阅读页抽屉里改完想法后 500ms 内切到笔记页、选中同一条并打开写成卡片才会丢（切页后抽屉的保存落盘会经 observe 推送刷新笔记页草稿），没改。
+- #9 不改：本应用没有用 `WKWebView.pageZoom`（坐标不用换算）；外观由 `SystemIntegration` 设在 `NSApp.appearance` 上，`NSApp.effectiveAppearance` 就是窗口的外观。右键到弹菜单之间只有一次 settle 和一次读库（毫秒级）再加一轮 run loop，这期间切不到笔记页；`present` 弹出前已核对 WebView 还在窗口里。
+- #10 不改：1 右键菜单这条路弹菜单前已 `settleThoughtSaves()`，抽屉排队的想法在选「删除高亮」之前就存掉了；面板这条路经 #8 的修复，点开面板前也存掉了；面板开着时点抽屉会先收起面板，两处不会同时编辑同一条。删除后 `refreshHighlights()` → 抽屉重读，不会残留。2 确认框取消时 `deleteTarget` 不清无害：它只在 `confirmDelete` 同时被置 true 时写入、只被确认框的「删除」读，取消后不会被用到。（另核对了：阅读页确认框的「删除」是 `Task { await confirmPendingDelete() }`，但 isPresented 的 setter 只改 `confirmDelete`，不清 `deleteTarget`，所以没有 `435457b` 那个问题。）
+- #11 不改：WebKit 派发鼠标事件时 target 总是元素（文本节点会换成它的父元素），点击处理也是同样写法；只有脚本对文本节点 `dispatchEvent` 才会遇到。
+
+**没能验证的**
+- #4 的坐标判断用的是 `Range.getClientRects()`：jsdom 没有这个方法，Vitest 里是打桩的矩形；真机上「别处有选区时在想法圆点上右键」没有手点过（smoke 的右键是 JS 派发，不经过 WebKit 的选词）。
+- #8 的修复让点开高亮前多等一次三处保存写完，正常情况下没有排队的保存，几乎不增加耗时；没有在慢盘上量过。

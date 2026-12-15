@@ -112,6 +112,8 @@ final class NotesStore {
   /// 卡片分段里能「从这里连读」的卡片（正文里有指向别的卡片的链接）：卡片行菜单据此决定出不出现这一项
   var chainableIds: Set<Int64> = []
   @ObservationIgnored var chainableSeq = 0
+  /// 卡片行菜单「删除…」每点一次 +1：读卡片期间又点了一次，只有最后一次弹确认框
+  @ObservationIgnored var deleteCardSeq = 0
 
   /// 最近一次可撤销的操作（Toast「撤销」按钮调用 undo()）
   private(set) var pendingUndo: UndoEntry?

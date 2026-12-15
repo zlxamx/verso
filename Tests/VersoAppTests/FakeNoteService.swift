@@ -122,6 +122,8 @@ actor FakeNoteService: NoteService {
   }
 
   func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card {
+    calls.append("writeCard(fromExcerpt:) 开始")
+    await slowWrite()
     guard excerptsById[excerptId] != nil else { throw VersoError(.validation, "摘录不存在") }
     let c = try await createCard(title: title, body: body, excerptId: excerptId)
     calls.append("writeCard(fromExcerpt:)")
@@ -161,6 +163,10 @@ actor FakeNoteService: NoteService {
     holdingCardReads = false
     for c in heldCardReads { c.resume() }
     heldCardReads = []
+  }
+  /// 只放行最后停住的那次读取（其余仍停着）：让后发的请求先回来
+  func releaseLatestCardRead() {
+    heldCardReads.popLast()?.resume()
   }
 
   func card(_ id: Int64) async throws(VersoError) -> CardDetail {
