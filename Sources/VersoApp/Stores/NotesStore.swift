@@ -292,6 +292,18 @@ final class NotesStore {
 
   // MARK: - 想法草稿
 
+  /// 这条摘录眼下的想法：正在编辑的草稿优先，否则是库里存的
+  func thought(of e: Excerpt) -> String { noteDraftId == e.id ? noteDraft : e.note }
+
+  /// 写成卡片的正文初值：按顺序取第一段非空的想法（想法升级为卡片时带过去接着写；摘录上的想法保留不动）
+  static func cardBodySeed(_ candidates: String...) -> String {
+    for c in candidates {
+      let t = c.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !t.isEmpty { return t }
+    }
+    return ""
+  }
+
   /// 选中项换了：先把上一条没存的想法存掉，再载入这一条；同一条在外面被改了（关联时改想法、撤销）且没有待存的内容时跟着刷新
   private func syncDraft() {
     guard let e = selectedExcerpt else { return }

@@ -145,12 +145,14 @@ final class ReaderNotesStore {
 
   func open(_ p: Panel) {
     panel = panel == p ? .none : p
+    // 已经在「记想法」里打了字再点「写成卡片」：打的字带过去当正文
+    if panel == .writeCard, cardBody.isEmpty { cardBody = NotesStore.cardBodySeed(thought, pickerNote) }
   }
 
   /// 关联选择器最后一行：切到写成卡片面板，搜索词作标题，已写的想法带过去当正文
   func switchToWriteCard(title: String) {
     cardTitle = title
-    if cardBody.isEmpty { cardBody = pickerNote }
+    if cardBody.isEmpty { cardBody = NotesStore.cardBodySeed(pickerNote, thought) }
     panel = .writeCard
   }
 
@@ -309,6 +311,8 @@ final class ReaderNotesStore {
     if m == .main {
       highlightPickerQuery = ""
     }
+    // 从已有高亮写成卡片：这条摘录的想法带过去当正文（摘录上的想法保留）
+    if m == .writeCard, highlightCardBody.isEmpty { highlightCardBody = NotesStore.cardBodySeed(highlightNote) }
     highlightMode = m
   }
 

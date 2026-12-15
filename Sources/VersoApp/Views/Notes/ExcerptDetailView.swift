@@ -56,7 +56,7 @@ private struct ExcerptToolbar: View {
       Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
         .buttonStyle(.verso(.soft))
         .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-      Button { openWriter(title: "", body: "") } label: { Label("写成卡片", systemImage: "plus.square") }
+      Button { openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt))) } label: { Label("写成卡片", systemImage: "plus.square") }
         .buttonStyle(.verso(.secondary))
         .popover(isPresented: $writing, arrowEdge: .bottom) { writer }
       Button { Task { await notes.toggleProcessed(excerpt) } } label: {
@@ -90,7 +90,7 @@ private struct ExcerptToolbar: View {
       },
       onWriteCard: { title in
         picking = false
-        openWriter(title: title, body: pickerNote == app.notes.noteDraft ? "" : pickerNote)
+        openWriter(title: title, body: NotesStore.cardBodySeed(pickerNote, notes.thought(of: excerpt)))
       },
       onCancel: { picking = false })
       .padding(4)
