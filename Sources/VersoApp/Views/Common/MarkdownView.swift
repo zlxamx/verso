@@ -2,6 +2,7 @@
 // 块级结构由 VersoModels.MarkdownBlockParser 解析，行内样式由 Foundation AttributedString(markdown:) 渲染。
 // 卡片预览（N2-01 / N2-03）：MarkdownStyle.links 不为 nil 时，行内文字里的 [[标题]] 先换成 verso-card 链接再解析，
 // 能解析到卡片的用 linkColor，悬空的用 danglingColor；点击由外面的 .environment(\.openURL) 接住。
+// 标签（N6-01）：MarkdownStyle.tagColor 不为 nil 时，#标签 先换成 verso-tag 链接，显示成淡色小字，点击同样交给 openURL。
 
 import Foundation
 import SwiftUI
@@ -42,15 +43,19 @@ struct MarkdownStyle: Equatable, Sendable {
   var links: [CardRef]? = nil
   var linkColor: Color? = nil
   var danglingColor: Color? = nil
+  /// 不为 nil 时把 #标签 换成可点的淡色小字（卡片预览）
+  var tagColor: Color? = nil
+  var tagSize: CGFloat = 13.5
   /// 正文排版的标题用衬线体（卡片）
   var serifHeadings = false
   var codeSize: CGFloat = 11.5
 
   /// 卡片预览（改版稿 NotesV2.dc.html）：17pt 衬线正文、行高约 1.8，段距与编辑器里一个空行一样高（切换编辑 / 预览不跳）
-  static func card(links: [CardRef], ink: Color, link: Color, dangling: Color) -> MarkdownStyle {
+  /// 标签：淡色、比正文小的无衬线字（tag）
+  static func card(links: [CardRef], ink: Color, link: Color, dangling: Color, tag: Color) -> MarkdownStyle {
     MarkdownStyle(
       bodyFont: NoteType.serif(NoteType.bodySize), bodyColor: ink, lineSpacing: NoteType.bodyLineSpacing, blockSpacing: NoteType.paragraphGap,
-      largeHeadings: true, links: links, linkColor: link, danglingColor: dangling, serifHeadings: true, codeSize: 15)
+      largeHeadings: true, links: links, linkColor: link, danglingColor: dangling, tagColor: tag, serifHeadings: true, codeSize: 15)
   }
 
   var bodyStyle: AnyShapeStyle { bodyColor.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary) }
@@ -322,7 +327,9 @@ private struct MarkdownInlineText: View {
       interpretedSyntax: .inlineOnlyPreservingWhitespace,
       failurePolicy: .returnPartiallyParsedIfPossible
     )
-    let text = style.links.map { CardLinkSyntax.previewInline(source, links: $0) } ?? source
+    // 先换标签（代码、[[双链]] 里的不动），再换双链：双链的链接文字会转义 #，不会被当成标签
+    let tagged = style.tagColor == nil ? source : CardTagSyntax.previewInline(source)
+    let text = style.links.map { CardLinkSyntax.previewInline(tagged, links: $0) } ?? tagged
     guard var attr = try? AttributedString(markdown: text, options: options) else {
       return AttributedString(source)
     }
@@ -334,6 +341,10 @@ private struct MarkdownInlineText: View {
       // 双链：能解析的用强调色，悬空的用淡色（都可点）
       if style.links != nil, let url = run.link, let target = CardLinkSyntax.target(of: url) {
         if case .card = target { attr[run.range].foregroundColor = style.linkColor } else { attr[run.range].foregroundColor = style.danglingColor }
+      }
+      if let tagColor = style.tagColor, let url = run.link, CardTagSyntax.name(of: url) != nil {
+        attr[run.range].foregroundColor = tagColor
+        attr[run.range].font = .system(size: style.tagSize)
       }
     }
     return attr

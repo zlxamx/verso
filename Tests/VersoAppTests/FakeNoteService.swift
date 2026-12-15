@@ -221,7 +221,13 @@ actor FakeNoteService: NoteService {
     }
     switch segment {
     case .cards:
-      return try await cards().filter { hit([$0.title, $0.bodyPreview]) }.map { .card($0) }
+      // 整个词是 #标签 的按标签筛选（规则同 LiveNoteService）
+      let q = CardTagSyntax.parseQuery(query)
+      let textWords = q.text.split(separator: " ").map { $0.lowercased() }
+      return try await cards().filter { c in
+        let text = [c.title, c.bodyPreview].joined(separator: "\n").lowercased()
+        return textWords.allSatisfy { text.contains($0) } && CardTagSyntax.matchesAll(cardsById[c.id]?.body ?? "", filters: q.tags)
+      }.map { .card($0) }
     case .inbox, .excerpts:
       return excerptsById.values
         .filter { segment == .excerpts || $0.status == .inbox }

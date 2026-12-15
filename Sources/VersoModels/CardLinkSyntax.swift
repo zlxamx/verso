@@ -112,7 +112,10 @@ public enum CardLinkSyntax {
   }
 
   /// 行内代码的范围（CommonMark：k 个反引号开头，到下一处恰好 k 个反引号结束；配不上的反引号按普通文字算；\` 不算开头）
-  public static func codeSpans(in text: String) -> [Range<String.Index>] {
+  public static func codeSpans(in text: String) -> [Range<String.Index>] { codeSpans(in: text[...]) }
+
+  /// 同上，在一段子串里找（返回的范围就是原字符串里的位置）
+  public static func codeSpans(in text: Substring) -> [Range<String.Index>] {
     var spans: [Range<String.Index>] = []
     var i = text.startIndex
     func run(at j: String.Index) -> String.Index {

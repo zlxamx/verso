@@ -119,6 +119,21 @@ struct NoteExportTests {
     #expect(Set(try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))).count == 4)
   }
 
+  @Test("N6-01：正文里的 #标签 写进 frontmatter 的 tags（不带 #、去重、第一次出现的写法），正文原样保留；没有标签不写")
+  func renderTags() async throws {
+    let (notes, _) = try await service()
+    let body = "读完 #读书/认知科学 和 #AI。\n\n又提到 #ai，`#代码` 不算，# 标题也不算。"
+    let card = try await notes.createCard(title: "带标签", body: body, excerptId: nil)
+    let md = try await NoteExporter.markdown(cardId: card.id, service: notes, timeZone: tz)
+    let lines = md.components(separatedBy: "\n")
+    #expect(lines[1] == #"title: "带标签""#)
+    #expect(lines[2] == #"tags: ["读书/认知科学", "AI"]"#)
+    #expect(lines[3].hasPrefix("created: "))
+    #expect(md.contains("\n\n" + body + "\n"), "正文里的 #标签 原样保留")
+    let plain = try await notes.createCard(title: "无标签", body: "C# 和 #1", excerptId: nil)
+    #expect(!(try await NoteExporter.markdown(cardId: plain.id, service: notes, timeZone: tz)).contains("tags:"))
+  }
+
   @Test("时间写成带时区的 ISO 8601")
   func isoTime() {
     #expect(CardMarkdown.isoTime(1_800_000_000_000, tz) == "2027-01-15T16:00:00+08:00")

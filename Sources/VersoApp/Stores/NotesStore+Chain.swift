@@ -121,10 +121,10 @@ extension NotesStore {
     chain = nil
   }
 
-  /// 连读页里点了双链：退出连读，按普通方式打开（当前这张进返回栈；悬空的照常以它为标题新建）
+  /// 连读页里点了双链：退出连读，按普通方式打开（当前这张进返回栈；悬空的照常以它为标题新建）；点了标签：退出连读、按标签筛选
   @discardableResult
   func openChainLink(_ url: URL) -> Bool {
-    guard CardLinkSyntax.target(of: url) != nil else { return false }
+    guard CardLinkSyntax.target(of: url) != nil || CardTagSyntax.name(of: url) != nil else { return false }
     exitChain()
     return openCardLink(url)
   }
