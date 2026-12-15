@@ -30,7 +30,7 @@ struct NoteDetailColumn: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(NoteColors.detail(scheme == .dark))
     .alert(alertTitle, isPresented: confirming, presenting: notes.confirmingDelete) { _ in
-      Button("删除", role: .destructive) { Task { await notes.confirmDelete() } }
+      Button("删除", role: .destructive) { notes.confirmDeleteTapped() }
       Button("取消", role: .cancel) { notes.cancelDelete() }
     } message: { level in
       Text(NotesStore.confirmText(level).message)

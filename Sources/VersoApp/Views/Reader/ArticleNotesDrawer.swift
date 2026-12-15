@@ -36,7 +36,7 @@ struct ArticleNotesDrawer: View {
     .frame(width: 300)
     .background(VersoPalette.list(dark))
     .alert(NotesStore.confirmText(.confirmExcerpt).title, isPresented: deleteBinding) {
-      Button("删除", role: .destructive) { Task { await store.confirmDelete() } }
+      Button("删除", role: .destructive) { store.confirmDeleteTapped() }
       Button("取消", role: .cancel) {}
     } message: {
       Text(NotesStore.confirmText(.confirmExcerpt).message)

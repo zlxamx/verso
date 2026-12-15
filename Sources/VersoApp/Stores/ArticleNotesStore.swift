@@ -217,6 +217,13 @@ final class ArticleNotesStore {
     }
   }
 
+  /// 确认框的「删除」按钮：同步取走要删的摘录再开任务（确认框关闭时 binding 会把 confirmingDelete 清空，见 NotesStore.confirmDeleteTapped）
+  func confirmDeleteTapped() {
+    guard let e = confirmingDelete else { return }
+    confirmingDelete = nil
+    Task { await delete(e) }
+  }
+
   func confirmDelete() async {
     guard let e = confirmingDelete else { return }
     confirmingDelete = nil

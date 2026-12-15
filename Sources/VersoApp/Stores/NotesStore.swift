@@ -544,11 +544,28 @@ final class NotesStore {
     confirmingDelete = Self.deleteLevel(c)
   }
 
-  /// 确认框点了「删除」
+  /// 确认框的「删除」按钮：先同步记下要删的是什么，再开任务去删。
+  /// 不能在按钮里直接 `Task { await confirmDelete() }`：按钮一按确认框就关，关的时候 isPresented 的 setter 调 cancelDelete()
+  /// 把目标清空，任务真正跑起来时已经什么都没了，删除悄悄不做（12-15 用户报「确认后删不掉」）
+  func confirmDeleteTapped() {
+    guard let pending = takeConfirmation() else { return }
+    Task { await performConfirmedDelete(pending.level, pending.id) }
+  }
+
+  /// 确认框点了「删除」（测试和不经确认框的调用用这个）
   func confirmDelete() async {
-    guard let level = confirmingDelete, let id = confirmingTarget else { return }
+    guard let pending = takeConfirmation() else { return }
+    await performConfirmedDelete(pending.level, pending.id)
+  }
+
+  private func takeConfirmation() -> (level: DeleteLevel, id: Int64)? {
+    guard let level = confirmingDelete, let id = confirmingTarget else { return nil }
     confirmingDelete = nil
     confirmingTarget = nil
+    return (level, id)
+  }
+
+  private func performConfirmedDelete(_ level: DeleteLevel, _ id: Int64) async {
     switch level {
     case .confirmCard:
       // 要删的卡片还有排队的保存：先作废；删成功了才不再编辑它，删失败时编辑照常、没存的正文重新排上

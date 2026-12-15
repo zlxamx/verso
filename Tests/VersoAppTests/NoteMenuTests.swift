@@ -51,6 +51,34 @@ struct NoteMenuTests {
     #expect(store.selectedId == c)
   }
 
+  // MARK: - 确认框「删除」按钮（12-15 用户报：确认后删不掉）
+
+  /// 真实顺序：按钮动作先跑 → 确认框关闭、isPresented 的 setter 调 cancelDelete() → 异步任务才开始。
+  /// 原来按钮里写 `Task { await confirmDelete() }`，任务开始时目标已被清空，删除悄悄不做
+  @Test func confirmButtonDeletesCardEvenThoughDialogClearsStateFirst() async throws {
+    let (store, svc) = makeNotes()
+    let a = await svc.seedCard("甲")
+    await store.showCard(a)
+    let detail = try #require(store.cardDetail)
+    store.requestDelete(detail)
+    store.confirmDeleteTapped()
+    store.cancelDelete()  // 确认框关闭时 binding 的 setter
+    await yieldUntil { await svc.cardsById[a] == nil }
+    #expect(await svc.cardsById[a] == nil)
+  }
+
+  @Test func confirmButtonDeletesExcerptEvenThoughDialogClearsStateFirst() async throws {
+    let (store, svc) = makeNotes()
+    let b = await svc.seedExcerpt("bravo", note: "有想法")
+    await store.reload()
+    await store.requestDelete(try #require(store.listedExcerpt(b)))
+    #expect(store.confirmingDelete == .confirmExcerpt)
+    store.confirmDeleteTapped()
+    store.cancelDelete()
+    await yieldUntil { await svc.excerptsById[b] == nil }
+    #expect(await svc.excerptsById[b] == nil)
+  }
+
   // MARK: - N6-03 卡片行菜单
 
   @Test func cardRowMenuDeleteConfirmsWithoutChangingSelection() async throws {
