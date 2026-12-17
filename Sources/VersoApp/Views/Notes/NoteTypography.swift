@@ -97,7 +97,7 @@ struct NoteSectionLabel: View {
   }
 }
 
-/// 摘录的统一样式（列表以外的地方：卡片底部、待整理详情、连读页）：左边 2pt 高亮色竖线，引文衬线体，
+/// 摘录的统一样式（列表以外的地方：卡片底部、摘录详情、连读页）：左边 2pt 高亮色竖线，引文衬线体，
 /// 多段双语且段落数一致时逐段对照排布，译文清晰可读，想法与来源日期在最下（右侧可放操作）
 struct ExcerptQuote<Accessory: View>: View {
   let color: HighlightColor

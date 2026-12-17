@@ -1,4 +1,4 @@
-// NotesStore 的流转（设计方案 §4.2–§4.6）：处理后选下一条、撤销、删除分级、搜索占位符与空状态。
+// NotesStore 的流转（设计方案 §4.2–§4.6）：删除后选下一条、撤销、删除分级、搜索占位符与空状态。
 
 import Foundation
 import Testing
@@ -8,7 +8,7 @@ import VersoModels
 
 @MainActor
 struct NotesStoreTests {
-  /// 三条待整理（新的在前：c、b、a）+ 一张卡片
+  /// 三条摘录（新的在前：c、b、a）
   private func makeStore() async -> (NotesStore, FakeNoteService, [Int64]) {
     let svc = FakeNoteService()
     let a = await svc.seedExcerpt("alpha")
@@ -25,46 +25,47 @@ struct NotesStoreTests {
     #expect(store.selectedId == ids[0])
   }
 
-  @Test func markProcessedRemovesAndSelectsNext() async throws {
+  @Test func deleteRemovesAndSelectsNext() async throws {
     let (store, _, ids) = await makeStore()
     store.select(ids[1])
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
     #expect(store.excerpts.map(\.id) == [ids[0], ids[2]])
     #expect(store.selectedId == ids[2], "下一条")
-    #expect(store.pendingUndo?.message == "已标为已整理")
+    #expect(store.pendingUndo?.message == "已删除高亮")
   }
 
   @Test func lastRowFallsBackToPreviousThenEmpty() async throws {
     let (store, _, ids) = await makeStore()
     store.select(ids[2])
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
     #expect(store.selectedId == ids[1], "没有下一条就选上一条")
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
     #expect(store.selectedId == nil)
-    #expect(store.emptyText == "没有待整理的摘录。")
+    #expect(store.emptyText == NotesStore.neverExcerptedText)
   }
 
-  @Test func undoMarkProcessedRestoresAndReselects() async throws {
-    let (store, svc, ids) = await makeStore()
+  @Test func undoDeleteRestoresAndReselects() async throws {
+    let (store, _, ids) = await makeStore()
     store.select(ids[1])
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
     await store.undo()
-    #expect(store.excerpts.map(\.id).contains(ids[1]))
-    #expect(store.selectedId == ids[1])
+    #expect(store.excerpts.count == 3)
+    #expect(store.selectedExcerpt?.anchor.quoteText == "bravo")
     #expect(store.pendingUndo == nil)
-    #expect(await svc.excerptsById[ids[1]]?.status == .inbox)
   }
 
-  @Test func linkArchivesSelectsNextAndUndoUnlinks() async throws {
+  /// 去掉「待整理」后（2026-12-17）：关联卡片后摘录留在列表里、仍然选中
+  @Test func linkKeepsExcerptListedAndUndoUnlinks() async throws {
     let (store, svc, ids) = await makeStore()
     let cardId = await svc.seedCard("复述")
     await store.reload()
     store.select(ids[0])
     let e = try #require(store.selectedExcerpt)
     await store.link(e, to: CardRef(id: cardId, title: "复述"), note: "为什么")
-    #expect(!store.excerpts.map(\.id).contains(ids[0]))
-    #expect(store.selectedId == ids[1])
+    #expect(store.excerpts.map(\.id).contains(ids[0]))
+    #expect(store.selectedId == ids[0])
+    #expect(store.selectedExcerpt?.cards.map(\.id) == [cardId])
     #expect(store.pendingUndo?.message == "已关联到『复述』")
     let linked = await svc.excerptsById[ids[0]]
     #expect(linked?.status == .archived)
@@ -75,19 +76,6 @@ struct NotesStoreTests {
     #expect(restored?.note == "")
     #expect(try await svc.card(cardId).excerpts.isEmpty)
     #expect(store.selectedId == ids[0])
-  }
-
-  @Test func archivedStaysInAllExcerptsSegment() async throws {
-    let (store, _, ids) = await makeStore()
-    await store.setSegment(.excerpts)
-    store.select(ids[1])
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
-    #expect(store.excerpts.count == 3)
-    #expect(store.selectedId == ids[1])
-    #expect(store.selectedExcerpt?.status == .archived)
-    // 已整理的再点一次是「移回待整理」，不给撤销
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
-    #expect(store.selectedExcerpt?.status == .inbox)
   }
 
   @Test func deleteLevels() {
@@ -157,11 +145,9 @@ struct NotesStoreTests {
     await svc.seedCard("一")
     await svc.seedExcerpt("done", status: .archived)
     await store.reload()
-    #expect(store.placeholder == "在 3 条待整理中搜索")
+    #expect(store.placeholder == "在 4 条摘录中搜索", "默认是摘录分段，挂进过卡片的也算")
     await store.setSegment(.cards)
     #expect(store.placeholder == "在 1 张卡片中搜索")
-    await store.setSegment(.excerpts)
-    #expect(store.placeholder == "在 4 条摘录中搜索")
   }
 
   @Test func searchFiltersCurrentSegmentOnly() async {
@@ -169,17 +155,14 @@ struct NotesStoreTests {
     await svc.seedExcerpt("archived bravo", status: .archived)
     store.query = "brav"
     await store.reload()
-    #expect(store.excerpts.map(\.id) == [ids[1]], "待整理只搜待整理")
+    #expect(store.excerpts.count == 2 && store.excerpts.map(\.id).contains(ids[1]), "摘录分段搜全部摘录")
     store.query = "zzz"
     await store.reload()
     #expect(store.emptyText == "没有找到「zzz」。")
   }
 
   @Test func emptyTextsMatchSpec() {
-    let none = NoteTotals(inbox: 0, cards: 0, excerpts: 0)
-    let some = NoteTotals(inbox: 0, cards: 0, excerpts: 5)
-    #expect(NotesStore.emptyText(.inbox, totals: none, query: "") == "读文章时选中打动你的句子，高亮或写下一句回应。")
-    #expect(NotesStore.emptyText(.inbox, totals: some, query: "") == "没有待整理的摘录。")
+    let none = NoteTotals(cards: 0, excerpts: 0)
     #expect(NotesStore.emptyText(.excerpts, totals: none, query: "") == "读文章时选中打动你的句子，高亮或写下一句回应。")
     #expect(NotesStore.emptyText(.cards, totals: none, query: "") == "还没有卡片。用自己的话写下一个想法，或者从摘录开始。")
     #expect(NotesStore.emptyText(.cards, totals: none, query: " 词 ") == "没有找到「词」。")
@@ -250,12 +233,12 @@ struct NotesStoreTests {
   @Test func undoAfterSwitchingToCardsKeepsCardSelection() async throws {
     let (store, svc, ids) = await makeStore()
     let cardId = await svc.seedCard("卡")
-    await store.toggleProcessed(try #require(store.selectedExcerpt))
+    await store.deleteExcerpt(try #require(store.selectedExcerpt))
     await store.setSegment(.cards)
     #expect(store.selectedId == cardId)
     await store.undo()
     #expect(store.selectedId == cardId, "摘录 id 不拿去选卡片")
-    #expect(await svc.excerptsById[ids[0]]?.status == .inbox)
+    #expect(await svc.excerptsById.values.count == ids.count, "撤销删除重建了那条摘录")
   }
 
   @Test func popoverPlacement() {

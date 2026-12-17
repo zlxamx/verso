@@ -19,7 +19,7 @@ extension NotesStore {
   }
 
   enum FocusTarget: Equatable {
-    /// 正文末尾（新建、写成卡片、悬空链接新建、切到编辑）
+    /// 正文末尾（新建、升级为卡片、悬空链接新建、切到编辑）
     case bodyEnd
   }
 
@@ -53,7 +53,7 @@ extension NotesStore {
 
   // MARK: - 打开
 
-  /// 切到卡片分段打开这张卡片。editing：新建 / 写成卡片直接进编辑态；否则按上次的偏好。keepHistory：双链、反链、返回时保留返回栈
+  /// 切到卡片分段打开这张卡片。editing：新建 / 升级为卡片直接进编辑态；否则按上次的偏好。keepHistory：双链、反链、返回时保留返回栈
   func showCard(_ id: Int64, editing: Bool = false, focus: FocusTarget? = nil, keepHistory: Bool = false) async {
     if !keepHistory { backStack = [] }
     exitChain()
@@ -184,7 +184,7 @@ extension NotesStore {
     }
   }
 
-  /// 写成卡片（§4.7 四个入口）：填了标题就用它（撞名照常抛 DUPLICATE，面板提示「已有同名卡片」）；
+  /// 升级为卡片（§4.7 四个入口）：填了标题就用它（撞名照常抛 DUPLICATE，面板提示「已有同名卡片」）；
   /// 没填就按正文派生，正文也空就是「未命名卡片」，撞名加序号
   static func withCardTitle<T>(_ typed: String, body: String, _ attempt: (String) async throws(VersoError) -> T) async throws(VersoError) -> T {
     let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -487,7 +487,7 @@ extension NotesStore {
     return hits.compactMap { if case .excerpt(let e) = $0, !e.cards.contains(where: { $0.id == cardId }) { e } else { nil } }
   }
 
-  /// 把选中的摘录挂进当前卡片（与「关联卡片」同一套：摘录变已整理，Toast 可撤销）
+  /// 把选中的摘录挂进当前卡片（与「关联卡片」同一套：Toast 可撤销）
   func linkExcerptToCurrentCard(_ e: Excerpt) async {
     guard let d = cardDetail else { return }
     await link(e, to: CardRef(id: d.id, title: d.card.title))

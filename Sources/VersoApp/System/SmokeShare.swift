@@ -16,7 +16,7 @@ enum SmokeShare {
     "读懂和记住之间隔着一步：合上原文，用自己的话把它讲一遍。讲不出来的部分，就是还没懂的部分。这和[[主动回忆胜过反复重读]]是一回事的两面。",
     "重读制造熟悉感，回忆才真正加固记忆。合上书，先试着复述一遍，再翻回去对答案。答不上来的那一段，正好告诉你该回去看哪里；而隔一段时间再做一次，效果比当天连做三次更好，见[[间隔重复让记忆变长]]。",
     "快要忘的时候再想起一次，比天天看更有效。`[[代码里的不算]]`",
-    "最好的输入方式，是准备一次输出。知道要讲给谁听，读的时候就知道该抓什么。写成卡片才发现，[[笔记是思考的工具，不是仓库]]——它逼着你在读的时候就开始回答。",
+    "最好的输入方式，是准备一次输出。知道要讲给谁听，读的时候就知道该抓什么。升级为卡片才发现，[[笔记是思考的工具，不是仓库]]——它逼着你在读的时候就开始回答。",
   ]
   /// (原文, 译文, 想法, 挂到第几张卡片)
   static let quotes: [(String, String?, String, Int?)] = [
@@ -77,7 +77,7 @@ enum SmokeShare {
     app.select(.notes)
 
     // 摘录：从待整理详情顶栏打开
-    await notes.setSegment(.inbox)
+    await notes.setSegment(.excerpts)
     await Smoke.waitUntil { notes.excerpts.contains { $0.anchor.quoteText == quotes[0].0 } }
     guard let e = notes.excerpts.first(where: { $0.anchor.quoteText == quotes[0].0 }) else { return fail("待整理里没有那条摘录") }
     notes.select(e.id)

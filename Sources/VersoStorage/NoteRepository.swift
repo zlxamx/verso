@@ -93,7 +93,7 @@ enum NoteRepository {
 
   // MARK: - 关联
 
-  /// 摘录挂进卡片并标为已整理；新挂上时卡片的更新时间也刷新（卡片多了一条印证）
+  /// 摘录挂进卡片（status 记为 archived）；新挂上时卡片的更新时间也刷新（卡片多了一条印证）
   static func link(_ db: Database, excerptId: Int64, cardId: Int64, now: EpochMillis) throws {
     try requireExcerpt(db, excerptId)
     try requireCard(db, cardId)
@@ -300,17 +300,16 @@ enum NoteRepository {
       let like = q.tags.map { "%#" + escapeLike($0) + "%" }
       let sql = ([m.sql] + like.map { _ in #"c.body LIKE ? ESCAPE '\'"# }).joined(separator: " AND ")
       return try summaries(db, where: sql, m.args + StatementArguments(like), tags: q.tags).map(NoteSearchHit.card)
-    case .inbox, .excerpts:
+    case .excerpts:
       let m = matchAll(query, excerptMatch)
-      let status = segment == .inbox ? "e.status = 'inbox' AND " : ""
-      return try excerpts(db, from: "excerpts e WHERE \(status)\(m.sql)", m.args).map(NoteSearchHit.excerpt)
+      return try excerpts(db, from: "excerpts e WHERE \(m.sql)", m.args).map(NoteSearchHit.excerpt)
     }
   }
 
   static func totals(_ db: Database) throws -> NoteTotals {
     let r = try Row.fetchOne(
-      db, sql: "SELECT (SELECT COUNT(*) FROM excerpts WHERE status = 'inbox'), (SELECT COUNT(*) FROM cards), (SELECT COUNT(*) FROM excerpts)")
-    return NoteTotals(inbox: r?[0] ?? 0, cards: r?[1] ?? 0, excerpts: r?[2] ?? 0)
+      db, sql: "SELECT (SELECT COUNT(*) FROM cards), (SELECT COUNT(*) FROM excerpts)")
+    return NoteTotals(cards: r?[0] ?? 0, excerpts: r?[1] ?? 0)
   }
 
   // MARK: - 文本规则

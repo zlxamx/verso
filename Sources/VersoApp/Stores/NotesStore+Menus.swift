@@ -1,5 +1,5 @@
 // 笔记页列表行的右键菜单（N6-03，设计方案 §4.11）：菜单项只是顶栏按钮的另一个入口，调用的是同一套方法，不另写逻辑。
-// 摘录行：写成卡片、关联卡片…（这两项要用顶栏的弹出框：先选中这一条，再由它的顶栏接住请求）、标为已整理 / 移回待整理、
+// 摘录行：升级为卡片、关联卡片…（这两项要用顶栏的弹出框：先选中这一条，再由它的顶栏接住请求）、
 // 跳回原文、分享为图片、删除（§4.5 分级）。卡片行：从这里连读（能连读时）、分享为图片、导出 Markdown…、删除（确认）。
 // 右键一行不改变当前选中；只有连读和要用顶栏弹出框的两项会先选中那一行。
 
@@ -17,7 +17,7 @@ extension NotesStore {
   /// 列表里的这条摘录（菜单项按 id 取最新的那份）
   func listedExcerpt(_ id: Int64) -> Excerpt? { excerpts.first { $0.id == id } }
 
-  /// 摘录行菜单「写成卡片」「关联卡片…」：选中这一条，请它的顶栏打开对应的弹出框
+  /// 摘录行菜单「升级为卡片」「关联卡片…」：选中这一条，请它的顶栏打开对应的弹出框
   func requestExcerptToolbar(_ action: ExcerptToolbarRequest.Action, for id: Int64) {
     guard isExcerptSegment, listedExcerpt(id) != nil else { return }
     select(id)

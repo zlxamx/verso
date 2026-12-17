@@ -113,7 +113,7 @@ struct ChainStoreTests {
     #expect(store.chain == nil)
     await store.showCard(ids.a)
     await store.openChain()
-    await store.setSegment(.inbox)
+    await store.setSegment(.excerpts)
     #expect(store.chain == nil)
   }
 

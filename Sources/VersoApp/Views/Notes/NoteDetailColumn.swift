@@ -1,4 +1,4 @@
-// 笔记页右栏（§4.3）：待整理 / 摘录分段选中摘录时是「处理摘录」（ExcerptDetailView），卡片分段是卡片的编辑 / 预览（CardEditorView）。
+// 笔记页右栏（§4.3）：摘录分段选中摘录时是「处理摘录」（ExcerptDetailView），卡片分段是卡片的编辑 / 预览（CardEditorView）。
 // 删除确认框（§4.5）挂在这里。
 
 import SwiftUI

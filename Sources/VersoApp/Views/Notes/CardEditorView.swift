@@ -9,7 +9,7 @@ struct CardEditorView: View {
   let app: AppStore
   let detail: CardDetail
   @State private var completion = LinkCompletion()
-  /// 等着放焦点（新建、写成卡片、切到编辑、标题回车后进正文末尾），放好后置回 false
+  /// 等着放焦点（新建、升级为卡片、切到编辑、标题回车后进正文末尾），放好后置回 false
   @State private var bodyFocusPending = false
   @Environment(\.colorScheme) private var scheme
 
@@ -52,7 +52,7 @@ struct CardEditorView: View {
     .onChange(of: notes.pendingFocus) { _, _ in applyFocus() }
   }
 
-  /// 新建、写成卡片、切到编辑：光标进正文末尾
+  /// 新建、升级为卡片、切到编辑：光标进正文末尾
   private func applyFocus() {
     if notes.takeFocus(for: detail.id) == .bodyEnd { bodyFocusPending = true }
   }

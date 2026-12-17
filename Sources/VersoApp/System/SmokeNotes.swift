@@ -70,7 +70,7 @@ enum SmokeNotes {
     else { return fail("关联卡片没有生效") }
     pass("关联卡片：摘录挂进卡片、已整理、带上草稿里的想法")
 
-    // 5. 写成卡片：撞名报 DUPLICATE，换名后建好
+    // 5. 升级为卡片：撞名报 DUPLICATE，换名后建好
     guard await select(app, block: 3) != nil else { return fail("第四个选区") }
     rn.open(.writeCard)
     do throws(VersoError) {
@@ -79,8 +79,8 @@ enum SmokeNotes {
     } catch {
       if error.code != .duplicate { return fail("撞名错误码不对：\(error.code)") }
     }
-    do throws(VersoError) { try await rn.writeCard(title: cardTitle + " 2", body: "自己的话") } catch { return fail("写成卡片失败：\(error.message)") }
-    pass("写成卡片：撞名提示，换名后创建")
+    do throws(VersoError) { try await rn.writeCard(title: cardTitle + " 2", body: "自己的话") } catch { return fail("升级为卡片失败：\(error.message)") }
+    pass("升级为卡片：撞名提示，换名后创建")
 
     // 6. 点已有高亮 → 面板；换色后重开文章颜色保持；解除关联
     // 上一步保存后网页选区是异步清掉的；选区没收起时的 click 按「拖选结束」处理，等一拍
@@ -104,32 +104,23 @@ enum SmokeNotes {
     pass("高亮面板：换成绿色，重开文章后仍是绿色")
 
     await notesPage(app, svc: svc, e1: e1, cardId: card.id)
-    // N6-02 / N6-03：写成卡片 = 搬家、右键菜单（SmokeMenus）
+    // N6-02 / N6-03：升级为卡片 = 搬家、右键菜单（SmokeMenus）
     await SmokeMenus.run(app, articleId: articleId)
   }
 
-  /// 笔记页：分段、占位符、处理后选下一条、撤销、跳回原文
+  /// 笔记页：分段、占位符、跳回原文
   private static func notesPage(_ app: AppStore, svc: any NoteService, e1: Excerpt, cardId: Int64) async {
     let notes = app.notes
     app.select(.notes)
     await Smoke.waitUntil { notes.loadedOnce }
-    await notes.setSegment(.inbox)
-    let totals = (try? await svc.totals()) ?? NoteTotals(inbox: -1, cards: -1, excerpts: -1)
-    if notes.placeholder != "在 \(totals.inbox) 条待整理中搜索" { return fail("占位符不对：\(notes.placeholder)") }
-    guard notes.excerpts.count >= 2, let first = notes.selectedExcerpt else { return fail("待整理列表不对（\(notes.excerpts.count) 条）") }
-    let second = notes.excerpts[1].id
-    await notes.toggleProcessed(first)
-    if notes.selectedId != second {
-      return fail("标为已整理后没有选中下一条（之前 \(first.id) 下一条 \(second)，现在选中 \(String(describing: notes.selectedId))，列表 \(notes.excerpts.prefix(4).map(\.id))）")
-    }
-    await notes.undo()
-    if notes.selectedId != first.id {
-      return fail("撤销后没有选回原来那条（应为 \(first.id)，现在 \(String(describing: notes.selectedId))，列表 \(notes.excerpts.prefix(4).map(\.id))，toast \(app.toast?.message ?? "-")）")
-    }
-    pass("笔记页：占位符「\(notes.placeholder)」、标为已整理后选下一条、撤销恢复")
+    await notes.setSegment(.excerpts)
+    let totals = (try? await svc.totals()) ?? NoteTotals(cards: -1, excerpts: -1)
+    if notes.placeholder != "在 \(totals.excerpts) 条摘录中搜索" { return fail("占位符不对：\(notes.placeholder)") }
+    guard notes.excerpts.count >= 2, notes.selectedExcerpt != nil else { return fail("摘录列表不对（\(notes.excerpts.count) 条）") }
+    pass("笔记页：占位符「\(notes.placeholder)」")
 
     await notes.showCard(cardId)
-    // 标为已整理、撤销触发的重读可能还在路上，会把这次读详情顶掉、再读一次：等它上屏
+    // 切分段触发的重读可能还在路上，会把这次读详情顶掉、再读一次：等它上屏
     await Smoke.waitUntil { notes.cardDetail?.id == cardId }
     if notes.cardDetail?.id != cardId { return fail("卡片分段没有选中卡片") }
     try? await Task.sleep(for: .milliseconds(300))

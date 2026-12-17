@@ -1,6 +1,6 @@
 // 关联卡片选择器（§3.2，视觉稿 Main.dc.html 的 picker 场景）：实时搜卡片（命中的字标出来）+ 这条摘录的想法（可选）。
 // 键盘：焦点默认在搜索框；↑↓ 切换（焦点在想法框时不切换）；Tab 在搜索框与想法框之间切换；↩ 关联当前选中的卡片（想法框里也一样）；
-// 最后一行「以「词」为标题写成卡片」切到写成卡片面板。阅读页浮层和笔记页「关联卡片」共用。
+// 最后一行「以「词」为标题升级为卡片」切到升级为卡片面板。阅读页浮层和笔记页「关联卡片」共用。
 
 import SwiftUI
 import VersoModels
@@ -10,7 +10,7 @@ struct CardPickerPanel: View {
   @Binding var query: String
   @Binding var note: String
   var showNote: Bool = true
-  var writeRowVerb: String = "写成卡片"
+  var writeRowVerb: String = "升级为卡片"
   let onLink: (CardRef) -> Void
   let onWriteCard: (String) -> Void
   let onCancel: () -> Void
@@ -23,7 +23,7 @@ struct CardPickerPanel: View {
   @Environment(\.versoAccent) private var accent
 
   private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-  /// 没有同名卡片时，最后一行是「以「词」为标题写成卡片」
+  /// 没有同名卡片时，最后一行是「以「词」为标题升级为卡片」
   private var showsWriteRow: Bool {
     !trimmedQuery.isEmpty && !results.contains { $0.title.lowercased() == trimmedQuery.lowercased() }
   }

@@ -46,7 +46,6 @@ struct ExcerptListRow: View, Equatable {
       if row.cardCount > 0 {
         Label("\(row.cardCount)", systemImage: "link").labelStyle(.titleAndIcon).help("已关联 \(row.cardCount) 张卡片")
       }
-      if row.archived { Text("已整理") }
       Spacer(minLength: 8)
       Text(row.date).lineLimit(1).layoutPriority(1)
     }

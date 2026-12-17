@@ -34,15 +34,11 @@ struct NoteMenuTests {
 
   @Test func excerptRowMenuOtherActionsKeepSelection() async throws {
     let (store, svc) = makeNotes()
-    let a = await svc.seedExcerpt("alpha")
+    _ = await svc.seedExcerpt("alpha")
     let b = await svc.seedExcerpt("bravo", note: "有想法")
     let c = await svc.seedExcerpt("charlie")
     await store.reload()
     store.select(c)
-    // 右键 a「标为已整理」：a 离开待整理，选中的 c 不变
-    await store.toggleProcessed(try #require(store.listedExcerpt(a)))
-    #expect(store.selectedId == c)
-    #expect(!store.excerpts.contains { $0.id == a })
     // 右键 b「删除」：带想法，先确认；选中的 c 不变
     await store.requestDelete(try #require(store.listedExcerpt(b)))
     #expect(store.confirmingDelete == .confirmExcerpt)

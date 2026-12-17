@@ -126,7 +126,7 @@ struct NoteServiceTests {
     let b = try await env.notes.excerpt(second.id)
     #expect(b.articleId == nil)
     #expect(b.sourceTitle == "Article 2" && b.sourceUrl == "https://notes.test/rss/p/2" && b.feedTitle == "https://notes.test/rss")
-    #expect(try await env.notes.totals() == NoteTotals(inbox: 2, cards: 0, excerpts: 2))
+    #expect(try await env.notes.totals() == NoteTotals(cards: 0, excerpts: 2))
   }
 
   @Test("建摘录：原文和译文都为空、文章不存在 → VALIDATION；只划在译文上可以保存")
@@ -155,7 +155,6 @@ struct NoteServiceTests {
     let later = try await env.excerpt("同一篇第二条")
     _ = try await env.excerpt("另一篇", article: 1)
     #expect(try await env.notes.excerpts(forArticle: env.articles[0]).map(\.id) == [e.id, later.id])
-    #expect(try await env.notes.excerpts(.inbox).map(\.id).contains(e.id) == false)
     try await env.notes.deleteExcerpt(e.id)
     #expect(try await env.notes.excerpts(forArticle: env.articles[0]).map(\.id) == [later.id])
   }
@@ -171,7 +170,7 @@ struct NoteServiceTests {
     #expect(detail.excerpts.map(\.anchor.quoteText) == ["复利是世界第八大奇迹"])
     #expect(detail.excerpts.first?.status == .archived)
     #expect(detail.excerpts.first?.cards == [CardRef(id: detail.card.id, title: "复利")])
-    #expect(try await env.notes.totals() == NoteTotals(inbox: 0, cards: 1, excerpts: 1))
+    #expect(try await env.notes.totals() == NoteTotals(cards: 1, excerpts: 1))
   }
 
   @Test("N1-01：写成卡片中途出错（标题撞名、关联那一步失败）全部回滚")
@@ -212,7 +211,7 @@ struct NoteServiceTests {
     #expect(after.updatedAt > e.updatedAt)
     let detail = try await env.notes.card(card.id)
     #expect(detail.excerpts.map(\.id) == [e.id])
-    #expect(try await env.notes.totals() == NoteTotals(inbox: 0, cards: 1, excerpts: 1))
+    #expect(try await env.notes.totals() == NoteTotals(cards: 1, excerpts: 1))
     // 想法搬进了卡片：按想法搜摘录搜不到了，搜卡片能搜到
     #expect(titles(try await env.notes.search(.excerpts, "底层")).isEmpty)
     #expect(titles(try await env.notes.search(.cards, "底层")) == ["复利"])
@@ -410,7 +409,6 @@ struct NoteServiceTests {
     try await env.notes.link(excerptId: e1.id, cardId: card.id)
     let detail = try await env.notes.card(card.id)
     #expect(detail.excerpts.map(\.id) == [e2.id, e1.id])
-    #expect(try await env.notes.excerpts(.inbox).isEmpty)
     #expect(try await env.notes.excerpt(e1.id).cards == [CardRef(id: card.id, title: "卡")])
     #expect(try await env.notes.cards().first?.excerptCount == 2)
 
@@ -467,7 +465,6 @@ struct NoteServiceTests {
     try await env.notes.link(excerptId: e1.id, cardId: card.id)
     try await env.notes.link(excerptId: e2.id, cardId: card.id)
 
-    #expect(titles(try await env.notes.search(.inbox, "复利")) == ["复利还在待整理里"])
     #expect(try await env.notes.search(.excerpts, "复利").count == 3)
     #expect(try await env.notes.search(.cards, "复利") == [.card(try await env.notes.cards().first { $0.id == card.id }!)])
     #expect(titles(try await env.notes.search(.cards, "长期")) == ["耐心"])
@@ -577,10 +574,10 @@ struct NoteServiceTests {
     let env = try await Env()
     let e = try await env.excerpt("一句话")
     var it = env.notes.observe().makeAsyncIterator()
-    #expect(await it.next() == NoteTotals(inbox: 1, cards: 0, excerpts: 1))
+    #expect(await it.next() == NoteTotals(cards: 0, excerpts: 1))
     _ = try await env.notes.updateExcerpt(e.id, ExcerptPatch(note: "改了想法"))
-    #expect(await it.next() == NoteTotals(inbox: 1, cards: 0, excerpts: 1))
+    #expect(await it.next() == NoteTotals(cards: 0, excerpts: 1))
     _ = try await env.card("卡", excerpt: e.id)
-    #expect(await it.next() == NoteTotals(inbox: 0, cards: 1, excerpts: 1))
+    #expect(await it.next() == NoteTotals(cards: 1, excerpts: 1))
   }
 }

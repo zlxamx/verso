@@ -1,4 +1,4 @@
-// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html；N4-01 按改版稿 NotesV2.dc.html：浅灰底、行间无分隔线）：52pt 顶栏（待整理 / 卡片 / 摘录 + 随机重温 + 新建卡片）、
+// 笔记页中栏（N1-04，设计方案 §4.2，视觉稿 Notes.dc.html；N4-01 按改版稿 NotesV2.dc.html：浅灰底、行间无分隔线）：52pt 顶栏（摘录 / 卡片 + 随机重温 + 新建卡片）、
 // 只搜当前分段的搜索框（占位符带总数）、摘录行 / 卡片行、空状态。列宽太窄放不下分段时，分段移到搜索框上方单独一行。
 
 import SwiftUI
@@ -11,7 +11,7 @@ struct NotesListColumn: View {
   private var notes: NotesStore { app.notes }
   private var isDark: Bool { scheme == .dark }
 
-  private static let segments: [(NoteSegment, String)] = [(.inbox, "待整理"), (.cards, "卡片"), (.excerpts, "摘录")]
+  private static let segments: [(NoteSegment, String)] = [(.excerpts, "摘录"), (.cards, "卡片")]
 
   var body: some View {
     VStack(spacing: 0) {
@@ -56,7 +56,7 @@ struct NotesListColumn: View {
   }
 }
 
-/// 搜索框：只搜当前分段，占位符「在 12 条待整理中搜索」
+/// 搜索框：只搜当前分段，占位符「在 64 条摘录中搜索」
 private struct NotesSearchField: View {
   @Bindable var notes: NotesStore
   @Environment(\.colorScheme) private var scheme
@@ -123,7 +123,7 @@ private struct NotesListContent: View {
         .padding(.bottom, 12)
         .background(OverlayScrollEnforcer())
       }
-      // 切分段（尤其从阅读页「写成卡片」直跳卡片）时重建列表容器，避免 LazyVStack 残留上一分段的旧行
+      // 切分段（尤其从阅读页「升级为卡片」直跳卡片）时重建列表容器，避免 LazyVStack 残留上一分段的旧行
       .id(notes.segment)
     }
   }

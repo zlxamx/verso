@@ -297,9 +297,8 @@ actor FakeNoteService: NoteService {
         let text = [c.title, c.bodyPreview].joined(separator: "\n").lowercased()
         return textWords.allSatisfy { text.contains($0) } && CardTagSyntax.matchesAll(cardsById[c.id]?.body ?? "", filters: q.tags)
       }.map { .card($0) }
-    case .inbox, .excerpts:
+    case .excerpts:
       return excerptsById.values
-        .filter { segment == .excerpts || $0.status == .inbox }
         .filter { hit([$0.anchor.quoteText, $0.quoteTranslated ?? "", $0.note, $0.sourceTitle]) }
         .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
         .map { .excerpt(withCards($0)) }
@@ -307,8 +306,7 @@ actor FakeNoteService: NoteService {
   }
 
   func totals() async throws(VersoError) -> NoteTotals {
-    NoteTotals(
-      inbox: excerptsById.values.filter { $0.status == .inbox }.count, cards: cardsById.count, excerpts: excerptsById.count)
+    NoteTotals(cards: cardsById.count, excerpts: excerptsById.count)
   }
 
   nonisolated func observe() -> AsyncStream<NoteTotals> {

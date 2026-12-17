@@ -17,7 +17,7 @@ enum SmokeChain {
     "读懂和记住之间隔着一步：合上原文，用自己的话把它讲一遍。讲不出来的部分，就是还没懂的部分。\n\n这和 [[主动回忆胜过反复重读]] 是一回事的两面：复述本身就是一次回忆。",
     "重读制造熟悉感，回忆才真正加固记忆。合上书，先试着复述一遍，再翻回去对答案。隔多久再回忆一次，见 [[间隔重复让记忆变长]]。",
     "快要忘的时候再想起一次，比天天看更有效。卡片不是仓库，是复习的入口：[[笔记是思考的工具，不是仓库]]。",
-    "最好的输入方式，是准备一次输出。知道要讲给谁听，读的时候就知道该抓什么。写成卡片才发现，[[笔记是思考的工具，不是仓库]]。",
+    "最好的输入方式，是准备一次输出。知道要讲给谁听，读的时候就知道该抓什么。升级为卡片才发现，[[笔记是思考的工具，不是仓库]]。",
     longTitles.map { "[[\($0)]]" }.joined(separator: " "),
   ]
   static let quotes: [(String, String?, String)] = [
@@ -94,7 +94,7 @@ enum SmokeChain {
     notes.exitChain()
 
     // 待整理
-    await notes.setSegment(.inbox)
+    await notes.setSegment(.excerpts)
     guard let inbox = notes.excerpts.first(where: { $0.anchor.quoteText == quotes[4].0 }) else { return fail("待整理里没有那条摘录") }
     notes.select(inbox.id)
     await Smoke.waitUntil { notes.selectedExcerpt?.id == inbox.id }

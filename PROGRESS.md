@@ -1320,3 +1320,15 @@ macos/Scripts/s5-perf-check.sh
     - `loadTagPoolIgnoresSnapshotAfterLeavingAndRefreshesOnEditSwitch`：验证离开卡片后旧 `loadTagPool()` 不再误回写，且 `setCardMode(.edit)` 与编辑态偏好下的 `select(_:)` 均正确刷新 `tagPool`。
     - `concurrentFilterByTagKeepsLatestQuery`：验证从非卡片分段并发调用 `filterByTag` 且乱序返回时，保留最新标签条件和列表结果。
     - `openCardLinkCancelsPreviousLinkBeforeFilteringByTag`：验证点击双链尚未返回时再点 `#标签`，前一次双链导航被取消，不会清空或覆盖新的标签筛选。
+
+## N7-01 去掉「待整理」：摘录 → 升级为卡片两层（2026-12-17）
+
+- **为什么**：笔记页「待整理 / 卡片 / 摘录」三段，待整理只是摘录的一个状态，用起来像三层东西、和摘录分不清。改成两层：摘录是原材料，加工后升级为卡片。
+- **改动**：
+  - `NoteSegment` 只剩 `.excerpts`、`.cards`，笔记页默认摘录分段；`NoteTotals` 去掉 `inbox`。
+  - 去掉「标为已整理 / 移回待整理」（摘录详情顶栏、摘录行右键菜单）和 `NotesStore.toggleProcessed`；摘录行不再显示「已整理」。
+  - 关联卡片后摘录留在列表里、仍然选中，行上的卡片数 +1。删除后选下一条的逻辑保留。
+  - 界面上「写成卡片」全部改叫「升级为卡片」（划词浮层、高亮面板与右键菜单、摘录详情、摘录行菜单、关联选择器最后一行）。
+  - 数据库不动：`excerpts.status` 照旧维护（挂进过卡片 = `archived`），只是界面不再读它。
+- **测试**：`make test` 全过。原来基于「标为已整理」的流转测试改成基于删除（选下一条、退到上一条、撤销选回）；关联后改为断言摘录留在列表里；搜索断言改为摘录分段搜全部。smoke 脚本同步去掉待整理分段和标为已整理。
+- **设计文档**：`docs/笔记与卡片库设计方案.md` 文首加修订说明，§4.1–§4.7、§4.11、§7 第 3 条按两层改写。

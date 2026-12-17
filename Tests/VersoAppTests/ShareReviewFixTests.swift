@@ -113,7 +113,7 @@ struct ShareReviewFixTests {
     await svc.holdCardReads()
     let pending = Task { await notes.cardShareSource() }
     while await svc.heldCardReadCount < 1 { await Task.yield() }
-    await notes.setSegment(.inbox)
+    await notes.setSegment(.excerpts)
     notes.select(c)  // 摘录和卡片的 id 是两套，模拟撞上同一个数字
     await svc.releaseCardReads()
     #expect(await pending.value == nil)

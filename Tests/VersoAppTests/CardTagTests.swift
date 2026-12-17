@@ -323,7 +323,7 @@ struct CardTagStoreTests {
     let (store, svc) = makeStore()
     let a = await svc.seedCard("甲", body: "#AI 见 [[乙]]")
     let b = await svc.seedCard("乙", body: "#ai")
-    await store.setSegment(.inbox)
+    await store.setSegment(.excerpts)
     await store.filterByTag("AI")
     #expect(store.segment == .cards)
     #expect(Set(store.cards.map(\.id)) == [a, b], "不区分大小写")
@@ -401,7 +401,7 @@ struct CardTagStoreTests {
     let (store, svc) = makeStore()
     _ = await svc.seedCard("甲", body: "#甲")
     let b = await svc.seedCard("乙", body: "#乙")
-    await store.setSegment(.inbox)
+    await store.setSegment(.excerpts)
 
     await svc.holdSearches()
     let first = Task { await store.filterByTag("甲") }

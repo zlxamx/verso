@@ -106,7 +106,7 @@ final class ReaderNotesStore {
       startBlockId: s.startBlockId, startOffset: s.startOffset, endOffset: s.endOffset)
   }
 
-  /// 附带在「写成卡片」面板里的原句
+  /// 附带在「升级为卡片」面板里的原句
   var quoteForCard: String {
     guard let s = selection else { return "" }
     return s.quoteText.isEmpty ? (s.quoteTranslated ?? "") : s.quoteText
@@ -164,11 +164,11 @@ final class ReaderNotesStore {
 
   func open(_ p: Panel) {
     panel = panel == p ? .none : p
-    // 已经在「记想法」里打了字再点「写成卡片」：打的字带过去当正文
+    // 已经在「记想法」里打了字再点「升级为卡片」：打的字带过去当正文
     if panel == .writeCard, cardBody.isEmpty { cardBody = NotesStore.cardBodySeed(thought, pickerNote) }
   }
 
-  /// 关联选择器最后一行：切到写成卡片面板，搜索词作标题，已写的想法带过去当正文
+  /// 关联选择器最后一行：切到升级为卡片面板，搜索词作标题，已写的想法带过去当正文
   func switchToWriteCard(title: String) {
     cardTitle = title
     if cardBody.isEmpty { cardBody = NotesStore.cardBodySeed(pickerNote, thought) }
@@ -225,7 +225,7 @@ final class ReaderNotesStore {
     await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
   }
 
-  /// 「关联卡片」：新摘录挂进选中的卡片（摘录变已整理，不进待整理）
+  /// 「关联卡片」：新摘录挂进选中的卡片
   func link(to card: CardRef) async {
     let note = pickerNote.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let input = newExcerpt(note: note) else { return }
@@ -242,7 +242,7 @@ final class ReaderNotesStore {
     if ok { app?.show("已关联到『\(card.title)』") }
   }
 
-  /// 「写成卡片」：新摘录 + 新卡片 + 关联一个事务。填了标题且撞名时抛 DUPLICATE，由面板提示「已有同名卡片」；没填标题按正文派生
+  /// 「升级为卡片」：新摘录 + 新卡片 + 关联一个事务。填了标题且撞名时抛 DUPLICATE，由面板提示「已有同名卡片」；没填标题按正文派生
   func writeCard(title: String, body: String) async throws(VersoError) {
     guard let service, !saving, let input = newExcerpt() else { return }
     saving = true
@@ -298,7 +298,7 @@ final class ReaderNotesStore {
 
   // MARK: - 高亮面板（点已有高亮）
 
-  /// 点已有高亮：打开高亮面板。mode / focusNote：右键菜单「写成卡片…」直接进写成卡片，「记想法…」把焦点放进想法框
+  /// 点已有高亮：打开高亮面板。mode / focusNote：右键菜单「升级为卡片…」直接进升级为卡片，「记想法…」把焦点放进想法框
   func highlightClicked(_ excerptId: Int64, rect: ReaderBridge.Rect, mode: HighlightMode = .main, focusNote: Bool = false) {
     dismissSelection()
     clickSeq += 1
@@ -311,7 +311,7 @@ final class ReaderNotesStore {
       return
     }
     Task {
-      // 本文笔记抽屉里刚改的想法可能还在防抖：先存掉、等写完再读，面板（和「写成卡片」预填的正文）拿到的才是最新的想法
+      // 本文笔记抽屉里刚改的想法可能还在防抖：先存掉、等写完再读，面板（和「升级为卡片」预填的正文）拿到的才是最新的想法
       if let app { await app.settleThoughtSaves() } else { await noteSaver.flush() }
       guard let service, let e = try? await service.excerpt(excerptId) else { return }
       guard seq == clickSeq, app?.reader.article?.id == articleId, selection == nil else { return }
@@ -354,7 +354,7 @@ final class ReaderNotesStore {
     }
   }
 
-  /// 菜单项：颜色、记想法…、写成卡片…、分享为图片、拷贝原文、删除高亮（分级同 §4.5）。
+  /// 菜单项：颜色、记想法…、升级为卡片…、分享为图片、拷贝原文、删除高亮（分级同 §4.5）。
   /// 都调用面板按钮的同一套方法；要看想法的（分享、删除）重读一次这条摘录，用最新的
   func performHighlightMenu(_ action: HighlightMenuAction, _ req: HighlightMenuRequest) async {
     let id = req.excerpt.id
@@ -396,12 +396,12 @@ final class ReaderNotesStore {
     highlightCardBody = ""
   }
 
-  /// 面板内切换：主面板 / 「+ 关联卡片」/ 「+ 写成卡片」
+  /// 面板内切换：主面板 / 「+ 关联卡片」/ 「+ 升级为卡片」
   func highlightModeChange(_ m: HighlightMode) {
     if m == .main {
       highlightPickerQuery = ""
     }
-    // 从已有高亮写成卡片：这条摘录的想法带过去当正文（卡片建成后摘录上的想法清空，§4.11）
+    // 从已有高亮升级为卡片：这条摘录的想法带过去当正文（卡片建成后摘录上的想法清空，§4.11）
     if m == .writeCard, highlightCardBody.isEmpty { highlightCardBody = NotesStore.cardBodySeed(highlightNote) }
     highlightMode = m
   }
@@ -471,7 +471,7 @@ final class ReaderNotesStore {
     }
   }
 
-  /// 「+ 写成卡片」：已有摘录挂进新卡片（没填标题按正文派生）。§4.11 搬家：正文框预填的是这条的想法，
+  /// 「+ 升级为卡片」：已有摘录挂进新卡片（没填标题按正文派生）。§4.11 搬家：正文框预填的是这条的想法，
   /// 建卡片、挂上、清空摘录的想法一个事务；之前先把排队的想法存掉、等正在写的写完，免得清空后又被旧内容写回去
   func writeCardFromHighlight(title: String, body: String) async throws(VersoError) {
     guard let e = highlight, let service else { return }

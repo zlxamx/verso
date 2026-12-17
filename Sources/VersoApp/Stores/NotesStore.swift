@@ -1,4 +1,4 @@
-// 笔记页（N1-04，设计方案 §4）：三段「待整理 / 卡片 / 摘录」、只搜当前分段、选中项、处理后的流转与撤销、删除分级。
+// 笔记页（N1-04，设计方案 §4）：两段「摘录 / 卡片」、只搜当前分段、选中项、处理后的流转与撤销、删除分级。
 // 列表在这里预先映射成值类型行（NoteListRows 只接收值）；订阅 NoteService.observe()，任何笔记写入后重读当前列表。
 // 卡片的编辑 / 预览、标题与正文草稿、自动保存、返回栈、新建与随机重温在 NotesStore+Cards.swift（N2-01 ~ N2-04）。
 
@@ -12,13 +12,13 @@ final class NotesStore {
   private let service: (any NoteService)?
 
   // MARK: 列表
-  private(set) var segment: NoteSegment = .inbox
+  private(set) var segment: NoteSegment = .excerpts
   /// 搜索框文字（改动后防抖重查）
   var query = "" {
     didSet { if query != oldValue { scheduleSearch() } }
   }
-  private(set) var totals = NoteTotals(inbox: 0, cards: 0, excerpts: 0)
-  /// 当前分段的摘录（待整理 / 摘录分段）
+  private(set) var totals = NoteTotals(cards: 0, excerpts: 0)
+  /// 当前分段的摘录（摘录分段）
   private(set) var excerpts: [Excerpt] = []
   private(set) var excerptRows: [ExcerptRowModel] = []
   /// 当前分段的卡片（卡片分段）
@@ -32,7 +32,7 @@ final class NotesStore {
   // MARK: 选中
   /// 摘录分段里是摘录 id，卡片分段里是卡片 id
   private(set) var selectedId: Int64?
-  /// 选中项在列表里的位置：它从列表里消失（关联、标为已整理、删除）后，选同一位置上的那条（= 下一条，没有就上一条）
+  /// 选中项在列表里的位置：它从列表里消失（删除）后，选同一位置上的那条（= 下一条，没有就上一条）
   @ObservationIgnored private var selectedIndex = 0
   /// 撤销后要选回的那条：等它真的出现在列表里（之前开始的重读可能还是旧数据）
   @ObservationIgnored private var wantedId: Int64?
@@ -74,7 +74,7 @@ final class NotesStore {
   @ObservationIgnored var titleCommit: (cardId: Int64, title: String, task: Task<Void, Never>)?
   /// 点双链、反链跳过来之前的卡片（返回按钮只在这里不空时出现）
   var backStack: [Int64] = []
-  /// 等视图接住的焦点请求（新建卡片进标题、写成卡片进正文末尾）
+  /// 等视图接住的焦点请求（新建卡片进标题、升级为卡片进正文末尾）
   var pendingFocus: PendingFocus?
   /// [[ 补全用的全部卡片标题，补全弹出时读一次
   var cardRefs: [CardRef] = []
@@ -114,7 +114,7 @@ final class NotesStore {
   @ObservationIgnored private var noteSavesInFlight = 0
 
   // MARK: 右键菜单（N6-03，逻辑在 NotesStore+Menus.swift）
-  /// 摘录行菜单里要借顶栏弹出框完成的操作（写成卡片、关联卡片…）：先选中那一条，等它的顶栏接住
+  /// 摘录行菜单里要借顶栏弹出框完成的操作（升级为卡片、关联卡片…）：先选中那一条，等它的顶栏接住
   var excerptToolbarRequest: ExcerptToolbarRequest?
   /// 卡片分段里能「从这里连读」的卡片（正文里有指向别的卡片的链接）：卡片行菜单据此决定出不出现这一项
   var chainableIds: Set<Int64> = []
@@ -162,7 +162,6 @@ final class NotesStore {
 
   static func placeholder(_ segment: NoteSegment, _ t: NoteTotals) -> String {
     switch segment {
-    case .inbox: "在 \(t.inbox) 条待整理中搜索"
     case .cards: "在 \(t.cards) 张卡片中搜索"
     case .excerpts: "在 \(t.excerpts) 条摘录中搜索"
     }
@@ -183,7 +182,6 @@ final class NotesStore {
     let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
     if !q.isEmpty { return "没有找到「\(q)」。" }
     switch segment {
-    case .inbox: return totals.excerpts == 0 ? neverExcerptedText : "没有待整理的摘录。"
     case .excerpts: return neverExcerptedText
     case .cards: return noCardsText
     }
@@ -352,7 +350,7 @@ final class NotesStore {
   /// 这条摘录眼下的想法：正在编辑的草稿优先，否则是库里存的
   func thought(of e: Excerpt) -> String { noteDraftId == e.id ? noteDraft : e.note }
 
-  /// 写成卡片的正文初值：按顺序取第一段非空的想法（想法升级为卡片时带过去接着写；卡片建成后摘录上的想法清空，§4.11 搬家）
+  /// 升级为卡片的正文初值：按顺序取第一段非空的想法（想法升级为卡片时带过去接着写；卡片建成后摘录上的想法清空，§4.11 搬家）
   static func cardBodySeed(_ candidates: String...) -> String {
     for c in candidates {
       let t = c.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -412,25 +410,7 @@ final class NotesStore {
 
   // MARK: - 处理摘录（§4.3）
 
-  /// 待整理 → 标为已整理；已整理 → 移回待整理
-  func toggleProcessed(_ e: Excerpt) async {
-    let archive = e.status == .inbox
-    let done = await perform { (s: any NoteService) async throws(VersoError) in
-      _ = try await s.updateExcerpt(e.id, ExcerptPatch(status: archive ? .archived : .inbox))
-    }
-    guard done else { return }
-    if archive {
-      offerUndo("已标为已整理") { [service] () async throws(VersoError) -> Int64? in
-        _ = try await service?.updateExcerpt(e.id, ExcerptPatch(status: .inbox))
-        return e.id
-      }
-    } else {
-      app?.show("已移回待整理")
-    }
-    await reload()
-  }
-
-  /// 把摘录挂进卡片（可顺手写想法）；摘录变成已整理，从待整理移除
+  /// 把摘录挂进卡片（可顺手写想法）；摘录留在摘录列表里，行上的卡片数 +1
   func link(_ e: Excerpt, to card: CardRef, note: String? = nil) async {
     // 选择器里的想法是最终值，排队中的保存作废
     if noteDraftId == e.id, note != nil { noteSaver.cancel() }
@@ -482,7 +462,7 @@ final class NotesStore {
     return done
   }
 
-  /// 从摘录写成卡片（没填标题按正文派生）：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）。
+  /// 从摘录升级为卡片（没填标题按正文派生）：建好后切到卡片分段，打开新卡片的编辑态，光标在正文末尾（§4.3「处理完一条摘录之后」）。
   /// §4.11 搬家，不复制：正文框预填的就是这条摘录的想法，建卡片、挂上、清空摘录的想法在服务层一个事务里完成
   func writeCard(from e: Excerpt, title: String, body: String) async throws(VersoError) {
     guard let service else { return }
@@ -694,7 +674,7 @@ final class NotesStore {
   }
 }
 
-/// 摘录列表行（待整理 / 全部摘录）：高亮色竖线 + 原文（只有译文时显示译文）+ 想法 + 来源（左）与时间（右）+ 已关联卡片数
+/// 摘录列表行：高亮色竖线 + 原文（只有译文时显示译文）+ 想法 + 来源（左）与时间（右）+ 已关联卡片数
 struct ExcerptRowModel: Identifiable, Equatable {
   let id: Int64
   let color: HighlightColor
@@ -703,7 +683,6 @@ struct ExcerptRowModel: Identifiable, Equatable {
   let source: String
   let date: String
   let cardCount: Int
-  let archived: Bool
 
   init(_ e: Excerpt, now: EpochMillis) {
     id = e.id
@@ -713,7 +692,6 @@ struct ExcerptRowModel: Identifiable, Equatable {
     source = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
     date = TimeText.relative(e.createdAt, now: now)
     cardCount = e.cards.count
-    archived = e.status == .archived
   }
 }
 

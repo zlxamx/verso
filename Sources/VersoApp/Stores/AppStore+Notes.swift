@@ -44,7 +44,7 @@ extension AppStore {
     }
   }
 
-  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并打开它；editing（写成卡片之后）：进编辑态，光标在正文末尾
+  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并打开它；editing（升级为卡片之后）：进编辑态，光标在正文末尾
   func openCardInNotes(_ id: Int64, editing: Bool = false) {
     select(.notes)
     Task { await notes.showCard(id, editing: editing, focus: editing ? .bodyEnd : nil) }
@@ -59,7 +59,7 @@ extension AppStore {
     await articleNotes.flushBeforeQuit()
   }
 
-  /// §4.11 写成卡片 = 搬家：建卡片之前，笔记页、高亮面板、本文笔记抽屉三处排队的想法存掉，并等正在写的写完
+  /// §4.11 升级为卡片 = 搬家：建卡片之前，笔记页、高亮面板、本文笔记抽屉三处排队的想法存掉，并等正在写的写完
   /// （之后清空想法，不会再有旧内容写回去）
   func settleThoughtSaves() async {
     await notes.noteSaver.settle()

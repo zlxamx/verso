@@ -70,7 +70,7 @@ struct ReaderNotesOverlay: View {
   }
 }
 
-/// 划词工具条 + 展开的面板（记想法 / 关联卡片 / 写成卡片）
+/// 划词工具条 + 展开的面板（记想法 / 关联卡片 / 升级为卡片）
 private struct SelectionPopover: View {
   let app: AppStore
   private var rn: ReaderNotesStore { app.readerNotes }
@@ -104,7 +104,7 @@ private struct SelectionPopover: View {
   }
 }
 
-/// 4 个按钮：高亮 / 记想法 / 关联卡片 / 写成卡片
+/// 4 个按钮：高亮 / 记想法 / 关联卡片 / 升级为卡片
 private struct SelectionToolbar: View {
   let rn: ReaderNotesStore
   @Environment(\.colorScheme) private var scheme
@@ -119,7 +119,7 @@ private struct SelectionToolbar: View {
       }
       ToolbarButton(title: "记想法", active: rn.panel == .thought) { Image(systemName: "pencil") } action: { rn.open(.thought) }
       ToolbarButton(title: "关联卡片", active: rn.panel == .picker) { Image(systemName: "link") } action: { rn.open(.picker) }
-      ToolbarButton(title: "写成卡片", active: rn.panel == .writeCard) { Image(systemName: "plus.square") } action: {
+      ToolbarButton(title: "升级为卡片", active: rn.panel == .writeCard) { Image(systemName: "plus.square") } action: {
         rn.open(.writeCard)
       }
     }
@@ -160,7 +160,7 @@ private struct ToolbarButton<Icon: View>: View {
   }
 }
 
-/// 点已有高亮：换 4 色、删除、我的想法（自动保存）、已关联卡片胶囊、底部「+ 关联卡片」「+ 写成卡片」，右下「分享为图片」
+/// 点已有高亮：换 4 色、删除、我的想法（自动保存）、已关联卡片胶囊、底部「+ 关联卡片」「+ 升级为卡片」，右下「分享为图片」
 private struct HighlightPanel: View {
   let app: AppStore
   private var rn: ReaderNotesStore { app.readerNotes }
@@ -224,7 +224,7 @@ private struct HighlightMain: View {
       Rectangle().fill(VersoPalette.line(dark)).frame(height: 1).padding(.top, 10)
       HStack(spacing: 16) {
         Button("+ 关联卡片") { rn.highlightModeChange(.picker) }
-        Button("+ 写成卡片") { rn.highlightModeChange(.writeCard) }
+        Button("+ 升级为卡片") { rn.highlightModeChange(.writeCard) }
         Spacer(minLength: 0)
         Button { rn.shareHighlight() } label: { Label("分享为图片", systemImage: "square.and.arrow.up") }
           .foregroundStyle(VersoPalette.muted(dark))

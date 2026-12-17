@@ -6,11 +6,11 @@ public enum HighlightColor: String, Codable, CaseIterable, Sendable {
   public static let `default`: HighlightColor = .yellow
 }
 
-/// inbox = 待整理；archived = 已整理（关联卡片或手动标为已整理）
+/// inbox = 还没挂进过卡片；archived = 挂进过卡片。界面不再显示（2026-12-17 去掉「待整理」），只是库里的列照旧维护
 public enum ExcerptStatus: String, Codable, Sendable { case inbox, archived }
 
-/// 笔记页中栏的三个分段（§4.2）
-public enum NoteSegment: String, Codable, CaseIterable, Sendable { case inbox, cards, excerpts }
+/// 笔记页中栏的两个分段（§4.2）：摘录（原材料）/ 卡片（升级而来的观点）
+public enum NoteSegment: String, Codable, CaseIterable, Sendable { case excerpts, cards }
 
 /// 摘录的语言显示模式（同时有原文和译文时生效）：对照 / 仅译文 / 仅原文
 public enum ExcerptLanguageMode: String, Codable, CaseIterable, Sendable {
@@ -242,7 +242,7 @@ public struct CardDetail: Identifiable, Hashable, Sendable {
   }
 }
 
-/// 搜索结果（§2.3）：待整理、摘录分段返回摘录；卡片分段返回卡片（经摘录命中的也按卡片去重）
+/// 搜索结果（§2.3）：摘录分段返回摘录；卡片分段返回卡片（经摘录命中的也按卡片去重）
 public enum NoteSearchHit: Identifiable, Hashable, Sendable {
   case excerpt(Excerpt)
   case card(CardSummary)
@@ -254,13 +254,11 @@ public enum NoteSearchHit: Identifiable, Hashable, Sendable {
   }
 }
 
-/// 各分段总数（搜索框占位符「在 12 条待整理中搜索」用；侧栏不显示数量）
+/// 各分段总数（搜索框占位符「在 64 条摘录中搜索」用；侧栏不显示数量）
 public struct NoteTotals: Hashable, Sendable {
-  public var inbox: Int
   public var cards: Int
   public var excerpts: Int
-  public init(inbox: Int, cards: Int, excerpts: Int) {
-    self.inbox = inbox
+  public init(cards: Int, excerpts: Int) {
     self.cards = cards
     self.excerpts = excerpts
   }

@@ -70,7 +70,7 @@ public struct LiveNoteService: NoteService {
     try Self.validContent(excerpt)
     let title = try NoteRepository.validTitle(title)
     let now = clock.now()
-    return try wrap("写成卡片") {
+    return try wrap("升级为卡片") {
       try db.writer.write { db in
         let excerptId = try NoteRepository.insertExcerpt(db, excerpt, now: now)
         let cardId = try NoteRepository.insertCard(db, title: title, body: body, now: now)
@@ -83,7 +83,7 @@ public struct LiveNoteService: NoteService {
   public func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card {
     let title = try NoteRepository.validTitle(title)
     let now = clock.now()
-    return try wrap("写成卡片") {
+    return try wrap("升级为卡片") {
       try db.writer.write { db in
         let cardId = try NoteRepository.insertCard(db, title: title, body: body, now: now)
         try NoteRepository.link(db, excerptId: excerptId, cardId: cardId, now: now)

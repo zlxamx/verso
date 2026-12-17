@@ -1,5 +1,5 @@
 // make smoke-cards（N2-01 ~ N2-04 的真实界面自查，在 .local/work.db 副本上）：不点鼠标，往真实的 NSTextView / 标题输入框里
-// 插文字、给窗口发按键事件、按菜单快捷键，核对存库、焦点、编辑器长高、[[ 补全、双链与返回栈、改名同步、写成卡片后的流转，
+// 插文字、给窗口发按键事件、按菜单快捷键，核对存库、焦点、编辑器长高、[[ 补全、双链与返回栈、改名同步、升级为卡片后的流转，
 // 以及 N6-01 的 #标签（# 补全、预览里点标签筛选、搜索框 #标签、导出的 tags）。
 // 任何一项不过退出码 1。卡片标题都以「SC·」开头，开始和结束时删掉（只在 .local 副本上）。
 
@@ -140,39 +140,39 @@ enum SmokeCards {
     pass("编辑 / 预览切换：预览只读，切回编辑光标在正文末尾")
   }
 
-  // MARK: - N2-02 写成卡片、卡片底部摘录
+  // MARK: - N2-02 升级为卡片、卡片底部摘录
 
   private static func n202(_ app: AppStore, _ svc: any NoteService, articleId: Int64) async {
     let notes = app.notes
-    // 阅读页划词浮层「写成卡片」：建好后切到卡片分段的编辑态，光标在正文末尾
+    // 阅读页划词浮层「升级为卡片」：建好后切到卡片分段的编辑态，光标在正文末尾
     app.select(app.lastArticleScope)
     app.list.select(articleId)
     await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
     try? await Task.sleep(for: .milliseconds(500))
     guard await SmokeNotes.select(app, block: 0) != nil else { return fail("造不出选区") }
     app.readerNotes.open(.writeCard)
-    do throws(VersoError) { try await app.readerNotes.writeCard(title: prefix + "写成卡片", body: "自己的话") } catch { return fail("写成卡片失败：\(error.message)") }
-    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "写成卡片") { return fail("浮层写成卡片后：" + failure) }
-    pass("划词浮层写成卡片：切到卡片分段、编辑态、光标在正文末尾")
+    do throws(VersoError) { try await app.readerNotes.writeCard(title: prefix + "升级为卡片", body: "自己的话") } catch { return fail("升级为卡片失败：\(error.message)") }
+    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "升级为卡片") { return fail("浮层升级为卡片后：" + failure) }
+    pass("划词浮层升级为卡片：切到卡片分段、编辑态、光标在正文末尾")
 
-    // 待整理顶栏「写成卡片」
+    // 待整理顶栏「升级为卡片」
     guard let e2 = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 待整理里的一句"), note: "SC 待整理的想法")) else {
       return fail("建摘录失败")
     }
-    await notes.setSegment(.inbox)
+    await notes.setSegment(.excerpts)
     notes.select(e2.id)
     // 标题不填：取正文第一句
     do throws(VersoError) { try await notes.writeCard(from: e2, title: " ", body: prefix + "从待整理！接着写") } catch {
-      return fail("待整理写成卡片失败：\(error.message)")
+      return fail("待整理升级为卡片失败：\(error.message)")
     }
-    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "从待整理") { return fail("待整理写成卡片后：" + failure) }
-    // N6-02 搬家：写成卡片后摘录上的想法清空
-    if (try? await svc.excerpt(e2.id))?.note != "" { return fail("待整理写成卡片后摘录的想法没清空") }
-    pass("待整理顶栏写成卡片（标题不填，取正文第一句）：同上，摘录想法清空")
+    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "从待整理") { return fail("待整理升级为卡片后：" + failure) }
+    // N6-02 搬家：升级为卡片后摘录上的想法清空
+    if (try? await svc.excerpt(e2.id))?.note != "" { return fail("待整理升级为卡片后摘录的想法没清空") }
+    pass("待整理顶栏升级为卡片（标题不填，取正文第一句）：同上，摘录想法清空")
 
     // 卡片里「+ 关联已有摘录」：按关联时间排在后面
     guard let cardId = notes.selectedId, let first = notes.cardDetail?.excerpts.first else { return fail("卡片里没有摘录") }
-    // 关联（不是写成卡片）的摘录想法留在摘录上：下面按它搜卡片
+    // 关联（不是升级为卡片）的摘录想法留在摘录上：下面按它搜卡片
     guard let other = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 另一篇的印证"), note: "SC 想法")) else {
       return fail("建第二条摘录失败")
     }

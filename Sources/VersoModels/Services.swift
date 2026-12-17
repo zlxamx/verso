@@ -144,15 +144,15 @@ public protocol NoteService: Sendable {
   func excerpt(_ id: Int64) async throws(VersoError) -> Excerpt
   /// 本文全部摘录，按创建时间先后（阅读页画高亮用）
   func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt]
-  /// .inbox 只列待整理；.excerpts 列全部；.cards 返回空。按更新时间倒序
+  /// .excerpts 列全部摘录；.cards 返回空。按更新时间倒序
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt]
 
   // 卡片
-  /// 新建卡片；带 excerptId 时同一事务里挂上这条摘录（摘录变 archived）。撞名 → DUPLICATE
+  /// 新建卡片；带 excerptId 时同一事务里挂上这条摘录（摘录 status 记为 archived）。撞名 → DUPLICATE
   func createCard(title: String, body: String, excerptId: Int64?) async throws(VersoError) -> Card
-  /// 「写成卡片」：新摘录 + 新卡片 + 关联，一个事务
+  /// 「升级为卡片」：新摘录 + 新卡片 + 关联，一个事务
   func writeCard(from excerpt: NewExcerpt, title: String, body: String) async throws(VersoError) -> CardDetail
-  /// 已有摘录「写成卡片」（§4.11 搬家，不复制）：新卡片 + 关联（摘录变已整理）+ 清空摘录的想法，一个事务。
+  /// 已有摘录「升级为卡片」（§4.11 搬家，不复制）：新卡片 + 关联（摘录 status 记为 archived）+ 清空摘录的想法，一个事务。
   /// 想法由调用方预填进 body；撞名 → DUPLICATE，摘录不存在 → VALIDATION，都不留半截
   func writeCard(fromExcerpt excerptId: Int64, title: String, body: String) async throws(VersoError) -> Card
   /// 保存标题与正文：重写本卡双链；改名时把引用处的 [[旧标题]] 换成新标题；让别处悬空的 [[新标题]] 生效
@@ -172,7 +172,7 @@ public protocol NoteService: Sendable {
   func randomCardId(excluding: Int64?) async throws(VersoError) -> Int64?
 
   // 关联
-  /// 摘录挂进卡片，摘录变 archived；已关联时只更新状态
+  /// 摘录挂进卡片，摘录 status 记为 archived；已关联时只更新状态
   func link(excerptId: Int64, cardId: Int64) async throws(VersoError)
   /// 解除关联，摘录本身和它的状态不变
   func unlink(excerptId: Int64, cardId: Int64) async throws(VersoError)

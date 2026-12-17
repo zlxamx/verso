@@ -1,5 +1,5 @@
 // 右栏模式 B「处理摘录」（§4.3；N4-01 按改版稿 NotesV2.dc.html 的 inbox 场景）：
-// 顶栏「关联卡片 / 写成卡片 / 标为已整理（移回待整理）/ 跳回原文 / 分享为图片 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
+// 顶栏「关联卡片 / 升级为卡片 / 跳回原文 / 分享为图片 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
 // 我的想法（像正文一样直接书写，下面一条细线，自动保存）+ 已关联卡片（没有时一行浅灰字）。
 
 import SwiftUI
@@ -67,12 +67,10 @@ private struct ExcerptToolbar: View {
       Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
         .buttonStyle(.verso(.soft))
         .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-      Button { writeCardFromButton() } label: { Text("写成卡片").fontWeight(.medium) }
+      Button { writeCardFromButton() } label: { Text("升级为卡片").fontWeight(.medium) }
         .buttonStyle(.verso(.ghost))
         .foregroundStyle(VersoPalette.ink(scheme == .dark))
         .popover(isPresented: $writing, arrowEdge: .bottom) { writer }
-      Button(excerpt.status == .inbox ? "标为已整理" : "移回待整理") { Task { await notes.toggleProcessed(excerpt) } }
-        .buttonStyle(.verso(.ghost))
       Spacer(minLength: 8)
       Button { app.jumpToSource(excerpt) } label: {
         HStack(spacing: 5) {
@@ -90,7 +88,7 @@ private struct ExcerptToolbar: View {
     .padding(.trailing, 14)
     .frame(height: 52)
     .background(WindowDragArea())
-    // 摘录行右键菜单的「写成卡片」「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
+    // 摘录行右键菜单的「升级为卡片」「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
     .onChange(of: notes.excerptToolbarRequest, initial: true) { _, _ in
       switch notes.takeExcerptToolbarRequest(for: excerpt.id) {
       case .writeCard: DispatchQueue.main.async { writeCardFromButton() }
@@ -100,7 +98,7 @@ private struct ExcerptToolbar: View {
     }
   }
 
-  /// 顶栏「写成卡片」：正文框预填这条摘录的想法（含还没存的草稿）
+  /// 顶栏「升级为卡片」：正文框预填这条摘录的想法（含还没存的草稿）
   private func writeCardFromButton() {
     openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt)))
   }

@@ -1,4 +1,4 @@
-// 记想法、写成卡片两个小面板（§3.2 / §4.3，视觉稿 Main.dc.html 的 thought / newcard 场景），阅读页浮层和笔记页共用。
+// 记想法、升级为卡片两个小面板（§3.2 / §4.3，视觉稿 Main.dc.html 的 thought / newcard 场景），阅读页浮层和笔记页共用。
 // 草稿用 Binding 交给外面保存：浮层收起后再展开同一选区时草稿还在。
 
 import AppKit
@@ -135,7 +135,7 @@ struct ThoughtPanel: View {
   private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// 「写成卡片」/「新建卡片」：标题（可不填，不填就取正文第一句）+ 用自己的话写几句（+ 附带摘录）。填的标题撞名时提示「已有同名卡片」并能打开它
+/// 「升级为卡片」/「新建卡片」：标题（可不填，不填就取正文第一句）+ 用自己的话写几句（+ 附带摘录）。填的标题撞名时提示「已有同名卡片」并能打开它
 struct WriteCardPanel: View {
   @State private var localTitle: String
   @State private var localBody: String
