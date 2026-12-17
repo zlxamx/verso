@@ -197,15 +197,6 @@ final class ArticleNotesStore {
     await mutate { (s: any NoteService) async throws(VersoError) in _ = try await s.updateExcerpt(e.id, ExcerptPatch(color: c)) }
   }
 
-  func unlink(_ e: Excerpt, from card: CardRef) async {
-    await mutate { (s: any NoteService) async throws(VersoError) in try await s.unlink(excerptId: e.id, cardId: card.id) }
-  }
-
-  func openCard(_ card: CardRef) {
-    noteSaver.flushSoon()
-    app?.openCardInNotes(card.id)
-  }
-
   /// 删除：纯高亮直接删（Toast 可撤销），带想法或已关联卡片的先确认（§4.5）。分级按正在写的想法判断
   func requestDelete(_ e: Excerpt) async {
     var x = e
@@ -278,7 +269,7 @@ final class ArticleNotesStore {
   }
 }
 
-/// 抽屉里的一行：高亮色 + 原文（只有译文时显示译文）+ 对应的另一侧（有时）+ 想法 + 已关联卡片 + 是否找不到原句
+/// 抽屉里的一行：高亮色 + 原文（只有译文时显示译文）+ 对应的另一侧（有时）+ 想法 + 是否找不到原句
 struct ArticleNoteRowModel: Identifiable, Equatable {
   let id: Int64
   let color: HighlightColor
@@ -288,7 +279,6 @@ struct ArticleNoteRowModel: Identifiable, Equatable {
   /// 原文和译文都有时的译文
   let translation: String?
   let note: String
-  let cards: [CardRef]
   let missing: Bool
 
   init(_ e: Excerpt, missing: Bool) {
@@ -299,7 +289,6 @@ struct ArticleNoteRowModel: Identifiable, Equatable {
     quote = original.isEmpty ? (e.quoteTranslated ?? "") : original
     translation = original.isEmpty ? nil : e.quoteTranslated.flatMap { $0.isEmpty ? nil : $0 }
     note = e.note
-    cards = e.cards
     self.missing = missing
   }
 }

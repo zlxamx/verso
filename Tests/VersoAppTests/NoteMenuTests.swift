@@ -147,14 +147,9 @@ struct NoteMenuTests {
     await rn.performHighlightMenu(.color(.green), req)
     #expect(await svc.excerptsById[plain]?.color == .green)
 
-    await rn.performHighlightMenu(.writeCard, req)
-    await yieldUntil { rn.highlight != nil }
-    #expect(rn.highlight?.id == plain && rn.highlightMode == .writeCard)
-    rn.closeHighlightPanel()
-
     await rn.performHighlightMenu(.thought, req)
     await yieldUntil { rn.highlight != nil }
-    #expect(rn.highlightMode == .main && rn.wantsNoteFocus)
+    #expect(rn.highlight?.id == plain && rn.wantsNoteFocus)
     rn.closeHighlightPanel()
 
     // 删除分级：纯高亮直接删；带想法的先确认

@@ -107,29 +107,6 @@ struct ThoughtMoveTests {
 
   // MARK: - 阅读页高亮面板
 
-  @Test func highlightPanelWriteCardMovesThought() async throws {
-    let svc = FakeNoteService()
-    let e = await svc.seedExcerpt("原文", note: "面板里的想法")
-    let rn = ReaderNotesStore(service: svc)
-    rn.highlightClicked(e, rect: rect)
-    await yieldUntil { rn.highlight != nil }
-    rn.highlightNote = "面板里改过的想法"
-    rn.highlightNoteEdited(rn.highlightNote)
-    #expect(rn.noteSaver.hasPending)
-    rn.highlightModeChange(.writeCard)
-    #expect(rn.highlightCardBody == "面板里改过的想法")
-    try await rn.writeCardFromHighlight(title: "", body: rn.highlightCardBody)
-    #expect(await svc.excerptsById[e]?.note == "")
-    #expect(await svc.cardsById.values.map(\.body) == ["面板里改过的想法"])
-    #expect(rn.highlight == nil && rn.highlightNote == "")
-    #expect(!rn.noteSaver.isBusy)
-    #expect(await noWritesAfterMove(svc))
-    // 再点开这条高亮：想法框是空的
-    rn.highlightClicked(e, rect: rect)
-    await yieldUntil { rn.highlight != nil }
-    #expect(rn.highlightNote == "")
-  }
-
   @Test func thoughtMovedClearsOpenPanelAndDrawer() async throws {
     let svc = FakeNoteService()
     let e = await svc.seedExcerpt("原文", note: "想法")

@@ -113,12 +113,10 @@ struct ArticleNotesStoreTests {
     #expect(await svc.excerptsById[b]?.note == "换文章前写的", "换文章时立即存")
   }
 
-  @Test func colorAndUnlinkAndDeleteLevels() async throws {
+  @Test func colorAndDeleteLevels() async throws {
     let (store, svc) = makeStore()
     let plain = try await add(svc, article: 1, quote: "纯高亮")
     let noted = try await add(svc, article: 1, quote: "带想法", note: "想法")
-    let card = await svc.seedCard("卡")
-    try await svc.link(excerptId: noted, cardId: card)
     store.articleChanged(1)
     await store.open()
     await store.highlightsDrawn(articleId: 1, missing: [])
@@ -129,10 +127,6 @@ struct ArticleNotesStoreTests {
     await store.requestDelete(try #require(store.excerpts.first { $0.id == plain }))
     #expect(await svc.excerptsById[plain] == nil, "纯高亮直接删")
     #expect(store.rows.map(\.id) == [noted])
-    let n = try #require(store.excerpts.first { $0.id == noted })
-    #expect(n.cards.map(\.id) == [card])
-    await store.unlink(n, from: CardRef(id: card, title: "卡"))
-    #expect(store.excerpts.first?.cards.isEmpty == true)
     await store.requestDelete(try #require(store.excerpts.first))
     #expect(store.confirmingDelete?.id == noted, "带想法的先确认")
     #expect(await svc.excerptsById[noted] != nil)

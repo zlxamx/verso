@@ -17,31 +17,6 @@ struct MenuReviewFixTests {
 
   private let rect = ReaderBridge.Rect(x: 0, y: 0, width: 10, height: 10)
 
-  /// #5：高亮 A 写成卡片还在写库，面板已经换成了高亮 B（点外面收起、又点开 B）：写完后不能清掉、关掉 B 的面板
-  @Test func writeCardFromHighlightLeavesLaterPanelAlone() async throws {
-    let svc = FakeNoteService()
-    let a = await svc.seedExcerpt("甲", note: "甲的想法")
-    let b = await svc.seedExcerpt("乙")
-    let rn = ReaderNotesStore(service: svc)
-    rn.highlightClicked(a, rect: rect)
-    await yieldUntil { rn.highlight?.id == a }
-    rn.highlightModeChange(.writeCard)
-    await svc.setWriteDelay(.milliseconds(150))
-    let write = Task { try await rn.writeCardFromHighlight(title: "甲卡", body: rn.highlightCardBody) }
-    await yieldUntil { await svc.calls.contains("writeCard(fromExcerpt:) 开始") }
-    // 写库期间：点外面收起，点开 B 进写成卡片，填了标题
-    rn.closeHighlightPanel()
-    rn.highlightClicked(b, rect: rect, mode: .writeCard)
-    await yieldUntil { rn.highlight?.id == b }
-    rn.highlightCardTitle = "乙的标题"
-    rn.highlightCardBody = "乙的正文"
-    try await write.value
-    #expect(await svc.cardsById.values.map(\.title) == ["甲卡"])
-    #expect(rn.highlight?.id == b, "B 的面板还开着")
-    #expect(rn.highlightMode == .writeCard)
-    #expect(rn.highlightCardTitle == "乙的标题" && rn.highlightCardBody == "乙的正文", "B 的表单没被清空")
-  }
-
   /// #6：右键卡片「删除…」，读卡片期间换到了摘录分段：回来后不在摘录分段弹删卡片的确认框
   @Test func cardRowDeleteIgnoredAfterLeavingCards() async throws {
     let (store, svc) = makeNotes()

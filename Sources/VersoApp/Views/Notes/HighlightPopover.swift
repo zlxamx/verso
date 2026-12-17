@@ -70,7 +70,7 @@ struct ReaderNotesOverlay: View {
   }
 }
 
-/// 划词工具条 + 展开的面板（记想法 / 关联卡片 / 升级为卡片）
+/// 划词工具条 + 展开的「记想法」面板。阅读页只产生摘录，不出现卡片（2026-12-17）：关联、升级都在笔记页的摘录里做
 private struct SelectionPopover: View {
   let app: AppStore
   private var rn: ReaderNotesStore { app.readerNotes }
@@ -89,22 +89,12 @@ private struct SelectionPopover: View {
         }
       case .thought:
         ThoughtPanel(text: $rn.thought, onSave: { Task { await rn.saveThought() } }, onCancel: rn.cancelSelection)
-      case .picker:
-        CardPickerPanel(
-          search: rn.searchCards, query: $rn.pickerQuery, note: $rn.pickerNote,
-          onLink: { card in Task { await rn.link(to: card) } },
-          onWriteCard: rn.switchToWriteCard, onCancel: rn.cancelSelection)
-      case .writeCard:
-        WriteCardPanel(
-          title: $rn.cardTitle, body: $rn.cardBody, quote: rn.quoteForCard, onCancel: rn.cancelSelection,
-          onCreate: { t, b throws(VersoError) in try await rn.writeCard(title: t, body: b) },
-          onOpenExisting: rn.openCard(titled:))
       }
     }
   }
 }
 
-/// 4 个按钮：高亮 / 记想法 / 关联卡片 / 升级为卡片
+/// 2 个按钮：高亮 / 记想法
 private struct SelectionToolbar: View {
   let rn: ReaderNotesStore
   @Environment(\.colorScheme) private var scheme
@@ -118,12 +108,8 @@ private struct SelectionToolbar: View {
         Task { await rn.highlightSelection() }
       }
       ToolbarButton(title: "记想法", active: rn.panel == .thought) { Image(systemName: "pencil") } action: { rn.open(.thought) }
-      ToolbarButton(title: "关联卡片", active: rn.panel == .picker) { Image(systemName: "link") } action: { rn.open(.picker) }
-      ToolbarButton(title: "升级为卡片", active: rn.panel == .writeCard) { Image(systemName: "plus.square") } action: {
-        rn.open(.writeCard)
-      }
     }
-    // 按钮文字永远单行：窗口窄、浮层贴右边时也不把「关联卡片」挤成两行
+    // 按钮文字永远单行：窗口窄、浮层贴右边时也不挤成两行
     .fixedSize()
     .disabled(rn.saving)
     .notePanel(padding: 4, radius: 10)
@@ -160,35 +146,13 @@ private struct ToolbarButton<Icon: View>: View {
   }
 }
 
-/// 点已有高亮：换 4 色、删除、我的想法（自动保存）、已关联卡片胶囊、底部「+ 关联卡片」「+ 升级为卡片」，右下「分享为图片」
+/// 点已有高亮：换 4 色、删除、我的想法（自动保存），右下「分享为图片」。不显示卡片（2026-12-17）
 private struct HighlightPanel: View {
   let app: AppStore
   private var rn: ReaderNotesStore { app.readerNotes }
 
   var body: some View {
-    @Bindable var rn = rn
-    switch rn.highlightMode {
-    case .main:
-      if let e = rn.highlight { HighlightMain(rn: rn, excerpt: e) }
-    case .picker:
-      CardPickerPanel(
-        search: rn.searchCards, query: $rn.highlightPickerQuery, note: $rn.highlightNote,
-        onLink: { card in
-          rn.highlightNoteEdited(rn.highlightNote)
-          Task { await rn.linkHighlight(to: card) }
-        },
-        onWriteCard: { title in
-          rn.highlightCardTitle = title
-          rn.highlightModeChange(.writeCard)
-        },
-        onCancel: { rn.highlightModeChange(.main) })
-    case .writeCard:
-      WriteCardPanel(
-        title: $rn.highlightCardTitle, body: $rn.highlightCardBody, quote: rn.highlight?.anchor.quoteText,
-        onCancel: { rn.highlightModeChange(.main) },
-        onCreate: { t, b throws(VersoError) in try await rn.writeCardFromHighlight(title: t, body: b) },
-        onOpenExisting: rn.openCard(titled:))
-    }
+    if let e = rn.highlight { HighlightMain(rn: rn, excerpt: e) }
   }
 }
 
@@ -197,7 +161,6 @@ private struct HighlightMain: View {
   let excerpt: Excerpt
   @FocusState private var noteFocused: Bool
   @Environment(\.colorScheme) private var scheme
-  @Environment(\.versoAccent) private var accent
 
   var body: some View {
     let dark = scheme == .dark
@@ -216,22 +179,14 @@ private struct HighlightMain: View {
       NoteTextEditor(text: $rn.highlightNote, minLines: 2, maxHeight: 140, focus: $noteFocused)
         .padding(.top, 4)
         .onChange(of: rn.highlightNote) { _, t in rn.highlightNoteEdited(t) }
-      if !excerpt.cards.isEmpty {
-        PanelLabel(text: "已关联卡片").padding(.top, 12)
-        CardChips(cards: excerpt.cards, onOpen: rn.openHighlightCard) { card in Task { await rn.unlinkHighlight(from: card) } }
-          .padding(.top, 6)
-      }
       Rectangle().fill(VersoPalette.line(dark)).frame(height: 1).padding(.top, 10)
       HStack(spacing: 16) {
-        Button("+ 关联卡片") { rn.highlightModeChange(.picker) }
-        Button("+ 升级为卡片") { rn.highlightModeChange(.writeCard) }
         Spacer(minLength: 0)
         Button { rn.shareHighlight() } label: { Label("分享为图片", systemImage: "square.and.arrow.up") }
           .foregroundStyle(VersoPalette.muted(dark))
       }
       .buttonStyle(.plain)
       .font(.system(size: 12))
-      .foregroundStyle(accent.color(dark: dark))
       .padding(.top, 10)
     }
     .frame(width: 292)

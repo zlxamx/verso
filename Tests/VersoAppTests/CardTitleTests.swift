@@ -225,14 +225,4 @@ struct CardTitleFlowTests {
       try await store.writeCard(from: x3, title: "想法升级", body: "")
     }
   }
-
-  @Test func highlightWriteCardWithEmptyTitle() async throws {
-    let svc = FakeNoteService()
-    let e = await svc.seedExcerpt("原文")
-    let rn = ReaderNotesStore(service: svc)
-    rn.highlightClicked(e, rect: ReaderBridge.Rect(x: 0, y: 0, width: 10, height: 10))
-    for _ in 0..<50 where rn.highlight == nil { try await Task.sleep(for: .milliseconds(10)) }
-    try await rn.writeCardFromHighlight(title: "", body: "> 引用开头的想法；后半句")
-    #expect(await svc.cardsById.values.map(\.title) == ["引用开头的想法"])
-  }
 }

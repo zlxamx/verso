@@ -313,18 +313,6 @@ struct ReaderNotesStoreTests {
     #expect(await svc.excerptsById[a] == nil)
     #expect(await svc.calls.filter { $0 == "updateExcerpt" }.isEmpty, "删除后不再保存想法")
   }
-
-  @Test func linkWaitsForPendingNoteSave() async throws {
-    let (rn, svc, a, _) = await makeStore()
-    let cardId = await svc.seedCard("卡")
-    rn.highlightClicked(a, rect: rect)
-    await waitFor { rn.highlight != nil }
-    rn.highlightNote = "想法"
-    rn.highlightNoteEdited("想法")
-    await rn.linkHighlight(to: CardRef(id: cardId, title: "卡"))
-    #expect(rn.highlight?.note == "想法")
-    #expect(rn.highlight?.cards.map(\.id) == [cardId], "面板里的关联不会被晚到的保存覆盖")
-  }
 }
 
 @MainActor

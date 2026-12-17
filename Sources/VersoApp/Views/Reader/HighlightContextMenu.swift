@@ -14,7 +14,7 @@ import WebKit
 enum HighlightContextMenu {
   typealias Action = ReaderNotesStore.HighlightMenuAction
 
-  /// 颜色（四色子菜单，当前色打勾）、记想法…、升级为卡片…、分享为图片、拷贝原文、删除高亮
+  /// 颜色（四色子菜单，当前色打勾）、记想法…、分享为图片、拷贝原文、删除高亮
   static func make(_ req: ReaderNotesStore.HighlightMenuRequest, perform: @escaping (Action) -> Void) -> NSMenu {
     let menu = NSMenu()
     menu.autoenablesItems = false
@@ -30,7 +30,6 @@ enum HighlightContextMenu {
     colorItem.submenu = colors
     menu.addItem(colorItem)
     menu.addItem(ActionItem.make("记想法…") { perform(.thought) })
-    menu.addItem(ActionItem.make("升级为卡片…") { perform(.writeCard) })
     menu.addItem(.separator())
     menu.addItem(ActionItem.make("分享为图片") { perform(.share) })
     menu.addItem(ActionItem.make("拷贝原文") { perform(.copyQuote) })

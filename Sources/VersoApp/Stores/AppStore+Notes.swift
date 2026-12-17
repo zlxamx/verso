@@ -44,10 +44,10 @@ extension AppStore {
     }
   }
 
-  /// 点高亮面板里的卡片胶囊：切到笔记页的卡片分段并打开它；editing（升级为卡片之后）：进编辑态，光标在正文末尾
-  func openCardInNotes(_ id: Int64, editing: Bool = false) {
+  /// 切到笔记页的卡片分段并打开它（摘录详情里的卡片胶囊）
+  func openCardInNotes(_ id: Int64) {
     select(.notes)
-    Task { await notes.showCard(id, editing: editing, focus: editing ? .bodyEnd : nil) }
+    Task { await notes.showCard(id) }
   }
 
   /// 退出前：笔记页和阅读页高亮面板里还在 500ms 防抖中的保存都存掉，并等它们写完（AppDelegate.applicationShouldTerminate）

@@ -144,22 +144,13 @@ enum SmokeCards {
 
   private static func n202(_ app: AppStore, _ svc: any NoteService, articleId: Int64) async {
     let notes = app.notes
-    // 阅读页划词浮层「升级为卡片」：建好后切到卡片分段的编辑态，光标在正文末尾
-    app.select(app.lastArticleScope)
-    app.list.select(articleId)
-    await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
-    try? await Task.sleep(for: .milliseconds(500))
-    guard await SmokeNotes.select(app, block: 0) != nil else { return fail("造不出选区") }
-    app.readerNotes.open(.writeCard)
-    do throws(VersoError) { try await app.readerNotes.writeCard(title: prefix + "升级为卡片", body: "自己的话") } catch { return fail("升级为卡片失败：\(error.message)") }
-    if let failure = await expectEditingAtBodyEnd(app, title: prefix + "升级为卡片") { return fail("浮层升级为卡片后：" + failure) }
-    pass("划词浮层升级为卡片：切到卡片分段、编辑态、光标在正文末尾")
-
-    // 待整理顶栏「升级为卡片」
+    // 摘录详情顶栏「升级为卡片」：建好后切到卡片分段的编辑态，光标在正文末尾
     guard let e2 = try? await svc.createExcerpt(NewExcerpt(articleId: articleId, anchor: ExcerptAnchor(quoteText: "SC 待整理里的一句"), note: "SC 待整理的想法")) else {
       return fail("建摘录失败")
     }
+    app.select(.notes)
     await notes.setSegment(.excerpts)
+    await Smoke.waitUntil { notes.excerpts.contains { $0.id == e2.id } }
     notes.select(e2.id)
     // 标题不填：取正文第一句
     do throws(VersoError) { try await notes.writeCard(from: e2, title: " ", body: prefix + "从待整理！接着写") } catch {

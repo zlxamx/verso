@@ -1,6 +1,6 @@
 // 阅读页「本文笔记」右侧抽屉（N3-01）：52pt 顶栏（标题 · 条数 + 关闭）+ 本文摘录列表。
-// 每行：高亮色竖条、原文（只有译文时显示译文）、对应的译文、想法、已关联卡片，找不到原句的标「找不到原句」。
-// 点一行：正文滚到对应高亮，这一行展开编辑（换色、想法自动保存、卡片胶囊、删除）。
+// 每行：高亮色竖条、原文（只有译文时显示译文）、对应的译文、想法，找不到原句的标「找不到原句」。
+// 点一行：正文滚到对应高亮，这一行展开编辑（换色、想法自动保存、删除）。阅读页不显示卡片（2026-12-17）。
 
 import SwiftUI
 import VersoModels
@@ -114,7 +114,7 @@ private struct ArticleNoteRowView: View, Equatable {
         if !selected && !row.note.isEmpty {
           Text(row.note).font(.system(size: 12)).foregroundStyle(VersoPalette.muted(dark)).lineLimit(2).padding(.top, 2)
         }
-        ArticleNoteMeta(row: row, showCards: !selected)
+        ArticleNoteMeta(row: row)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -128,24 +128,19 @@ private struct ArticleNoteRowView: View, Equatable {
   }
 }
 
-/// 行底部小字：找不到原句 / 只划在译文上 / 已关联的卡片
+/// 行底部小字：找不到原句 / 只划在译文上
 private struct ArticleNoteMeta: View {
   let row: ArticleNoteRowModel
-  let showCards: Bool
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let dark = scheme == .dark
-    let cards = showCards ? row.cards : []
-    if row.missing || row.translatedOnly || !cards.isEmpty {
+    if row.missing || row.translatedOnly {
       HStack(spacing: 8) {
         if row.missing {
           Label("找不到原句", systemImage: "exclamationmark.circle").foregroundStyle(VersoPalette.danger(dark))
         }
         if row.translatedOnly { Text("译文").foregroundStyle(VersoPalette.faint(dark)) }
-        if !cards.isEmpty {
-          Label(cards.map(\.title).joined(separator: "、"), systemImage: "link").lineLimit(1).foregroundStyle(VersoPalette.faint(dark))
-        }
       }
       .labelStyle(.titleAndIcon)
       .font(.system(size: 11))
@@ -154,7 +149,7 @@ private struct ArticleNoteMeta: View {
   }
 }
 
-/// 展开后的编辑区：换色、删除、我的想法（自动保存）、已关联卡片
+/// 展开后的编辑区：换色、删除、我的想法（自动保存）
 private struct ArticleNoteEditor: View {
   let store: ArticleNotesStore
   let excerpt: Excerpt
@@ -180,11 +175,6 @@ private struct ArticleNoteEditor: View {
         maxHeight: 180, focus: $noteFocused
       )
       .padding(.top, 4)
-      if !excerpt.cards.isEmpty {
-        PanelLabel(text: "已关联卡片").padding(.top, 10)
-        CardChips(cards: excerpt.cards, onOpen: store.openCard) { card in Task { await store.unlink(excerpt, from: card) } }
-          .padding(.top, 6)
-      }
     }
   }
 }

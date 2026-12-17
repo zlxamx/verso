@@ -51,39 +51,26 @@ enum SmokeNotes {
 
     // 3. 草稿不丢：输入后点外面（收起），再选中同一段，面板和草稿都回来
     guard await select(app, block: 2) != nil else { return fail("第三个选区") }
-    rn.open(.picker)
-    rn.pickerNote = "草稿"
+    rn.open(.thought)
+    rn.thought = "草稿"
     rn.dismissForOutsideAction()
     await bridge.call("window.getSelection().removeAllRanges()")
     try? await Task.sleep(for: .milliseconds(250))
-    guard await select(app, block: 2) != nil, rn.panel == .picker, rn.pickerNote == "草稿" else {
-      return fail("草稿没有恢复（panel \(rn.panel)，note \(rn.pickerNote)）")
+    guard await select(app, block: 2) != nil, rn.panel == .thought, rn.thought == "草稿" else {
+      return fail("草稿没有恢复（panel \(rn.panel)，thought \(rn.thought)）")
     }
+    await rn.saveThought()
+    guard let e3 = try? await svc.excerpts(forArticle: articleId).last, e3.note == "草稿" else { return fail("恢复的草稿没有存成摘录") }
     pass("收起后再选中同一段：面板和草稿恢复")
 
-    // 4. 关联卡片：挂进已有卡片，摘录变已整理
+    // 4. 阅读页不出现卡片（2026-12-17）：关联在笔记页做，这里直接用服务挂上，给后面的笔记页检查准备一张卡片
     let cardTitle = "smoke 卡片 \(Int(Date().timeIntervalSince1970))"
-    guard let card = try? await svc.createCard(title: cardTitle, body: "正文", excerptId: nil) else { return fail("建卡失败") }
-    await rn.link(to: CardRef(id: card.id, title: card.title))
-    guard let linked = try? await svc.card(card.id), linked.excerpts.count == 1, linked.excerpts[0].status == .archived,
-      linked.excerpts[0].note == "草稿"
-    else { return fail("关联卡片没有生效") }
-    pass("关联卡片：摘录挂进卡片、已整理、带上草稿里的想法")
+    guard let card = try? await svc.createCard(title: cardTitle, body: "正文", excerptId: nil),
+      (try? await svc.link(excerptId: e3.id, cardId: card.id)) != nil
+    else { return fail("建卡或关联失败") }
 
-    // 5. 升级为卡片：撞名报 DUPLICATE，换名后建好
-    guard await select(app, block: 3) != nil else { return fail("第四个选区") }
-    rn.open(.writeCard)
-    do throws(VersoError) {
-      try await rn.writeCard(title: cardTitle.uppercased(), body: "")
-      return fail("撞名没有拦下")
-    } catch {
-      if error.code != .duplicate { return fail("撞名错误码不对：\(error.code)") }
-    }
-    do throws(VersoError) { try await rn.writeCard(title: cardTitle + " 2", body: "自己的话") } catch { return fail("升级为卡片失败：\(error.message)") }
-    pass("升级为卡片：撞名提示，换名后创建")
-
-    // 6. 点已有高亮 → 面板；换色后重开文章颜色保持；解除关联
-    // 上一步保存后网页选区是异步清掉的；选区没收起时的 click 按「拖选结束」处理，等一拍
+    // 5. 点已有高亮 → 面板；换色后重开文章颜色保持
+    // 上面保存后网页选区是异步清掉的；选区没收起时的 click 按「拖选结束」处理，等一拍
     try? await Task.sleep(for: .milliseconds(300))
     // 链接里的高亮按链接处理（会打开浏览器），只点不在链接里的
     let clicked = await bridge.call(
