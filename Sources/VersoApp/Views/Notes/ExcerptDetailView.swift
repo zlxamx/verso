@@ -1,5 +1,5 @@
 // 右栏模式 B「处理摘录」（§4.3；N4-01 按改版稿 NotesV2.dc.html 的 inbox 场景）：
-// 顶栏「关联卡片 / 升级为卡片 / 跳回原文 / 分享为图片 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
+// 顶栏「关联卡片 / 升级为卡片（直接建卡进编辑页）/ 跳回原文 / 分享为图片 / 删除」；居中 600pt 窄栏：大号衬线引文（竖线、译文、来源在最下）+ 4 个小色点 +
 // 我的想法（像正文一样直接书写，下面一条细线，自动保存）+ 已关联卡片（没有时一行浅灰字）。
 
 import SwiftUI
@@ -52,11 +52,8 @@ private struct ExcerptToolbar: View {
   let app: AppStore
   let excerpt: Excerpt
   @State private var picking = false
-  @State private var writing = false
   @State private var pickerQuery = ""
   @State private var pickerNote = ""
-  @State private var writeTitle = ""
-  @State private var writeBody = ""
   @Environment(\.colorScheme) private var scheme
 
   private var notes: NotesStore { app.notes }
@@ -67,10 +64,10 @@ private struct ExcerptToolbar: View {
       Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
         .buttonStyle(.verso(.soft))
         .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
-      Button { writeCardFromButton() } label: { Text("升级为卡片").fontWeight(.medium) }
+      Button { Task { await notes.upgradeToCard(excerpt) } } label: { Text("升级为卡片").fontWeight(.medium) }
         .buttonStyle(.verso(.ghost))
         .foregroundStyle(VersoPalette.ink(scheme == .dark))
-        .popover(isPresented: $writing, arrowEdge: .bottom) { writer }
+        .help("建成卡片并打开编辑，这条摘录的想法会搬进卡片正文")
       Spacer(minLength: 8)
       Button { app.jumpToSource(excerpt) } label: {
         HStack(spacing: 5) {
@@ -88,19 +85,10 @@ private struct ExcerptToolbar: View {
     .padding(.trailing, 14)
     .frame(height: 52)
     .background(WindowDragArea())
-    // 摘录行右键菜单的「升级为卡片」「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
+    // 摘录行右键菜单的「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
     .onChange(of: notes.excerptToolbarRequest, initial: true) { _, _ in
-      switch notes.takeExcerptToolbarRequest(for: excerpt.id) {
-      case .writeCard: DispatchQueue.main.async { writeCardFromButton() }
-      case .linkCard: DispatchQueue.main.async { openPicker() }
-      case nil: break
-      }
+      if notes.takeExcerptToolbarRequest(for: excerpt.id) == .linkCard { DispatchQueue.main.async { openPicker() } }
     }
-  }
-
-  /// 顶栏「升级为卡片」：正文框预填这条摘录的想法（含还没存的草稿）
-  private func writeCardFromButton() {
-    openWriter(title: "", body: NotesStore.cardBodySeed(notes.thought(of: excerpt)))
   }
 
   private var picker: some View {
@@ -112,24 +100,10 @@ private struct ExcerptToolbar: View {
       },
       onWriteCard: { title in
         picking = false
-        openWriter(title: title, body: NotesStore.cardBodySeed(pickerNote, notes.thought(of: excerpt)))
+        let body = NotesStore.cardBodySeed(pickerNote, notes.thought(of: excerpt))
+        Task { await notes.upgradeToCard(excerpt, title: title, body: body) }
       },
       onCancel: { picking = false })
-      .padding(4)
-  }
-
-  private var writer: some View {
-    WriteCardPanel(
-      title: $writeTitle, body: $writeBody, quote: excerpt.anchor.quoteText.isEmpty ? excerpt.quoteTranslated : excerpt.anchor.quoteText,
-      onCancel: { writing = false },
-      onCreate: { title, body throws(VersoError) in
-        try await notes.writeCard(from: excerpt, title: title, body: body)
-        writing = false
-      },
-      onOpenExisting: { title in
-        writing = false
-        Task { await notes.openCard(titled: title) }
-      })
       .padding(4)
   }
 
@@ -137,13 +111,6 @@ private struct ExcerptToolbar: View {
     pickerQuery = ""
     pickerNote = notes.noteDraft
     picking = true
-  }
-
-  private func openWriter(title: String, body: String) {
-    writeTitle = title
-    writeBody = body
-    // 关掉选择器的弹出框后再开下一个
-    DispatchQueue.main.async { writing = true }
   }
 }
 

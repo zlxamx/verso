@@ -1344,3 +1344,14 @@ macos/Scripts/s5-perf-check.sh
   - 笔记页不变：摘录详情和摘录行菜单照常关联、升级；「+ 新建卡片」和 `⇧⌘N` 保留（纯想法、汇总索引卡、悬空双链）。
   - 删除分级照旧把「已关联卡片」算作要确认（数据上仍有关联）。
 - **测试**：`make test` 全过；删掉只测阅读页关联 / 升级的单测（ThoughtToCard 的两条、MenuReviewFix #5、ThoughtMove 高亮面板搬家、CardTitle 高亮面板空标题、高亮面板关联等保存）；`make smoke-notes`、`make smoke-cards` 通过（相应去掉阅读页升级 / 关联的步骤，改从笔记页摘录升级）。
+
+## N7-03 升级为卡片直接进卡片编辑页（2026-12-17）
+
+- **为什么**：点「升级为卡片」原来弹一个小浮窗（标题 + 几行正文），用户觉得不正式；而且写完还要再跳到卡片编辑页，同一件事经过两个地方。
+- **改动**：
+  - `NotesStore.upgradeToCard`：直接建卡（正文 = 想法，含未存草稿；标题按正文第一句派生），进卡片编辑态、光标在正文末尾。摘录详情顶栏、摘录行右键菜单、关联选择器最后一行都走它。
+  - 撤销：Toast「已升级为卡片 · 撤销」→ 不再编辑这张卡片、删卡、想法和状态放回摘录、回到摘录分段选中它（`revertUpgrade`）。
+  - 空卡自动撤掉：离开升级来的卡片时正文空、没打过标题 → 撤掉这次升级（`leaveCard` 里判断；离开笔记页时 `leavePageDiscardingBlankUpgrade`）。
+  - 卡片顶栏「← 回到摘录」（`upgradeOrigin` 指向当前卡片时出现）：正文照存，回到摘录分段选中那一条。
+  - 删掉不再使用的 `WriteCardPanel` 小浮窗；`ExcerptToolbarRequest.Action` 只剩 `.linkCard`；`writeCard(from:)` 返回新卡片 id。
+- **测试**：新增 `UpgradeToCardTests`（6 条：进编辑页、撤销、空卡撤掉、有内容保留、回到摘录、撞名不建）；`make test` 全过；`make smoke-notes`（摘录升级 → 回到摘录 → 撤销）、`make smoke-cards` 通过。

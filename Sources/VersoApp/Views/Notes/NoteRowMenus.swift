@@ -1,5 +1,5 @@
 // 笔记页列表行的右键菜单（N6-03，设计方案 §4.11）。菜单项调用的是顶栏按钮同一套方法（NotesStore+Menus.swift），不另写逻辑。
-// 右键一行不改变当前选中；「升级为卡片」「关联卡片…」要用顶栏的弹出框、「从这里连读」只从选中的卡片出发，这三项先选中那一行。
+// 右键一行不改变当前选中；「关联卡片…」要用顶栏的弹出框、「从这里连读」只从选中的卡片出发，这两项先选中那一行。
 
 import SwiftUI
 import VersoModels
@@ -14,7 +14,7 @@ struct ExcerptRowMenu: View {
   var body: some View {
     if let e = notes.listedExcerpt(id) {
       let jump = NotesStore.sourceJump(e)
-      Button("升级为卡片") { notes.requestExcerptToolbar(.writeCard, for: id) }
+      Button("升级为卡片") { Task { await notes.upgradeToCard(e) } }
       Button("关联卡片…") { notes.requestExcerptToolbar(.linkCard, for: id) }
       Divider()
       Button(jump.isBrowser ? "在浏览器打开" : "跳回原文") { app.jumpToSource(e) }

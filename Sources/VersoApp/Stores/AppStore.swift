@@ -180,7 +180,10 @@ final class AppStore {
   func select(_ item: SidebarItem) {
     guard item != selection else { return }
     // 离开笔记页：卡片里还没存的正文、改了的标题先存掉
-    if selection == .notes { Task { await notes.flushCardEdits() } }
+    if selection == .notes {
+      notes.leavePageDiscardingBlankUpgrade()
+      Task { await notes.flushCardEdits() }
+    }
     selection = item
     if item == .notes {
       notes.activate()

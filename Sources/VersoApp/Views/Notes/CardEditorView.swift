@@ -58,7 +58,7 @@ struct CardEditorView: View {
   }
 }
 
-/// 顶栏：返回（只在有跳转历史时）· 编辑 / 预览 · 导出 Markdown · 分享为图片 · 删除。
+/// 顶栏：回到摘录（刚从摘录升级来时）· 返回（只在有跳转历史时）· 编辑 / 预览 · 导出 Markdown · 分享为图片 · 删除。
 /// 分享用 square.and.arrow.up（系统的「分享」图标）；导出 Markdown 原来也用它，改成 arrow.up.doc（导出成文件）区分开
 private struct CardTopBar: View {
   let app: AppStore
@@ -71,6 +71,11 @@ private struct CardTopBar: View {
 
   var body: some View {
     HStack(spacing: 8) {
+      if let o = notes.upgradeOrigin, o.cardId == detail.id {
+        Button { Task { await notes.returnToExcerpt() } } label: { Label("回到摘录", systemImage: "chevron.left") }
+          .buttonStyle(.verso(.ghost))
+          .help("回到升级前的那条摘录")
+      }
       if !notes.backStack.isEmpty {
         VersoIconButton(systemImage: "chevron.left", helpText: "返回上一张卡片") { Task { await notes.goBack() } }
       }

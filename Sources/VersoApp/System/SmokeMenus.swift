@@ -24,35 +24,44 @@ enum SmokeMenus {
 
   // MARK: - N6-02 升级为卡片 = 搬家
 
-  /// 摘录详情顶栏：想法框里改了还没存就升级为卡片 → 摘录想法为空、草稿清空
+  /// 摘录详情顶栏「升级为卡片」（2026-12-17 直接进卡片编辑页）：想法框里改了还没存就升级 → 摘录想法为空、草稿清空、
+  /// 打开新卡片编辑态；「← 回到摘录」选回那一条；撤销后卡片删掉、想法回到摘录
   private static func moveFromInbox(_ app: AppStore, svc: any NoteService, articleId: Int64, stamp: Int) async {
     let notes = app.notes
+    let thought = "\(prefix)摘录里改过的想法 \(stamp)"
     guard let e = await newExcerpt(app, svc: svc, articleId: articleId, block: 6, note: "待整理里的想法") else {
-      return fail("待整理：建不出摘录")
+      return fail("摘录升级：建不出摘录")
     }
     app.select(.notes)
     await notes.setSegment(.excerpts)
     await Smoke.waitUntil { notes.excerpts.contains { $0.id == e.id } }
     notes.select(e.id)
-    if notes.noteDraft != "待整理里的想法" { return fail("待整理：想法草稿不对（\(notes.noteDraft)）") }
-    notes.noteEdited("待整理里改过的想法")
-    guard let x = notes.selectedExcerpt else { return fail("待整理：没选中") }
-    let body = NotesStore.cardBodySeed(notes.thought(of: x))
-    do throws(VersoError) {
-      try await notes.writeCard(from: x, title: "\(prefix)待整理 \(stamp)", body: body)
-    } catch {
-      return fail("待整理升级为卡片失败：\(error.message)")
-    }
+    if notes.noteDraft != "待整理里的想法" { return fail("摘录升级：想法草稿不对（\(notes.noteDraft)）") }
+    notes.noteEdited(thought)
+    guard let x = notes.selectedExcerpt else { return fail("摘录升级：没选中") }
+    await notes.upgradeToCard(x)
     try? await Task.sleep(for: .milliseconds(800))
-    guard let after = try? await svc.excerpt(e.id), let id = try? await svc.cardId(titled: "\(prefix)待整理 \(stamp)"),
-      let card = try? await svc.card(id)
-    else { return fail("待整理升级为卡片：读不回来") }
-    if !after.note.isEmpty || card.card.body != "待整理里改过的想法" {
-      return fail("待整理升级为卡片：摘录想法「\(after.note)」，卡片正文「\(card.card.body)」")
+    guard let after = try? await svc.excerpt(e.id), let id = notes.upgradeOrigin?.cardId, let card = try? await svc.card(id) else {
+      return fail("摘录升级：读不回来（toast \(app.toast?.message ?? "-")）")
     }
-    if notes.noteDraft != "" { return fail("待整理升级为卡片：想法草稿没清空") }
-    if notes.cardDetail?.id != id || notes.cardMode != .edit { return fail("待整理升级为卡片：没有打开新卡片的编辑态") }
-    pass("待整理升级为卡片：正文含还没存的想法，摘录想法清空、草稿清空，打开新卡片编辑态")
+    if !after.note.isEmpty || card.card.body != thought {
+      return fail("摘录升级：摘录想法「\(after.note)」，卡片正文「\(card.card.body)」")
+    }
+    if notes.noteDraft != "" { return fail("摘录升级：想法草稿没清空") }
+    if notes.cardDetail?.id != id || notes.cardMode != .edit { return fail("摘录升级：没有打开新卡片的编辑态") }
+    if notes.pendingUndo?.message != NotesStore.upgradedText { return fail("摘录升级：没有可撤销的提示") }
+    await notes.returnToExcerpt()
+    if notes.segment != .excerpts || notes.selectedId != e.id {
+      return fail("回到摘录：没有选回那一条（\(String(describing: notes.selectedId))）")
+    }
+    await notes.undo()
+    try? await Task.sleep(for: .milliseconds(300))
+    let cardLeft = (try? await svc.card(id)) != nil
+    let restored = (try? await svc.excerpt(e.id))?.note
+    if cardLeft || restored != thought {
+      return fail("撤销升级：卡片没删或想法没回到摘录")
+    }
+    pass("摘录升级为卡片：直接进编辑页、正文含还没存的想法、摘录想法清空；回到摘录选回那一条；撤销后卡片删掉、想法回到摘录")
   }
 
   // MARK: - N6-03 摘录行 / 卡片行菜单
@@ -66,8 +75,8 @@ enum SmokeMenus {
     await notes.setSegment(.excerpts)
     await Smoke.waitUntil { notes.excerpts.contains { $0.id == a.id } && notes.excerpts.contains { $0.id == b.id } }
     notes.select(a.id)
-    // 「升级为卡片」「关联卡片…」：选中那一行，它的顶栏接住请求（弹出框是顶栏按钮的同一个）
-    for action in [ExcerptToolbarRequest.Action.writeCard, .linkCard] {
+    // 「关联卡片…」：选中那一行，它的顶栏接住请求（弹出框是顶栏按钮的同一个）
+    for action in [ExcerptToolbarRequest.Action.linkCard] {
       notes.requestExcerptToolbar(action, for: b.id)
       if notes.selectedId != b.id { return fail("摘录行菜单「\(action)」没有先选中那一行") }
       for _ in 0..<30 where notes.excerptToolbarRequest != nil {
@@ -89,7 +98,7 @@ enum SmokeMenus {
     if (try? await svc.excerpt(a.id)) != nil || notes.pendingUndo?.message != "已删除高亮" {
       return fail("摘录行菜单「删除」：纯高亮没有直接删或没有撤销")
     }
-    pass("摘录行菜单：升级为卡片 / 关联卡片先选中那行并由顶栏接住，分享为图片、删除（纯高亮直接删可撤销）")
+    pass("摘录行菜单：关联卡片先选中那行并由顶栏接住，分享为图片、删除（纯高亮直接删可撤销）")
   }
 
   private static func cardRowMenu(_ app: AppStore, svc: any NoteService, stamp: Int) async {

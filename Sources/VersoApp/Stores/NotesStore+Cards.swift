@@ -243,6 +243,8 @@ extension NotesStore {
 
   private var trimmedTitleDraft: String { titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
   var titleIsDirty: Bool { trimmedTitleDraft != savedTitle }
+  /// 正文是空的、也没在标题框里打过字
+  var isBlankCardDraft: Bool { bodyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !titleTouched }
 
   /// 详情读回来以后：换了卡片就载入它的标题和正文；同一张且没有待存的改动时，跟着库里的刷新（别的卡改名会同步改写本卡正文）
   func syncCardDraft(fresh: Bool) {
@@ -414,7 +416,16 @@ extension NotesStore {
   /// 之前就没成功的改名（撞名、不合规）丢掉。排队的保存当场从共用的 cardSaver 里取走，下一张卡片的编辑不会顶掉它。
   /// 读下一张卡片前先等这里写完（loadCardDetail）：改名会同步改写别的卡片里的 [[旧标题]]
   func leaveCard() {
+    let origin = upgradeOrigin
+    upgradeOrigin = nil
     guard let id = editingCardId else { return }
+    // 刚升级来、什么都没写：撤掉这次升级（删卡片、想法放回摘录），不留空卡片
+    if let origin, origin.cardId == id, isBlankCardDraft {
+      dropCardEdits()
+      if pendingFocus?.cardId == id { pendingFocus = nil }
+      discardBlankUpgrade(origin)
+      return
+    }
     let title = trimmedTitleDraft
     let renamed = titleIsDirty && titleProblem == nil ? title : nil
     let body = bodyDraft
