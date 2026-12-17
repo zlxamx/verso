@@ -1355,3 +1355,13 @@ macos/Scripts/s5-perf-check.sh
   - 卡片顶栏「← 回到摘录」（`upgradeOrigin` 指向当前卡片时出现）：正文照存，回到摘录分段选中那一条。
   - 删掉不再使用的 `WriteCardPanel` 小浮窗；`ExcerptToolbarRequest.Action` 只剩 `.linkCard`；`writeCard(from:)` 返回新卡片 id。
 - **测试**：新增 `UpgradeToCardTests`（6 条：进编辑页、撤销、空卡撤掉、有内容保留、回到摘录、撞名不建）；`make test` 全过；`make smoke-notes`（摘录升级 → 回到摘录 → 撤销）、`make smoke-cards` 通过。
+
+## N7-04 摘录记住划在哪一侧（2026-12-17）
+
+- **问题**：① 在文章里划译文，实际标上的是整段英文（N3-02 把整段原文存成摘录原文、按原文画高亮，译文侧高亮在对照模式下故意透明）；② 笔记页摘录列表永远显示原文（英文），不跟「对照 / 译文 / 原文」开关。
+- **改动**：
+  - `Migrations.v6`：`excerpts` 加 `quote_side TEXT NOT NULL DEFAULT 'original'`，`quote_text = ''` 的旧摘录回填 `translation`。`ExcerptAnchor.side`（`QuoteSide`），存取跟着摘录走；没有原文文字的一定是译文侧，划译文却没有译文的按原文。
+  - `reader-bridge.js`：`selectionPayload` 上报 `side`；`setHighlights` 对 `side = translation` 的只在译文上画（solo，任何模式都上色、可点），原文不画；段落先按整段原文找（抓全文后序号会变），找不到再用段落锚点，都没有算找不到原句。
+  - 显示：`Excerpt.mainQuote` 改为划的那一侧（笔记页列表、本文笔记抽屉、拷贝原文、关联选择器）；`BilingualText.blocks` 加 `leadTranslation`，对照模式下划译文的译文在上（摘录详情、卡片底部、连读页、分享图），「译文 / 原文」模式照旧按语言。草稿键按划的那句译文区分（同一段里划不同的字不串草稿）。
+- **限制**：文章重新翻译后译文变了，中文高亮可能找不到、不画（摘录照常，跳回原文定位到段落）；只看原文模式下划译文的高亮看不见。
+- **测试**：`make test` 全过（+ v5→v6 升级回填、side 存取、划译文的显示与高亮项）；`make test-js` 51 条全过（+ 上报 side、只画译文、段落序号变了仍能画、找不到算缺失）；`make smoke-notes` / `smoke-p3`（改：划译文的对照模式也上色、原文不画，抽屉显示划的那句）/ `smoke-share` 通过。

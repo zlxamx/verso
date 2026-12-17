@@ -349,14 +349,15 @@ public enum ShareContent {
     let orig = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
     let tr = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let hasBoth = !orig.isEmpty && !tr.isEmpty
-    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: options.language)
+    let lead = e.anchor.side == .translation
+    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: options.language, leadTranslation: lead)
     let quote: String
     let translation: String?
     if hasBoth {
       switch options.language {
       case .original: (quote, translation) = (orig, nil)
       case .translation: (quote, translation) = (tr, nil)
-      case .bilingual: (quote, translation) = (orig, tr)
+      case .bilingual: (quote, translation) = lead ? (tr, orig) : (orig, tr)
       }
     } else {
       quote = orig.isEmpty ? tr : orig
@@ -404,10 +405,11 @@ public enum ShareContent {
   static func quote(_ e: Excerpt, showSource: Bool, language: ExcerptLanguageMode = .bilingual) -> ShareQuote {
     let orig = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
     let tr = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: language)
+    let lead = e.anchor.side == .translation
+    let blocks = BilingualText.blocks(quote: orig, translation: tr.isEmpty ? nil : tr, mode: language, leadTranslation: lead)
     let text: String
     if !orig.isEmpty && !tr.isEmpty {
-      text = language == .translation ? tr : orig
+      text = language == .translation || (language == .bilingual && lead) ? tr : orig
     } else {
       text = orig.isEmpty ? tr : orig
     }

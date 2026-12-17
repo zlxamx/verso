@@ -86,9 +86,13 @@ final class ReaderNotesStore {
 
   private var key: DraftKey? {
     guard let s = selection, let articleId else { return nil }
-    return DraftKey(
-      articleId: articleId, quote: s.quoteText.isEmpty ? (s.quoteTranslated ?? "") : s.quoteText,
-      startBlockId: s.startBlockId, startOffset: s.startOffset, endOffset: s.endOffset)
+    return Self.draftKey(s, articleId: articleId)
+  }
+
+  /// 选区的草稿键。划在译文上时原文是整段（同一段里划不同的几个字原文都一样），按选中的译文区分
+  static func draftKey(_ s: ReaderBridge.Selection, articleId: Int64) -> DraftKey {
+    let quote = s.side == QuoteSide.translation.rawValue || s.quoteText.isEmpty ? (s.quoteTranslated ?? "") : s.quoteText
+    return DraftKey(articleId: articleId, quote: quote, startBlockId: s.startBlockId, startOffset: s.startOffset, endOffset: s.endOffset)
   }
 
   // MARK: - 阅读页消息（ReaderStore 转过来）
@@ -96,9 +100,7 @@ final class ReaderNotesStore {
   func selectionChanged(_ sel: ReaderBridge.Selection, articleId: Int64?) {
     guard let articleId else { return }
     closeHighlightPanel()
-    let newKey = DraftKey(
-      articleId: articleId, quote: sel.quoteText.isEmpty ? (sel.quoteTranslated ?? "") : sel.quoteText,
-      startBlockId: sel.startBlockId, startOffset: sel.startOffset, endOffset: sel.endOffset)
+    let newKey = Self.draftKey(sel, articleId: articleId)
     if newKey == key {
       // 同一选区重新上报（滚动停下）：只更新位置
       selection = sel
@@ -172,7 +174,8 @@ final class ReaderNotesStore {
     let anchor = ExcerptAnchor(
       quoteText: s.quoteText, prefixText: s.prefixText, suffixText: s.suffixText,
       startBlockHash: hashes.hash(ofBlock: s.startBlockId), startOffset: s.startOffset,
-      endBlockHash: hashes.hash(ofBlock: s.endBlockId), endOffset: s.endOffset)
+      endBlockHash: hashes.hash(ofBlock: s.endBlockId), endOffset: s.endOffset,
+      side: s.side.flatMap(QuoteSide.init) ?? .original)
     let translated = s.quoteTranslated.flatMap { $0.isEmpty ? nil : $0 }
     return NewExcerpt(articleId: articleId, anchor: anchor, quoteTranslated: translated, note: note, color: .default)
   }

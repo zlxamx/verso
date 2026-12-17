@@ -54,6 +54,8 @@ final class ReaderBridge: NSObject {
     var endOffset: Int?
     var prefixText: String
     var suffixText: String
+    /// original | translation（划在哪一侧；旧版脚本没有这个字段时按原文）
+    var side: String? = nil
   }
 
   /// `VersoReader.setHighlights` 的一项：段落用当前的 data-block-id（由 ReaderStore 从 hash 换算，可为空）
@@ -71,6 +73,8 @@ final class ReaderBridge: NSObject {
     var endOffset: Int?
     /// 对应的译文：在对应段落的译文里找到就画译文侧的高亮（N3-02）
     var quoteTranslated: String? = nil
+    /// original | translation：划在译文上的只在译文上画、任何模式都显示（2026-12-17）
+    var side: String = QuoteSide.original.rawValue
   }
 
   override init() {

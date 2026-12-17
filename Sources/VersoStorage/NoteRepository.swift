@@ -10,7 +10,8 @@ enum NoteRepository {
 
   static let excerptColumns = """
     e.id, e.article_id, e.source_title, e.source_url, e.feed_title, e.quote_text, e.quote_translated, e.note, e.color, e.status,
-    e.prefix_text, e.suffix_text, e.start_block_hash, e.start_offset, e.end_block_hash, e.end_offset, e.created_at, e.updated_at
+    e.prefix_text, e.suffix_text, e.start_block_hash, e.start_offset, e.end_block_hash, e.end_offset, e.created_at, e.updated_at,
+    e.quote_side
     """
 
   /// 来源快照从文章和订阅源读；文章不存在 → VALIDATION
@@ -24,16 +25,18 @@ enum NoteRepository {
     // 规范化后入库：全是空白的原文存成空串、空白译文存成 NULL，与 JS（normText 为空 = 只划在译文上）和 Swift 的 isEmpty 判断一致
     let quote = a.quoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : a.quoteText
     let translated = input.quoteTranslated.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+    // 划译文却没有译文文字（不该发生）按原文；没有原文文字的一定是译文侧
+    let side: QuoteSide = quote.isEmpty ? .translation : translated == nil ? .original : a.side
     try db.execute(
       sql: """
         INSERT INTO excerpts (article_id, source_title, source_url, feed_title, quote_text, quote_translated, note, color, status,
-          prefix_text, suffix_text, start_block_hash, start_offset, end_block_hash, end_offset, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?)
+          prefix_text, suffix_text, start_block_hash, start_offset, end_block_hash, end_offset, created_at, updated_at, quote_side)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
       arguments: [
         input.articleId, src["title"] as String, src["url"] as String?, src["feed_title"] as String,
         quote, translated, input.note, input.color.rawValue,
-        a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now
+        a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now, side.rawValue
       ])
     return db.lastInsertedRowID
   }
@@ -50,7 +53,8 @@ enum NoteRepository {
         id: id, articleId: r["article_id"], sourceTitle: r["source_title"], sourceUrl: r["source_url"], feedTitle: r["feed_title"],
         anchor: ExcerptAnchor(
           quoteText: r["quote_text"], prefixText: r["prefix_text"], suffixText: r["suffix_text"],
-          startBlockHash: r["start_block_hash"], startOffset: r["start_offset"], endBlockHash: r["end_block_hash"], endOffset: r["end_offset"]),
+          startBlockHash: r["start_block_hash"], startOffset: r["start_offset"], endBlockHash: r["end_block_hash"], endOffset: r["end_offset"],
+          side: QuoteSide(rawValue: r["quote_side"]) ?? .original),
         quoteTranslated: r["quote_translated"], note: r["note"],
         color: HighlightColor(rawValue: r["color"]) ?? .default, status: ExcerptStatus(rawValue: r["status"]) ?? .inbox,
         createdAt: r["created_at"], updatedAt: r["updated_at"], cards: refs[id] ?? [])

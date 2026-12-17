@@ -55,8 +55,8 @@ private struct CardExcerptRow: View {
   var body: some View {
     let jump = NotesStore.sourceJump(excerpt)
     ExcerptQuote(
-      color: excerpt.color, quote: excerpt.mainQuote, translation: excerpt.secondaryTranslation,
-      languageMode: app.notes.excerptLanguage, note: excerpt.note,
+      color: excerpt.color, quote: excerpt.anchor.quoteText, translation: excerpt.quoteTranslated,
+      languageMode: app.notes.excerptLanguage, leadTranslation: excerpt.leadsWithTranslation, note: excerpt.note,
       source: excerpt.sourceText(),
       onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
       sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文")
@@ -235,7 +235,7 @@ private struct ExcerptPickerList: View {
         HStack(alignment: .top, spacing: 8) {
           RoundedRectangle(cornerRadius: 1.5).fill(NotePalette.bar(e.color, dark)).frame(width: 3)
           VStack(alignment: .leading, spacing: 3) {
-            Text(e.anchor.quoteText.isEmpty ? (e.quoteTranslated ?? "") : e.anchor.quoteText)
+            Text(e.mainQuote)
               .font(.system(size: 13))
               .foregroundStyle(VersoPalette.ink(dark))
               .lineLimit(2)

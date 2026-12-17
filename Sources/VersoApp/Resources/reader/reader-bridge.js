@@ -1262,7 +1262,8 @@
         endBlockId: eb ? eb.id : null,
         endOffset: eb ? e - eb.start : null,
         prefixText: contextBefore(m.text, s),
-        suffixText: contextAfter(m.text, e)
+        suffixText: contextAfter(m.text, e),
+        side: 'original'
       }
     }
     var zh = translatedInRange(range)
@@ -1279,7 +1280,8 @@
         endBlockId: orig.eb.id,
         endOffset: orig.e - orig.eb.start,
         prefixText: contextBefore(m.text, orig.s),
-        suffixText: contextAfter(m.text, orig.e)
+        suffixText: contextAfter(m.text, orig.e),
+        side: 'translation'
       }
     }
     return {
@@ -1291,7 +1293,8 @@
       endBlockId: zh.endBlockId,
       endOffset: null,
       prefixText: '',
-      suffixText: ''
+      suffixText: '',
+      side: 'translation'
     }
   }
 
@@ -1503,11 +1506,15 @@
     ;(items || []).forEach(function (it) {
       if (!it || it.excerptId == null) return
       hlItems.set(String(it.excerptId), it)
-      if (!normText(it.quoteText)) {
-        // 只划在译文上的摘录（§3.1 第 4 条）：原文侧不画，段落还在就能跳过去；译文侧照常画
-        var sb = it.startBlockId != null ? m.blocks[it.startBlockId] : null
+      if (it.side === 'translation' || !normText(it.quoteText)) {
+        // 划在译文上的摘录（2026-12-17）：只在译文上画、任何模式都显示（solo），原文侧不画。
+        // 段落先按存下的整段原文找（抓全文后段落序号会变），找不到再用段落锚点；都没有算找不到原句
+        var hitT = normText(it.quoteText) ? locateQuote(m, it) : null
+        var listT = hitT ? blocksIn(m, hitT.s, hitT.e) : []
+        var sb = listT.length ? listT[0] : it.startBlockId != null ? m.blocks[it.startBlockId] : null
+        var eb = listT.length ? listT[listT.length - 1] : (it.endBlockId != null && m.blocks[it.endBlockId]) || sb
         if (!sb) missing.push(it.excerptId)
-        else planTranslation(m, it, sb, (it.endBlockId != null && m.blocks[it.endBlockId]) || sb, true)
+        else planTranslation(m, it, sb, eb, true)
         return
       }
       var hit = locateQuote(m, it)

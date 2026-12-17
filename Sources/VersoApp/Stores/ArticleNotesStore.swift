@@ -274,7 +274,7 @@ struct ArticleNoteRowModel: Identifiable, Equatable {
   let id: Int64
   let color: HighlightColor
   let quote: String
-  /// 只有译文（原文为空）
+  /// 显示的是译文（划在译文上，或只有译文）
   let translatedOnly: Bool
   /// 原文和译文都有时的译文
   let translation: String?
@@ -284,7 +284,8 @@ struct ArticleNoteRowModel: Identifiable, Equatable {
   init(_ e: Excerpt, missing: Bool) {
     id = e.id
     color = e.color
-    let original = e.anchor.quoteText
+    // 划在译文上的只显示划的那句译文（和笔记页列表一样，划哪侧显示哪侧），标「译文」
+    let original = e.leadsWithTranslation && !(e.quoteTranslated ?? "").isEmpty ? "" : e.anchor.quoteText
     translatedOnly = original.isEmpty
     quote = original.isEmpty ? (e.quoteTranslated ?? "") : original
     translation = original.isEmpty ? nil : e.quoteTranslated.flatMap { $0.isEmpty ? nil : $0 }

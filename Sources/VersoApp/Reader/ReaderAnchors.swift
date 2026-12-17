@@ -2,6 +2,8 @@
 // data-block-id 只是段落序号（b0、b1…），正文一变就错位；para_hash 是段落内容的 hash，内容不变它就不变。
 // JS 上报 blockId，存库前换成 hash；画高亮前把 hash 换回当前文章里的 blockId。
 
+import VersoModels
+
 /// 存储侧的高亮锚点（hash 版）；集成时由存储层的摘录映射过来
 struct HighlightAnchor: Equatable {
   var excerptId: Int64
@@ -16,6 +18,8 @@ struct HighlightAnchor: Equatable {
   var endOffset: Int?
   /// 对应的译文（N3-02：只看译文模式下画在译文上）
   var quoteTranslated: String? = nil
+  /// 划在哪一侧（划译文的只在译文上画）
+  var side: QuoteSide = .original
 }
 
 /// 本文每段的 id ↔ hash
@@ -59,6 +63,6 @@ struct BlockHashMap: Equatable {
     return ReaderBridge.Highlight(
       excerptId: a.excerptId, color: a.color, hasNote: a.hasNote, quoteText: a.quoteText, prefixText: a.prefixText,
       suffixText: a.suffixText, startBlockId: lookup(a.startBlockHash), startOffset: a.startOffset,
-      endBlockId: lookup(a.endBlockHash), endOffset: a.endOffset, quoteTranslated: a.quoteTranslated)
+      endBlockId: lookup(a.endBlockHash), endOffset: a.endOffset, quoteTranslated: a.quoteTranslated, side: a.side.rawValue)
   }
 }

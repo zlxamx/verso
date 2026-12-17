@@ -86,6 +86,45 @@ struct NoteServiceTests {
     #expect(try db.writer.read { try String.fetchOne($0, sql: "SELECT title FROM articles WHERE id = 1") } == "T")
   }
 
+  @Test("N7-04：v5 老库升级到 v6：摘录加 quote_side，只有译文的旧摘录记为译文侧，其余为原文侧")
+  func upgradeFromV5BackfillsQuoteSide() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    do {
+      let q = try DatabaseQueue(path: path)
+      try q.write { db in
+        for (i, sql) in Migrations.all.prefix(5).enumerated() {
+          try db.execute(sql: sql)
+          try db.execute(sql: "PRAGMA user_version = \(i + 1)")
+        }
+        try db.execute(
+          sql: """
+            INSERT INTO excerpts (id, source_title, feed_title, quote_text, quote_translated, created_at, updated_at) VALUES
+              (1, 'T', 'F', 'Hello', '你好', 0, 0), (2, 'T', 'F', '', '只有译文', 0, 0)
+            """)
+      }
+    }
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == Migrations.all.count)
+    let sides = try db.writer.read { try String.fetchAll($0, sql: "SELECT quote_side FROM excerpts ORDER BY id") }
+    #expect(sides == ["original", "translation"])
+  }
+
+  @Test("N7-04：划在哪一侧随摘录存取；没有原文文字的一定是译文侧，划译文却没有译文的按原文")
+  func quoteSideRoundTrip() async throws {
+    let env = try await Env()
+    let a = env.articles[0]
+    let zh = try await env.notes.createExcerpt(
+      NewExcerpt(articleId: a, anchor: ExcerptAnchor(quoteText: "Whole paragraph.", side: .translation), quoteTranslated: "整段里的几个字"))
+    #expect(try await env.notes.excerpt(zh.id).anchor.side == .translation)
+    let en = try await env.notes.createExcerpt(NewExcerpt(articleId: a, anchor: ExcerptAnchor(quoteText: "Plain"), quoteTranslated: "普通"))
+    #expect(en.anchor.side == .original)
+    let onlyZh = try await env.notes.createExcerpt(NewExcerpt(articleId: a, anchor: ExcerptAnchor(quoteText: ""), quoteTranslated: "只有译文"))
+    #expect(onlyZh.anchor.side == .translation)
+    let noZh = try await env.notes.createExcerpt(NewExcerpt(articleId: a, anchor: ExcerptAnchor(quoteText: "No zh", side: .translation)))
+    #expect(noZh.anchor.side == .original)
+  }
+
   @Test("手动关联两张卡片独立于正文，编辑正文时不丢失，解除关联后移除")
   func manualCardLinksSurviveBodySaveAndUnlink() async throws {
     let env = try await Env()

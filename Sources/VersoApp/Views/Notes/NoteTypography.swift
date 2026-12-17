@@ -104,6 +104,8 @@ struct ExcerptQuote<Accessory: View>: View {
   let quote: String
   var translation: String? = nil
   var languageMode: ExcerptLanguageMode = .bilingual
+  /// 摘录划在译文上：对照时译文在上
+  var leadTranslation = false
   var note: String? = nil
   let source: String
   var quoteSize: CGFloat = 15.5
@@ -116,7 +118,7 @@ struct ExcerptQuote<Accessory: View>: View {
 
   var body: some View {
     let dark = scheme == .dark
-    let blocks = BilingualText.blocks(quote: quote, translation: translation, mode: languageMode)
+    let blocks = BilingualText.blocks(quote: quote, translation: translation, mode: languageMode, leadTranslation: leadTranslation)
     HStack(alignment: .top, spacing: 0) {
       Rectangle().fill(NotePalette.bar(color, dark)).frame(width: 2)
       VStack(alignment: .leading, spacing: 0) {
@@ -176,12 +178,14 @@ private struct ExcerptQuoteBlocks: View {
 
 extension ExcerptQuote where Accessory == EmptyView {
   init(
-    color: HighlightColor, quote: String, translation: String? = nil, languageMode: ExcerptLanguageMode = .bilingual, note: String? = nil,
+    color: HighlightColor, quote: String, translation: String? = nil, languageMode: ExcerptLanguageMode = .bilingual,
+    leadTranslation: Bool = false, note: String? = nil,
     source: String, quoteSize: CGFloat = 15.5, quoteLineHeight: CGFloat = 1.65, translationSize: CGFloat = 13.5,
     onSource: (() -> Void)? = nil, sourceHelp: String = ""
   ) {
     self.init(
-      color: color, quote: quote, translation: translation, languageMode: languageMode, note: note, source: source, quoteSize: quoteSize,
+      color: color, quote: quote, translation: translation, languageMode: languageMode, leadTranslation: leadTranslation, note: note,
+      source: source, quoteSize: quoteSize,
       quoteLineHeight: quoteLineHeight, translationSize: translationSize, onSource: onSource, sourceHelp: sourceHelp, accessory: { EmptyView() })
   }
 }
@@ -214,13 +218,15 @@ private struct ExcerptSourceRow<Accessory: View>: View {
 }
 
 extension Excerpt {
-  /// 主引文：有原文用原文，只划在译文上时用译文
-  var mainQuote: String { anchor.quoteText.isEmpty ? (quoteTranslated ?? "") : anchor.quoteText }
-  /// 原文下面的译文（原文和译文都有时）
-  var secondaryTranslation: String? {
-    guard !anchor.quoteText.isEmpty, let t = quoteTranslated, !t.isEmpty else { return nil }
-    return t
+  /// 主引文：你划的那一侧（列表、拷贝原文、长短判断用）。划在译文上时是选中的译文；只有一侧时用那一侧
+  var mainQuote: String {
+    if anchor.side == .translation, let t = quoteTranslated, !t.isEmpty { return t }
+    return anchor.quoteText.isEmpty ? (quoteTranslated ?? "") : anchor.quoteText
   }
+  /// 原文和译文都有（这时显示「对照 / 译文 / 原文」切换）
+  var hasBothSides: Bool { !anchor.quoteText.isEmpty && !(quoteTranslated ?? "").isEmpty }
+  /// 对照时译文在上（划在译文上）
+  var leadsWithTranslation: Bool { anchor.side == .translation }
 
   /// 是否属于长摘录（多段或字数较多）：详情页自动降字号，读起来不压迫
   var isLongQuote: Bool {

@@ -43,10 +43,13 @@ public enum BilingualText {
       .filter { !$0.isEmpty }
   }
 
-  /// 将原文和译文按语言模式拆成渲染块：
+  /// 将原文和译文按语言模式拆成渲染块（BilingualBlock 的 original 是主行、translation 是下面的小字）：
   /// - 只有一侧时直接按段展示该侧；
-  /// - 对照模式下原文和译文段落数相等时逐段配对，否则原文按段在前、译文按段在后（兼容旧数据或部分未译）。
-  public static func blocks(quote: String, translation: String?, mode: ExcerptLanguageMode = .bilingual) -> [BilingualBlock] {
+  /// - 对照模式下原文和译文段落数相等时逐段配对，否则先一侧按段、再另一侧按段（兼容旧数据或部分未译）。
+  /// - leadTranslation：摘录划在译文上时对照模式译文在上、原文在下（仅原文 / 仅译文模式不受影响）
+  public static func blocks(
+    quote: String, translation: String?, mode: ExcerptLanguageMode = .bilingual, leadTranslation: Bool = false
+  ) -> [BilingualBlock] {
     let orig = paragraphs(quote)
     let tr = paragraphs(translation)
     if tr.isEmpty { return orig.map { BilingualBlock(original: $0) } }
@@ -57,16 +60,20 @@ public enum BilingualText {
     case .translation:
       return tr.map { BilingualBlock(original: $0) }
     case .bilingual:
-      if orig.count == tr.count {
-        return zip(orig, tr).map { BilingualBlock(original: $0, translation: $1) }
+      let (lead, follow) = leadTranslation ? (tr, orig) : (orig, tr)
+      if lead.count == follow.count {
+        return zip(lead, follow).map { BilingualBlock(original: $0, translation: $1) }
       }
-      return orig.map { BilingualBlock(original: $0) } + tr.map { BilingualBlock(translation: $0) }
+      return lead.map { BilingualBlock(original: $0) } + follow.map { BilingualBlock(translation: $0) }
     }
   }
 }
 
+/// 摘录划在哪一侧：原文 / 译文（v6）。决定阅读页在哪一侧画高亮、列表显示哪一侧、对照时哪一侧在上
+public enum QuoteSide: String, Codable, Sendable { case original, translation }
+
 /// 锚点（§3.1）：文本引用为主（quoteText + 前后缀），段落 hash + 偏移为辅。
-/// 划在译文上时 quoteText 为空，起止段有 hash、偏移为空。
+/// 划在译文上时（side = .translation）quoteText 是起止段落的整段原文（N3-02），段落里没有原文文字时为空。
 public struct ExcerptAnchor: Hashable, Sendable {
   public var quoteText: String
   /// 选区前后各 32 个字符（原文，空白已规范化）
@@ -76,11 +83,15 @@ public struct ExcerptAnchor: Hashable, Sendable {
   public var startOffset: Int?
   public var endBlockHash: String?
   public var endOffset: Int?
+  /// 划在哪一侧
+  public var side: QuoteSide
   public init(
     quoteText: String, prefixText: String = "", suffixText: String = "",
-    startBlockHash: String? = nil, startOffset: Int? = nil, endBlockHash: String? = nil, endOffset: Int? = nil
+    startBlockHash: String? = nil, startOffset: Int? = nil, endBlockHash: String? = nil, endOffset: Int? = nil,
+    side: QuoteSide = .original
   ) {
     self.quoteText = quoteText
+    self.side = side
     self.prefixText = prefixText
     self.suffixText = suffixText
     self.startBlockHash = startBlockHash
@@ -108,7 +119,7 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
   public var sourceUrl: String?
   public var feedTitle: String
   public var anchor: ExcerptAnchor
-  /// 只划在译文上时有值（此时 anchor.quoteText 为空）
+  /// 对应的译文：划原文时是覆盖段落的整段译文，划译文时是选中的那几个字（anchor.side 区分）
   public var quoteTranslated: String?
   public var note: String
   public var color: HighlightColor

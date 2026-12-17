@@ -828,6 +828,28 @@ describe('reader-bridge.js', () => {
       return ctx
     }
 
+    it('2026-12-17：上报划在哪一侧；划在译文上的只在译文上画（对照模式也显示），原文不画', () => {
+      const ctx = setupTranslated()
+      select(ctx, block(ctx, 'b0'), 'beta')
+      expect(ctx.reader.selectionPayload().side).toBe('original')
+      select(ctx, zhOf(ctx, 'b0'), '乙')
+      const p = ctx.reader.selectionPayload()
+      expect(p).toMatchObject({ side: 'translation', quoteText: 'Alpha beta. Gamma delta.', quoteTranslated: '乙' })
+      expect(ctx.reader.setHighlights([item(p, 5, { side: p.side })])).toEqual([])
+      // 原文一个字都不画；译文侧画的就是「乙」，带 solo（对照模式下也上色、可点）
+      expect(marks(ctx, 5).filter((m) => !m.classList.contains('verso-hl-zh'))).toEqual([])
+      expect(zhMarks(ctx, 5).map((m) => m.textContent)).toEqual(['乙'])
+      expect(zhMarks(ctx, 5)[0].classList.contains('verso-hl-solo')).toBe(true)
+      // 段落序号变了（抓全文）：按整段原文找回段落，照样画在那段译文上
+      load(ctx, '<p data-block-id="b0">Intro.</p>' + HTML.replace(/b2/g, 'b3').replace(/b1/g, 'b2').replace(/b0/g, 'b1'))
+      ctx.reader.applyBlock('b1', { status: 'done', html: '甲乙。<em>丙丁</em>。' }, false)
+      expect(ctx.reader.setHighlights([item(p, 5, { side: p.side })])).toEqual([])
+      expect(zhMarks(ctx, 5).map((m) => m.textContent)).toEqual(['乙'])
+      // 整段原文和段落锚点都找不到：算找不到原句
+      load(ctx, '<p data-block-id="b9">Other.</p>')
+      expect(ctx.reader.setHighlights([item(p, 5, { side: p.side, startBlockId: 'b7', endBlockId: 'b7' })])).toEqual([5])
+    })
+
     it('划选原文：自动带上覆盖到的段落的整段译文（跨段按先后拼接）；没有译文的段落、只看原文模式下不带', () => {
       const ctx = setupTranslated()
       select(ctx, block(ctx, 'b0'), 'Gamma')

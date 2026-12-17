@@ -351,6 +351,31 @@ struct BilingualExcerptTests {
     #expect(input.anchor.startOffset == 0 && input.anchor.endOffset == 5)
   }
 
+  /// N7-04：划在译文上时记下 side，列表显示划的那句译文，对照时译文在上，高亮带上 side
+  @Test func translationSideSelectionLeadsWithTranslation() {
+    let sel = ReaderBridge.Selection(
+      rect: ReaderBridge.Rect(x: 0, y: 0, width: 1, height: 1), quoteText: "Alpha beta.", quoteTranslated: "乙",
+      startBlockId: "b0", startOffset: 0, endBlockId: "b0", endOffset: 11, prefixText: "", suffixText: "", side: "translation")
+    let input = ReaderNotesStore.newExcerpt(sel, articleId: 3, hashes: BlockHashMap(["b0": "h0"]), note: "")
+    #expect(input.anchor.side == .translation)
+    let e = Excerpt(
+      id: 1, articleId: 3, sourceTitle: "", sourceUrl: nil, feedTitle: "", anchor: input.anchor, quoteTranslated: "乙", note: "",
+      color: .yellow, status: .inbox, createdAt: 1, updatedAt: 1, cards: [])
+    #expect(e.mainQuote == "乙")
+    #expect(ExcerptRowModel(e, now: 1).quote == "乙", "列表显示划的那一侧")
+    #expect(ArticleNoteRowModel(e, missing: false).quote == "乙")
+    #expect(e.hasBothSides && e.leadsWithTranslation)
+    #expect(BlockHashMap(["b2": "h0"]).highlight(HighlightAnchor(e)).side == "translation")
+    let both = BilingualText.blocks(quote: "Alpha beta.", translation: "乙", mode: .bilingual, leadTranslation: true)
+    #expect(both == [BilingualBlock(original: "乙", translation: "Alpha beta.")], "对照时译文在上")
+    #expect(BilingualText.blocks(quote: "Alpha beta.", translation: "乙", mode: .original, leadTranslation: true) == [BilingualBlock(original: "Alpha beta.")])
+    #expect(BilingualText.blocks(quote: "Alpha beta.", translation: "乙", mode: .translation, leadTranslation: true) == [BilingualBlock(original: "乙")])
+    // 划原文的不变：原文在上
+    var en = e
+    en.anchor.side = .original
+    #expect(en.mainQuote == "Alpha beta." && ExcerptRowModel(en, now: 1).quote == "Alpha beta.")
+  }
+
   @Test func highlightCarriesTranslationToReader() {
     let e = Excerpt(
       id: 9, articleId: 3, sourceTitle: "", sourceUrl: nil, feedTitle: "",

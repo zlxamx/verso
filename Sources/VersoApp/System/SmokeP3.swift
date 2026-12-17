@@ -163,28 +163,42 @@ enum SmokeP3 {
     else { return fail("存库的两侧不对：\(saved.map { "\($0.anchor.quoteText.prefix(16)) / \($0.quoteTranslated ?? "nil")" })") }
     pass("划原文带上整段译文、划译文带上整段原文，存库两侧都在")
 
-    // 译文侧高亮：只看译文模式下上色，对照模式下透明
+    // 译文侧高亮（2026-12-17）：划译文的那条只画在译文上、对照模式也上色，原文不画；
+    // 划原文的那条在译文侧的对应高亮仍只在只看译文模式下上色、对照模式下透明
     await app.reader.refreshHighlights()
-    let probe = """
-      var m = document.querySelector('[data-verso-for] mark.verso-hl[data-excerpt-id="\(saved[1].id)"]');
+    func zhBackground(_ id: Int64) -> String {
+      """
+      var m = document.querySelector('[data-verso-for] mark.verso-hl[data-excerpt-id="\(id)"]');
       return m ? getComputedStyle(m).backgroundColor : 'none';
       """
-    let bilingualBg = await bridge.call(probe) as? String ?? "none"
-    await bridge.call("VersoReader.setMode('zh')")
-    let zhBg = await bridge.call(probe) as? String ?? "none"
-    await bridge.call("VersoReader.setMode('bilingual')")
-    let transparent = ["rgba(0, 0, 0, 0)", "transparent"]
-    guard zhBg != "none", !transparent.contains(zhBg), transparent.contains(bilingualBg) else {
-      return fail("译文侧高亮不对：对照模式 \(bilingualBg)，只看译文 \(zhBg)")
     }
-    pass("译文侧高亮：只看译文模式下上色（\(zhBg)），对照模式下透明")
-    // 抽屉里两侧都显示
+    let originalMarks = """
+      return document.querySelectorAll('mark.verso-hl[data-excerpt-id="\(saved[1].id)"]:not(.verso-hl-zh)').length;
+      """
+    let transparent = ["rgba(0, 0, 0, 0)", "transparent"]
+    let zhSideBilingual = await bridge.call(zhBackground(saved[1].id)) as? String ?? "none"
+    let enSideBilingual = await bridge.call(zhBackground(saved[0].id)) as? String ?? "none"
+    let onOriginal = await bridge.call(originalMarks) as? Int ?? -1
+    await bridge.call("VersoReader.setMode('zh')")
+    let enSideZhMode = await bridge.call(zhBackground(saved[0].id)) as? String ?? "none"
+    await bridge.call("VersoReader.setMode('bilingual')")
+    guard zhSideBilingual != "none", !transparent.contains(zhSideBilingual), onOriginal == 0 else {
+      return fail("划译文的高亮不对：对照模式译文侧 \(zhSideBilingual)，原文侧 mark \(onOriginal) 个")
+    }
+    guard enSideZhMode != "none", !transparent.contains(enSideZhMode), transparent.contains(enSideBilingual) else {
+      return fail("划原文的译文侧高亮不对：对照模式 \(enSideBilingual)，只看译文 \(enSideZhMode)")
+    }
+    pass("划译文的只画在译文上、对照模式也上色（\(zhSideBilingual)），原文不画；划原文的译文侧仍只在只看译文时上色")
+    // 抽屉：划原文的两侧都显示；划译文的只显示划的那句译文
     await app.articleNotes.open()
     await Smoke.waitUntil { app.articleNotes.rows.count == 2 }
-    guard app.articleNotes.rows.allSatisfy({ $0.translation != nil && !$0.translatedOnly }) else { return fail("抽屉没有显示译文") }
+    let rows = Dictionary(uniqueKeysWithValues: app.articleNotes.rows.map { ($0.id, $0) })
+    guard let r0 = rows[saved[0].id], let r1 = rows[saved[1].id], r0.translation != nil, !r0.translatedOnly,
+      r1.translatedOnly, r1.quote == "选中这一句"
+    else { return fail("抽屉显示不对：\(app.articleNotes.rows.map { "\($0.quote.prefix(12)) / \($0.translation ?? "nil")" })") }
     await snapshot(app, "bilingual")
     app.articleNotes.close()
-    pass("本文笔记抽屉里原文、译文都显示")
+    pass("本文笔记抽屉：划原文的原文、译文都显示，划译文的显示划的那句译文")
     // 重开文章去掉假译文
     app.list.select(nil)
     app.list.select(articleId)

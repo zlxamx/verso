@@ -296,7 +296,8 @@ private struct ChainCardSection: View {
       }
       if let e = section.firstExcerpt {
         ExcerptQuote(
-          color: e.color, quote: e.mainQuote, translation: e.secondaryTranslation, languageMode: languageMode,
+          color: e.color, quote: e.anchor.quoteText, translation: e.quoteTranslated, languageMode: languageMode,
+          leadTranslation: e.leadsWithTranslation,
           source: Self.source(e, more: section.moreExcerpts), quoteSize: 14.5, quoteLineHeight: 1.6
         )
         .padding(.top, 18)

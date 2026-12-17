@@ -88,6 +88,6 @@ extension HighlightAnchor {
       excerptId: e.id, color: e.color.rawValue, hasNote: !e.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       quoteText: e.anchor.quoteText, prefixText: e.anchor.prefixText, suffixText: e.anchor.suffixText,
       startBlockHash: e.anchor.startBlockHash, startOffset: e.anchor.startOffset,
-      endBlockHash: e.anchor.endBlockHash, endOffset: e.anchor.endOffset, quoteTranslated: e.quoteTranslated)
+      endBlockHash: e.anchor.endBlockHash, endOffset: e.anchor.endOffset, quoteTranslated: e.quoteTranslated, side: e.anchor.side)
   }
 }
