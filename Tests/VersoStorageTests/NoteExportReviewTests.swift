@@ -55,4 +55,18 @@ struct NoteExportReviewTests {
     #expect(CardMarkdown.sourceLine(excerpt(" 两行\n标题 "), tz).hasPrefix("[两行 标题](https://a.test/x)"))
     #expect(CardMarkdown.sourceLine(excerpt("  \n "), tz).hasPrefix("[未命名文章]("))
   }
+
+  @Test("N7-04：划在译文上的摘录导出时译文（选中的那句）在前，整段原文在后；划原文的不变")
+  func translationSideExportsTranslationFirst() {
+    func ex(_ side: QuoteSide) -> Excerpt {
+      Excerpt(
+        id: 1, articleId: 1, sourceTitle: "T", sourceUrl: nil, feedTitle: "", anchor: ExcerptAnchor(quoteText: "Whole paragraph.", side: side),
+        quoteTranslated: "几个字", note: "", color: .yellow, status: .inbox, createdAt: 0, updatedAt: 0, cards: [])
+    }
+    let zh = CardMarkdown.excerptLines(ex(.translation), TimeZone(identifier: "UTC")!)
+    #expect(Array(zh.prefix(3)) == ["> 几个字", ">", "> Whole paragraph."])
+    let en = CardMarkdown.excerptLines(ex(.original), TimeZone(identifier: "UTC")!)
+    #expect(Array(en.prefix(3)) == ["> Whole paragraph.", ">", "> 几个字"])
+  }
 }
+

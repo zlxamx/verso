@@ -228,9 +228,21 @@ extension Excerpt {
   /// 对照时译文在上（划在译文上）
   var leadsWithTranslation: Bool { anchor.side == .translation }
 
-  /// 是否属于长摘录（多段或字数较多）：详情页自动降字号，读起来不压迫
-  var isLongQuote: Bool {
-    BilingualText.paragraphs(mainQuote).count > 1 || mainQuote.count > 180
+  /// 是否属于长摘录（多段或字数较多）：详情页自动降字号，读起来不压迫。按这个语言模式下大字显示的那段文字算
+  func isLongQuote(_ mode: ExcerptLanguageMode) -> Bool {
+    let text = primaryText(mode)
+    return BilingualText.paragraphs(text).count > 1 || text.count > 180
+  }
+
+  /// 这个语言模式下大字显示的那段：原文模式是原文、译文模式是译文（缺哪侧就用另一侧），对照模式是划的那一侧
+  func primaryText(_ mode: ExcerptLanguageMode) -> String {
+    let original = anchor.quoteText
+    let translated = quoteTranslated ?? ""
+    switch mode {
+    case .original: return original.isEmpty ? translated : original
+    case .translation: return translated.isEmpty ? original : translated
+    case .bilingual: return mainQuote
+    }
   }
 
   /// 「文章标题 · 订阅源 · 日期」（原文章已删除时注明）

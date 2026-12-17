@@ -15,7 +15,7 @@ struct ExcerptDetailView: View {
       ExcerptToolbar(app: app, excerpt: excerpt)
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 0) {
-          let long = excerpt.isLongQuote
+          let long = excerpt.isLongQuote(app.notes.excerptLanguage)
           ExcerptQuote(
             color: excerpt.color, quote: excerpt.anchor.quoteText, translation: excerpt.quoteTranslated,
             languageMode: app.notes.excerptLanguage, leadTranslation: excerpt.leadsWithTranslation, source: excerpt.sourceText(withTime: true),

@@ -284,7 +284,9 @@ final class ReaderNotesStore {
       app?.share.present(.excerpt(e, thought: e.note))
     case .copyQuote:
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(req.excerpt.mainQuote, forType: .string)
+      // 「拷贝原文」拷原文（划在译文上的摘录也是）；没有原文文字时拷译文
+      let e = req.excerpt
+      NSPasteboard.general.setString(e.anchor.quoteText.isEmpty ? (e.quoteTranslated ?? "") : e.anchor.quoteText, forType: .string)
     case .delete:
       guard let e = await freshExcerpt(id) else { return }
       await deleteExcerpt(e, confirmed: false)

@@ -150,10 +150,11 @@ public enum CardMarkdown {
     var out: [String] = []
     let original = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
     let translated = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    if !original.isEmpty { out += quote(original) }
-    if !translated.isEmpty {
+    // 划在哪一侧哪一侧在前（划译文时译文是选中的那句，原文是整段）
+    let sides = e.anchor.side == .translation ? [translated, original] : [original, translated]
+    for text in sides where !text.isEmpty {
       if !out.isEmpty { out.append(">") }
-      out += quote(translated)
+      out += quote(text)
     }
     out.append("")
     let note = e.note.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -207,6 +207,8 @@ final class NotesStore {
 
   /// 退出前（⌘Q）：排队的想法、卡片正文、改了的标题都存掉，并等已经发出的保存写完
   func flushBeforeQuit() async {
+    // 刚升级来、还空着的卡片：和离开它时一样撤掉（leaveCard 发出的撤销计入 leavingSaves，下面等它做完）
+    if let o = upgradeOrigin, o.cardId == editingCardId, isBlankCardDraft { leaveCard() }
     await noteSaver.settle()
     await flushCardEdits()
     await cardSaver.settle()
@@ -524,16 +526,22 @@ final class NotesStore {
 
   private func revertUpgradeData(_ o: UpgradeOrigin) async throws(VersoError) {
     guard let service else { return }
+    // 已经发出的正文 / 改名保存先写完，再删卡片：否则它们写到删掉的卡片上，撤销后冒出一条报错
+    await leavingTask?.value
+    await cardWriteTail?.value
+    while cardSavesInFlight > 0 { try? await Task.sleep(for: .milliseconds(10)) }
     try await service.deleteCard(o.cardId)
     _ = try await service.updateExcerpt(o.excerptId, ExcerptPatch(note: o.thought, status: o.wasLinked ? nil : .inbox))
   }
 
-  /// 升级来的卡片什么都没写（正文空、没打过标题）：离开时撤掉，不留空卡片（leaveCard 调用，已不再编辑它）
+  /// 升级来的卡片什么都没写（正文空、没打过标题）：离开时撤掉，不留空卡片（leaveCard 调用，已不再编辑它）。
+  /// 期间挂上了别的摘录、手动关联了卡片、或被别的卡片链接：它不算空，留着
   func discardBlankUpgrade(_ o: UpgradeOrigin) {
-    if pendingUndo?.message == Self.upgradedText { pendingUndo = nil }
     leavingSaves += 1
     Task {
       defer { leavingSaves -= 1 }
+      guard let service, let d = try? await service.card(o.cardId), Self.isBareUpgrade(d, o) else { return }
+      if pendingUndo?.message == Self.upgradedText { pendingUndo = nil }
       do throws(VersoError) {
         try await revertUpgradeData(o)
         app?.show(Self.blankUpgradeText)
@@ -541,6 +549,11 @@ final class NotesStore {
         app?.show(error.message)
       }
     }
+  }
+
+  /// 卡片上只有升级时挂上的那条摘录，没有任何关联
+  static func isBareUpgrade(_ d: CardDetail, _ o: UpgradeOrigin) -> Bool {
+    d.excerpts.map(\.id) == [o.excerptId] && d.links.isEmpty && d.manualLinks.isEmpty && d.backlinks.isEmpty
   }
 
   /// 卡片顶栏「← 回到摘录」：离开这张卡片（正文照存；空卡在这里撤掉），回到摘录分段并选中升级前那一条
@@ -554,7 +567,9 @@ final class NotesStore {
 
   /// 离开笔记页时：刚升级来的卡片还空着就撤掉，回来时停在那条摘录上
   func leavePageDiscardingBlankUpgrade() {
-    guard let o = upgradeOrigin, o.cardId == editingCardId, isBlankCardDraft else { return }
+    guard let o = upgradeOrigin, o.cardId == editingCardId, isBlankCardDraft,
+      let d = cardDetail, d.id == o.cardId, Self.isBareUpgrade(d, o)
+    else { return }
     resetForSegment(.excerpts)
     selectedId = o.excerptId
     wantedId = o.excerptId
@@ -759,7 +774,7 @@ final class NotesStore {
   }
 }
 
-/// 摘录列表行：高亮色竖线 + 原文（只有译文时显示译文）+ 想法 + 来源（左）与时间（右）+ 已关联卡片数
+/// 摘录列表行：高亮色竖线 + 划的那一侧（划原文显示原文、划译文显示译文）+ 想法 + 来源（左）与时间（右）+ 已关联卡片数
 struct ExcerptRowModel: Identifiable, Equatable {
   let id: Int64
   let color: HighlightColor

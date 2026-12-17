@@ -1365,3 +1365,13 @@ macos/Scripts/s5-perf-check.sh
   - 显示：`Excerpt.mainQuote` 改为划的那一侧（笔记页列表、本文笔记抽屉、拷贝原文、关联选择器）；`BilingualText.blocks` 加 `leadTranslation`，对照模式下划译文的译文在上（摘录详情、卡片底部、连读页、分享图），「译文 / 原文」模式照旧按语言。草稿键按划的那句译文区分（同一段里划不同的字不串草稿）。
 - **限制**：文章重新翻译后译文变了，中文高亮可能找不到、不画（摘录照常，跳回原文定位到段落）；只看原文模式下划译文的高亮看不见。
 - **测试**：`make test` 全过（+ v5→v6 升级回填、side 存取、划译文的显示与高亮项）；`make test-js` 51 条全过（+ 上报 side、只画译文、段落序号变了仍能画、找不到算缺失）；`make smoke-notes` / `smoke-p3`（改：划译文的对照模式也上色、原文不画，抽屉显示划的那句）/ `smoke-share` 通过。
+
+## N7-05 本轮（N7-01 ~ N7-04）代码审查修复（2026-12-17）
+
+- 空卡撤销更严格：离开升级来的卡片时，先重读卡片，只有「只挂着升级那条摘录、没有出链 / 手动关联 / 反链」才撤掉（`NotesStore.isBareUpgrade`），挂了别的摘录或关联了卡片的保留。离开笔记页时同样判断。
+- 撤销升级前先等已经发出的正文 / 改名保存写完（`leavingTask`、`cardWriteTail`、`cardSavesInFlight`），再删卡片，不再冒出写到已删卡片的报错。
+- ⌘Q 时停在空的升级卡片上：和离开时一样撤掉（`flushBeforeQuit`）。
+- 摘录详情的长摘录字号按当前语言模式下大字显示的那段算（`Excerpt.isLongQuote(_:)` / `primaryText(_:)`）：划译文的摘录切到「原文」时整段英文不再用 24pt。
+- 阅读页高亮右键「拷贝原文」拷原文（划译文的摘录也是），没有原文文字时拷译文。
+- Markdown 导出：划在译文上的摘录译文在前、整段原文在后。
+- 测试：`UpgradeToCardTests` +4（挂了摘录 / 关联卡片的不撤、退出时撤空卡、撤销等保存写完、长摘录按显示文字）、`NoteExportReviewTests` +1；`make test` 全过，`smoke-notes` / `smoke-cards` / `smoke-p3` 通过。
