@@ -160,4 +160,86 @@ struct UpgradeToCardTests {
     #expect(!e.isLongQuote(.bilingual) && !e.isLongQuote(.translation))
     #expect(e.isLongQuote(.original), "原文模式大字显示的是整段英文")
   }
+
+  // MARK: - Gemini 审查修复（2026-12-17）
+
+  @Test func explicitTitleWithEmptyBodyIsKeptOnLeave() async throws {
+    let (store, svc) = await makeNotes()
+    let e = await svc.seedExcerpt("只划没写")
+    await store.reload()
+    await store.upgradeToCard(try #require(store.listedExcerpt(e)), title: "第一性原理", body: "")
+    let cardId = try #require(store.upgradeOrigin?.cardId)
+    await store.setSegment(.excerpts)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await svc.cardsById[cardId]?.title == "第一性原理", "自己给了标题：不是空卡")
+  }
+
+  @Test func clearingBodyOfUpgradeWithThoughtDoesNotDiscard() async throws {
+    let (store, svc) = await makeNotes()
+    let e = await svc.seedExcerpt("原文", note: "初稿")
+    await store.reload()
+    await store.upgradeToCard(try #require(store.listedExcerpt(e)))
+    let cardId = try #require(store.upgradeOrigin?.cardId)
+    store.bodyEdited("")
+    await store.setSegment(.excerpts)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await svc.cardsById[cardId] != nil, "带着想法升级来的卡片清空正文是要重写，不撤")
+  }
+
+  @Test func upgradeUsesThoughtSavedAfterListLoaded() async throws {
+    let (store, svc) = await makeNotes()
+    let e = await svc.seedExcerpt("原文", note: "旧想法")
+    await store.reload()
+    let stale = try #require(store.listedExcerpt(e))
+    _ = try await svc.updateExcerpt(e, ExcerptPatch(note: "阅读页刚改的想法"))
+    await store.upgradeToCard(stale)
+    let cardId = try #require(store.upgradeOrigin?.cardId)
+    #expect(await svc.cardsById[cardId]?.body == "阅读页刚改的想法", "按库里最新的想法建卡，不用列表里的旧值")
+    #expect(store.upgradeOrigin?.thought == "阅读页刚改的想法")
+  }
+
+  @Test func doubleUpgradeCreatesOneCard() async throws {
+    let (store, svc) = await makeNotes()
+    let e = await svc.seedExcerpt("原文", note: "想法")
+    await store.reload()
+    let x = try #require(store.listedExcerpt(e))
+    await svc.setWriteDelay(.milliseconds(100))
+    async let one: Void = store.upgradeToCard(x)
+    async let two: Void = store.upgradeToCard(x)
+    _ = await (one, two)
+    #expect(await svc.cardsById.count == 1)
+  }
+
+  @Test func undoAfterTypingNewThoughtRestoresOriginalThought() async throws {
+    let (store, svc) = await makeNotes()
+    let e = await svc.seedExcerpt("原文", note: "旧想法")
+    await store.reload()
+    await store.upgradeToCard(try #require(store.listedExcerpt(e)))
+    await store.returnToExcerpt()
+    #expect(store.selectedId == e)
+    store.noteEdited("回来后打的字")
+    await store.undo()
+    try await Task.sleep(for: .milliseconds(700))
+    #expect(await svc.excerptsById[e]?.note == "旧想法", "排队的想法保存不能覆盖放回去的想法")
+    #expect(store.noteDraft == "旧想法")
+  }
+
+  @Test func blankDiscardKeepsLaterUpgradesUndo() async throws {
+    let (store, svc) = await makeNotes()
+    let a = await svc.seedExcerpt("甲")
+    let b = await svc.seedExcerpt("乙", note: "乙的想法")
+    await store.reload()
+    await store.upgradeToCard(try #require(store.listedExcerpt(a)))
+    let cardA = try #require(store.upgradeOrigin?.cardId)
+    await store.setSegment(.excerpts)
+    await store.upgradeToCard(try #require(store.listedExcerpt(b)))
+    let cardB = try #require(store.upgradeOrigin?.cardId)
+    await yieldUntil { await svc.cardsById[cardA] == nil }
+    #expect(await svc.cardsById[cardA] == nil, "空卡甲撤掉")
+    #expect(store.pendingUndo?.message == NotesStore.upgradedText, "乙的撤销还在")
+    await store.undo()
+    #expect(await svc.cardsById[cardB] == nil)
+    #expect(await svc.excerptsById[b]?.note == "乙的想法")
+  }
 }
+

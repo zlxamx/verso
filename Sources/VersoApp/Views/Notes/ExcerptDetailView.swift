@@ -68,6 +68,7 @@ private struct ExcerptToolbar: View {
         .buttonStyle(.verso(.ghost))
         .foregroundStyle(VersoPalette.ink(scheme == .dark))
         .help("建成卡片并打开编辑，这条摘录的想法会搬进卡片正文")
+        .disabled(notes.upgrading)
       Spacer(minLength: 8)
       Button { app.jumpToSource(excerpt) } label: {
         HStack(spacing: 5) {

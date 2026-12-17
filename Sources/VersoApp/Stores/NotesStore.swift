@@ -76,6 +76,12 @@ final class NotesStore {
   var backStack: [Int64] = []
   /// 刚从摘录升级来、还停在上面的卡片：顶栏「← 回到摘录」；什么都没写就离开时撤掉（离开这张卡片时清掉）
   var upgradeOrigin: UpgradeOrigin?
+  /// 正在升级（建卡、打开）：按钮置灰，连点只建一张
+  private(set) var upgrading = false
+  /// 当前 Toast 的撤销属于哪次升级（空卡撤销只清自己那次的）
+  @ObservationIgnored private var upgradeUndoCardId: Int64?
+  /// 已经撤掉的升级（撤销和空卡撤销撞在一起时不重复删）
+  @ObservationIgnored private var revertedUpgrades: Set<Int64> = []
   /// 等视图接住的焦点请求（新建卡片进标题、升级为卡片进正文末尾）
   var pendingFocus: PendingFocus?
   /// [[ 补全用的全部卡片标题，补全弹出时读一次
@@ -208,7 +214,7 @@ final class NotesStore {
   /// 退出前（⌘Q）：排队的想法、卡片正文、改了的标题都存掉，并等已经发出的保存写完
   func flushBeforeQuit() async {
     // 刚升级来、还空着的卡片：和离开它时一样撤掉（leaveCard 发出的撤销计入 leavingSaves，下面等它做完）
-    if let o = upgradeOrigin, o.cardId == editingCardId, isBlankCardDraft { leaveCard() }
+    if let o = upgradeOrigin, o.cardId == editingCardId, o.startedBlank, isBlankCardDraft { leaveCard() }
     await noteSaver.settle()
     await flushCardEdits()
     await cardSaver.settle()
@@ -490,60 +496,104 @@ final class NotesStore {
     let thought: String
     /// 升级前已经挂在别的卡片下（撤销时不把状态改回 inbox）
     let wasLinked: Bool
+    /// 建出来时就是空卡（没有想法、也没给标题）：只有这种卡片什么都没写就离开时才自动撤掉
+    let startedBlank: Bool
   }
 
   static let upgradedText = "已升级为卡片"
   static let blankUpgradeText = "卡片没写内容，已撤销这次升级"
 
   /// 「升级为卡片」：直接建卡片（正文 = 想法；标题不填按正文第一句），进卡片编辑页、光标在正文末尾。
-  /// Toast 可撤销；什么都没写就离开自动撤掉（leaveCard）；顶栏「← 回到摘录」回到这一条。
+  /// Toast 可撤销；空卡什么都没写就离开自动撤掉（leaveCard）；顶栏「← 回到摘录」回到这一条。
   /// title / body：关联选择器最后一行「以「词」为标题升级为卡片」传进来的标题和选择器里写的想法
   func upgradeToCard(_ e: Excerpt, title: String = "", body: String? = nil) async {
-    let thought = thought(of: e)
-    let origin: UpgradeOrigin
+    // 双击、菜单和按钮连着点：只建一张
+    guard !upgrading, let service else { return }
+    upgrading = true
+    defer { upgrading = false }
+    // 先把各处排队的想法存掉（阅读页高亮面板、本文笔记抽屉的也算），再读这条摘录最新的想法和关联：
+    // 列表里的那份可能是旧的，用它建卡会把刚存进库的新想法清掉
+    if let app { await app.settleThoughtSaves() } else { await noteSaver.settle() }
+    // 排队的草稿都已经存掉：库里的就是最新的（笔记页的草稿可能还是列表读出来的旧值）
+    let fresh = (try? await service.excerpt(e.id)) ?? e
+    let thought = fresh.note
+    let text = body ?? Self.cardBodySeed(thought)
+    let explicitTitle = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let id: Int64
     do throws(VersoError) {
-      guard let id = try await writeCard(from: e, title: title, body: body ?? Self.cardBodySeed(thought)) else { return }
-      origin = UpgradeOrigin(cardId: id, excerptId: e.id, thought: thought, wasLinked: !e.cards.isEmpty)
+      guard let created = try await writeCard(from: fresh, title: title, body: text) else { return }
+      id = created
     } catch {
-      let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-      app?.show(error.code == .duplicate && !t.isEmpty ? "已有同名卡片「\(t)」" : error.message)
+      app?.show(error.code == .duplicate && explicitTitle ? "已有同名卡片「\(title.trimmingCharacters(in: .whitespacesAndNewlines))」" : error.message)
       return
     }
-    upgradeOrigin = origin
+    let origin = UpgradeOrigin(
+      cardId: id, excerptId: e.id, thought: thought, wasLinked: !fresh.cards.isEmpty,
+      startedBlank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !explicitTitle)
+    upgradeUndoCardId = id
     offerUndo(Self.upgradedText) { [weak self] () async throws(VersoError) -> Int64? in
       try await self?.revertUpgrade(origin)
       return origin.excerptId
+    }
+    if editingCardId == id {
+      upgradeOrigin = origin
+    } else if origin.startedBlank {
+      // 卡片打开的过程中就离开了（换了卡片、分段）：离开时还没有 upgradeOrigin，这里补上空卡撤销
+      discardBlankUpgrade(origin, requireEmptySavedBody: true)
     }
   }
 
   /// 撤销升级：不再编辑这张卡片，删掉它、想法放回摘录，回到摘录分段（undo 随后选中那一条）
   func revertUpgrade(_ o: UpgradeOrigin) async throws(VersoError) {
     if upgradeOrigin?.cardId == o.cardId { upgradeOrigin = nil }
+    if upgradeUndoCardId == o.cardId { upgradeUndoCardId = nil }
     if editingCardId == o.cardId { dropCardEdits() }
+    // 回到摘录后又在想法框里打了字：排队的保存作废、等在写的写完，否则它会覆盖放回去的想法
+    if noteDraftId == o.excerptId {
+      noteSaver.cancel()
+      while noteSavesInFlight > 0 { try? await Task.sleep(for: .milliseconds(10)) }
+    }
     try await revertUpgradeData(o)
+    if noteDraftId == o.excerptId {
+      noteDraft = o.thought
+      noteSaved = false
+    }
     if segment != .excerpts { resetForSegment(.excerpts) }
   }
 
-  private func revertUpgradeData(_ o: UpgradeOrigin) async throws(VersoError) {
-    guard let service else { return }
-    // 已经发出的正文 / 改名保存先写完，再删卡片：否则它们写到删掉的卡片上，撤销后冒出一条报错
-    await leavingTask?.value
-    await cardWriteTail?.value
-    while cardSavesInFlight > 0 { try? await Task.sleep(for: .milliseconds(10)) }
+  /// 删卡片、想法和状态放回摘录。同一次升级只做一次（撤销和空卡撤销撞在一起时不重复删）。
+  /// waitForSaves：已经发出的正文 / 改名保存先写完再删，否则它们写到删掉的卡片上冒出报错（空卡撤销本身排在 leavingTask 里，不再等）
+  private func revertUpgradeData(_ o: UpgradeOrigin, waitForSaves: Bool = true) async throws(VersoError) {
+    guard let service, !revertedUpgrades.contains(o.cardId) else { return }
+    if waitForSaves {
+      await leavingTask?.value
+      await cardWriteTail?.value
+      while cardSavesInFlight > 0 { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+    guard revertedUpgrades.insert(o.cardId).inserted else { return }
     try await service.deleteCard(o.cardId)
     _ = try await service.updateExcerpt(o.excerptId, ExcerptPatch(note: o.thought, status: o.wasLinked ? nil : .inbox))
   }
 
-  /// 升级来的卡片什么都没写（正文空、没打过标题）：离开时撤掉，不留空卡片（leaveCard 调用，已不再编辑它）。
-  /// 期间挂上了别的摘录、手动关联了卡片、或被别的卡片链接：它不算空，留着
-  func discardBlankUpgrade(_ o: UpgradeOrigin) {
+  /// 空卡离开时撤掉，不留空卡片（leaveCard 调用，已不再编辑它）。排进 leavingTask：回到摘录、撤销都会等它做完。
+  /// 期间挂上了别的摘录、手动关联了卡片、或被别的卡片链接：它不算空，留着。
+  /// requireEmptySavedBody：没经过编辑器判断草稿（卡片还没打开就离开了），按库里的正文判断
+  func discardBlankUpgrade(_ o: UpgradeOrigin, requireEmptySavedBody: Bool = false) {
     leavingSaves += 1
-    Task {
+    let prev = leavingTask
+    leavingTask = Task {
       defer { leavingSaves -= 1 }
-      guard let service, let d = try? await service.card(o.cardId), Self.isBareUpgrade(d, o) else { return }
-      if pendingUndo?.message == Self.upgradedText { pendingUndo = nil }
+      await prev?.value
+      guard let service, let d = try? await service.card(o.cardId), Self.isBareUpgrade(d, o),
+        !requireEmptySavedBody || d.card.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { return }
+      // 只清这次升级的撤销（离开空卡 A 后马上升级了 B：B 的撤销留着）
+      if upgradeUndoCardId == o.cardId {
+        pendingUndo = nil
+        upgradeUndoCardId = nil
+      }
       do throws(VersoError) {
-        try await revertUpgradeData(o)
+        try await revertUpgradeData(o, waitForSaves: false)
         app?.show(Self.blankUpgradeText)
       } catch {
         app?.show(error.message)
@@ -562,14 +612,20 @@ final class NotesStore {
     resetForSegment(.excerpts)
     selectedId = o.excerptId
     wantedId = o.excerptId
+    // 等离开时的保存 / 空卡撤销做完再读列表，免得列表先显示一张马上要删的卡片
+    await leavingTask?.value
     await reload()
   }
 
-  /// 离开笔记页时：刚升级来的卡片还空着就撤掉，回来时停在那条摘录上
+  /// 离开笔记页时：刚升级来的空卡还空着就撤掉，回来时停在那条摘录上；不是空卡就不再跟踪这次升级
+  /// （回来以后清空正文重写、再离开，不该把卡片当成空卡撤掉）
   func leavePageDiscardingBlankUpgrade() {
-    guard let o = upgradeOrigin, o.cardId == editingCardId, isBlankCardDraft,
-      let d = cardDetail, d.id == o.cardId, Self.isBareUpgrade(d, o)
-    else { return }
+    guard let o = upgradeOrigin else { return }
+    guard o.cardId == editingCardId, o.startedBlank, isBlankCardDraft, let d = cardDetail, d.id == o.cardId, Self.isBareUpgrade(d, o)
+    else {
+      upgradeOrigin = nil
+      return
+    }
     resetForSegment(.excerpts)
     selectedId = o.excerptId
     wantedId = o.excerptId

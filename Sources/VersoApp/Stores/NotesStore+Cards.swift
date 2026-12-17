@@ -419,8 +419,9 @@ extension NotesStore {
     let origin = upgradeOrigin
     upgradeOrigin = nil
     guard let id = editingCardId else { return }
-    // 刚升级来、什么都没写：撤掉这次升级（删卡片、想法放回摘录），不留空卡片
-    if let origin, origin.cardId == id, isBlankCardDraft {
+    // 升级来的空卡、什么都没写：撤掉这次升级（删卡片、想法放回摘录），不留空卡片。
+    // 带着想法升级来的卡片不算：清空正文是要重写，不是不要这张卡
+    if let origin, origin.cardId == id, origin.startedBlank, isBlankCardDraft {
       dropCardEdits()
       if pendingFocus?.cardId == id { pendingFocus = nil }
       discardBlankUpgrade(origin)

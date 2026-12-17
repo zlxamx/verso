@@ -14,7 +14,7 @@ struct ExcerptRowMenu: View {
   var body: some View {
     if let e = notes.listedExcerpt(id) {
       let jump = NotesStore.sourceJump(e)
-      Button("升级为卡片") { Task { await notes.upgradeToCard(e) } }
+      Button("升级为卡片") { Task { await notes.upgradeToCard(e) } }.disabled(notes.upgrading)
       Button("关联卡片…") { notes.requestExcerptToolbar(.linkCard, for: id) }
       Divider()
       Button(jump.isBrowser ? "在浏览器打开" : "跳回原文") { app.jumpToSource(e) }

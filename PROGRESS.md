@@ -1375,3 +1375,16 @@ macos/Scripts/s5-perf-check.sh
 - 阅读页高亮右键「拷贝原文」拷原文（划译文的摘录也是），没有原文文字时拷译文。
 - Markdown 导出：划在译文上的摘录译文在前、整段原文在后。
 - 测试：`UpgradeToCardTests` +4（挂了摘录 / 关联卡片的不撤、退出时撤空卡、撤销等保存写完、长摘录按显示文字）、`NoteExportReviewTests` +1；`make test` 全过，`smoke-notes` / `smoke-cards` / `smoke-p3` 通过。
+
+## N7-06 Gemini 审查 N7 的修复（2026-12-17）
+
+审查稿：`.local/gemini/N7-review.md`（7 条，逐条核对：前 6 条属实，第 7 条属实但窗口窄；附注 3 条不成立——切预览不清 `editingCardId`、`planTranslation` 找不到译文不算缺失、`CardTopBar.body` 未超 50 行）。
+
+- **自动撤空卡只针对「建出来就是空卡」**：`UpgradeOrigin.startedBlank`（没有想法、也没在选择器里给标题）。「以『词』为标题升级为卡片」建的卡、带着想法升级来的卡清空正文再离开，都不再被撤掉。
+- **按库里最新的想法建卡**：`upgradeToCard` 先 `settleThoughtSaves()`，再重读这条摘录取想法和关联（列表里的、笔记页草稿里的可能是旧值，用它建卡会把阅读页刚存进库的新想法清掉）。
+- **连点只建一张**：`upgrading` 标志，按钮和菜单项执行中置灰。
+- **卡片还没打开就离开**：建卡后 `editingCardId` 已不是它时，空卡按库里的正文判断后撤掉，不留 `upgradeOrigin`。
+- **离开笔记页**：不是空卡就不再跟踪这次升级（清 `upgradeOrigin`）。
+- **撤销与空卡撤销的竞态**：空卡撤销排进 `leavingTask`；同一次升级只撤一次（`revertedUpgrades`）；只清自己那次的撤销（`upgradeUndoCardId`）；「← 回到摘录」等 `leavingTask` 再重读列表。
+- **撤销时作废回到摘录后打的想法**：取消 `noteSaver`、等在写的写完，再放回原想法并同步草稿。
+- **测试**：`UpgradeToCardTests` +6；`make test` 211 条全过；`smoke-notes` / `smoke-cards` / `smoke-p3` 通过。
