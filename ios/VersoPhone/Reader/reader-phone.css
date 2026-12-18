@@ -1,0 +1,78 @@
+/* 手机版式：只在 iPhone 上由 ReaderBridge.phoneStyleScript 挂上（html 带 .verso-phone），Mac 不加载这个文件。
+   共享的 reader.css 不改；这里的选择器都比 reader.css 多一级 .verso-phone，覆盖它。
+   设计稿：docs/design/mobile/Main.dc.html（正文 17px、译文 15.5px，译文不带左竖线，只靠字号和颜色区分）。 */
+
+:root.verso-phone {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 顶栏 / 底栏盖在网页上：上下留白由 Swift 按窗口 safe area 算好（--phone-top / --phone-bottom） */
+.verso-phone #verso-page {
+  max-width: none;
+  padding: var(--phone-top, 108px) 22px var(--phone-bottom, 132px);
+}
+
+/* 桌面才有的：自绘滚动条、右侧目录刻度 */
+.verso-phone #verso-scrollbar,
+.verso-phone #verso-toc {
+  display: none !important;
+}
+
+/* ---------- 头部 ---------- */
+.verso-phone .verso-header {
+  padding-bottom: 20px;
+}
+
+.verso-phone .verso-title {
+  font-size: 26px;
+}
+
+.verso-phone .verso-title-zh {
+  margin-top: 8px;
+  font-size: 18px;
+}
+
+.verso-phone .verso-header.verso-only-zh .verso-title-zh {
+  margin-top: 0;
+  font-size: 26px;
+}
+
+.verso-phone .verso-meta {
+  gap: 6px 14px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+.verso-phone .verso-meta-feed {
+  color: var(--color-muted);
+}
+
+.verso-phone .verso-header + .verso-article {
+  margin-top: 26px;
+}
+
+/* ---------- 译文：不用引用格式 ---------- */
+.verso-phone .verso-article .verso-zh {
+  margin-top: 6px;
+  padding-left: 0;
+  border-left: 0;
+  letter-spacing: 0.01em;
+}
+
+/* 正文 17px 时 ≈ 15.5px；标题译文、失败提示保持 reader.css 自己的字号 */
+.verso-phone .verso-article .verso-zh:not(.verso-zh-heading):not(.verso-zh-failed) {
+  font-size: 0.912em;
+}
+
+.verso-phone .verso-article .verso-zh-pending {
+  margin-top: 10px;
+}
+
+/* 失败段落的「重试」按钮：手指好点 */
+.verso-phone .verso-article .verso-zh-failed button {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
