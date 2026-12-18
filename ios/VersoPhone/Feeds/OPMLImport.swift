@@ -6,7 +6,8 @@ import VersoModels
 import VersoStorage
 
 extension UTType {
-  nonisolated static let opml = UTType(filenameExtension: "opml", conformingTo: .xml) ?? .xml
+  /// 没有 App 声明 .opml 类型，系统给它的是动态类型；带 conformingTo: .xml 生成的动态类型和「文件」里的对不上（文件变灰）
+  nonisolated static let opml = UTType(filenameExtension: "opml") ?? .xml
 }
 
 extension View {
@@ -27,7 +28,7 @@ private struct OPMLImportModifier: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .fileImporter(isPresented: $isPresented, allowedContentTypes: [.opml, .xml]) { picked in
+      .fileImporter(isPresented: $isPresented, allowedContentTypes: [.opml, .xml, .data]) { picked in
         if case .success(let url) = picked { start(url) }
       }
       .overlay { if progress != nil { progressCard } }

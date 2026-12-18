@@ -88,7 +88,7 @@ struct FolderRowView: View, Equatable {
           .frame(width: 34, height: 44)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.borderless)
+      .buttonStyle(.plain)
       .accessibilityLabel(folder.expanded ? "收起\(folder.name)" : "展开\(folder.name)")
       Button { router.push(.articles(.folder(folder.id))) } label: {
         HStack(spacing: 10) {
@@ -100,7 +100,7 @@ struct FolderRowView: View, Equatable {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
       }
-      .buttonStyle(.borderless)
+      .buttonStyle(.plain)
     }
     .padding(.leading, -8)
     .animation(.easeOut(duration: 0.15), value: folder.expanded)
@@ -118,7 +118,7 @@ struct FeedRowView: View, Equatable {
   var body: some View {
     HStack(spacing: 4) {
       Button { router.push(.articles(.feed(feed.id))) } label: { label }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
       if feed.errorMessage != nil {
         Button(action: onError) {
           Image(systemName: "exclamationmark.circle")
@@ -127,7 +127,7 @@ struct FeedRowView: View, Equatable {
             .frame(width: 40, height: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .accessibilityLabel("处理更新失败")
       }
     }
