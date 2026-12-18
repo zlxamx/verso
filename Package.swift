@@ -10,8 +10,14 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
   name: "Verso",
-  platforms: [.macOS(.v14)],
+  platforms: [.macOS(.v14), .iOS(.v17)],
   products: [
+    // 手机端（ios/）引用这五个核心模块；VersoApp / verso-tool 只在 macOS 上编译
+    .library(name: "VersoModels", targets: ["VersoModels"]),
+    .library(name: "VersoStorage", targets: ["VersoStorage"]),
+    .library(name: "VersoDOM", targets: ["VersoDOM"]),
+    .library(name: "VersoFeeds", targets: ["VersoFeeds"]),
+    .library(name: "VersoTranslation", targets: ["VersoTranslation"]),
     .executable(name: "VersoApp", targets: ["VersoApp"]),
     .executable(name: "verso-tool", targets: ["VersoTool"])
   ],
