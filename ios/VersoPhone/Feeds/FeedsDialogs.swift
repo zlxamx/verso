@@ -26,6 +26,7 @@ final class FeedsDialogState {
   var importingOPML = false
   var errorFeed: Int64?
   var editingFeed: Int64?
+  var pendingUnsubscribe: Int64?
   var confirmUnsubscribe: Int64?
   var confirmUngroup: Int64?
   var newFolder: NewFolder?
@@ -41,6 +42,12 @@ final class FeedsDialogState {
   func startNewFolder(feedId: Int64?) {
     text = ""
     newFolder = NewFolder(feedId: feedId)
+  }
+
+  func flushPendingUnsubscribe() {
+    guard let id = pendingUnsubscribe else { return }
+    pendingUnsubscribe = nil
+    confirmUnsubscribe = id
   }
 }
 
@@ -96,8 +103,11 @@ struct FeedsDialogs: ViewModifier {
       .sheet(isPresented: $dialogs.addingFeed) {
         AddFeedSheet(folders: store.tree.folders) { store.show("已添加「\($0.title)」") }
       }
-      .sheet(item: Binding(get: { dialogs.editingFeed.flatMap { store.feedsById[$0] } }, set: { if $0 == nil { dialogs.editingFeed = nil } })) { feed in
-        EditFeedSheet(feed: feed, folders: store.tree.folders) { dialogs.confirmUnsubscribe = feed.id }
+      .sheet(
+        item: Binding(get: { dialogs.editingFeed.flatMap { store.feedsById[$0] } }, set: { if $0 == nil { dialogs.editingFeed = nil } }),
+        onDismiss: { dialogs.flushPendingUnsubscribe() }
+      ) { feed in
+        EditFeedSheet(feed: feed, folders: store.tree.folders) { dialogs.pendingUnsubscribe = feed.id }
       }
   }
 

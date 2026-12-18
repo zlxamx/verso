@@ -19,7 +19,7 @@ struct FeedsView: View {
       .modifier(FeedsDialogs(store: store, dialogs: dialogs))
       .opmlImporter(isPresented: $dialogs.importingOPML) { store.show($0) }
       .task { await store.observe(env) }
-      .onAppear { Task { await store.checkApiKey() } }
+      .onAppear { Task { await store.checkApiKey(env) } }
       .onChange(of: scenePhase) { _, phase in
         if phase == .active { store.scheduleAutoRefresh() } else if phase == .background { store.stopAutoRefresh() }
       }
@@ -41,7 +41,7 @@ struct FeedsView: View {
         .accessibilityLabel("设置")
       Menu {
         Button("添加订阅源", systemImage: "plus") { dialogs.addingFeed = true }
-        Button("新建文件夹", systemImage: "folder.badge.plus") { dialogs.newFolder = .init(feedId: nil) }
+        Button("新建文件夹", systemImage: "folder.badge.plus") { dialogs.startNewFolder(feedId: nil) }
         Button("导入 OPML", systemImage: "square.and.arrow.down") { dialogs.importingOPML = true }
       } label: {
         Image(systemName: "plus")

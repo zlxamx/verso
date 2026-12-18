@@ -41,8 +41,8 @@ struct EditFeedSheet: View {
         EditFeedInfoSection(feed: feed)
         Section {
           Button("取消订阅", role: .destructive) {
-            dismiss()
             onUnsubscribe()
+            dismiss()
           }
         }
       }

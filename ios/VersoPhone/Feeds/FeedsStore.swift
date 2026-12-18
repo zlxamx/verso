@@ -8,6 +8,7 @@ import VersoModels
 @Observable
 final class FeedsStore {
   private(set) var tree = FeedTree(folders: [], feeds: [])
+  private(set) var feedsById: [Int64: Feed] = [:]
   private(set) var treeLoaded = false
   private(set) var counts: Counts?
   private(set) var excerptCount = 0
@@ -22,15 +23,28 @@ final class FeedsStore {
   @ObservationIgnored private var kit: FeedsKit?
   @ObservationIgnored private var env: PhoneEnvironment?
   @ObservationIgnored private var scheduler: RefreshScheduler?
+  @ObservationIgnored private var schedulerTask: Task<Void, Never>?
+  @ObservationIgnored private let makeScheduler: (@escaping @Sendable () async -> Void) -> RefreshScheduler
+  @ObservationIgnored private let nowMillis: () -> EpochMillis
+  @ObservationIgnored private var observing = false
+  @ObservationIgnored private var observeSeq = 0
   @ObservationIgnored private var manualRefresh = false
+  @ObservationIgnored private var manualRefreshCount = 0
   @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+  init(
+    makeScheduler: @escaping (@escaping @Sendable () async -> Void) -> RefreshScheduler = { RefreshScheduler(refresh: $0) },
+    nowMillis: @escaping () -> EpochMillis = { FeedsTime.nowMillis() }
+  ) {
+    self.makeScheduler = makeScheduler
+    self.nowMillis = nowMillis
+  }
 
   var rows: [FeedsRow] {
     FeedsMapper.rows(tree: tree, counts: counts, expanded: expanded, sort: settings.feedSortOrder, scores: readingScores)
   }
 
   var isEmpty: Bool { treeLoaded && tree.feeds.isEmpty && tree.folders.isEmpty }
-  var feedsById: [Int64: Feed] { Dictionary(uniqueKeysWithValues: tree.feeds.map { ($0.id, $0) }) }
   var lastUpdated: EpochMillis? { FeedsMapper.lastUpdated(tree) }
 
   // MARK: - 订阅（FeedsView 的 .task 里启动）
@@ -39,9 +53,29 @@ final class FeedsStore {
     guard let kit = env.kit, let settingsService = env.settings else { return }
     self.env = env
     self.kit = kit
-    scheduler = RefreshScheduler { _ = await kit.feeds.refresh(.all) }
-    await checkApiKey()
+    if scheduler == nil {
+      scheduler = makeScheduler { _ = await kit.feeds.refresh(.all) }
+    }
+    observeSeq += 1
+    let seq = observeSeq
+    observing = true
+    defer {
+      if observeSeq == seq {
+        observing = false
+        // 定时刷新不随页面停：scheduler 只建一次、复用，进子页面阅读时也要按间隔刷新；只在 App 进后台时停
+        if manualRefreshCount == 0 {
+          refreshing = nil
+          manualRefresh = false
+        }
+      }
+    }
+    if let (s, status) = try? await settingsService.get() {
+      settings = s
+      apiKeyConfigured = status.configured
+    }
     await loadScores()
+    guard !Task.isCancelled else { return }
+    if treeLoaded { scheduleAutoRefresh() }
     await withTaskGroup(of: Void.self) { group in
       group.addTask { for await t in kit.feeds.observeTree() { await self.apply(tree: t) } }
       group.addTask { for await c in kit.counts.observe() { await self.apply(counts: c) } }
@@ -56,6 +90,7 @@ final class FeedsStore {
   private func apply(tree t: FeedTree) {
     let firstLoad = !treeLoaded
     tree = t
+    feedsById = Dictionary(t.feeds.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
     treeLoaded = true
     if firstLoad { scheduleAutoRefresh() }
   }
@@ -70,8 +105,8 @@ final class FeedsStore {
   }
 
   /// 「还没填 DeepSeek API Key」提醒：页面出现时重新查一次（Key 在设置页填，M3）
-  func checkApiKey() async {
-    guard let settingsService = env?.settings, let (_, status) = try? await settingsService.get() else { return }
+  func checkApiKey(_ env: PhoneEnvironment) async {
+    guard let settingsService = env.settings, let (_, status) = try? await settingsService.get() else { return }
     apiKeyConfigured = status.configured
   }
 
@@ -100,29 +135,63 @@ final class FeedsStore {
   func refreshAll() async {
     guard let kit, !tree.feeds.isEmpty, refreshing == nil else { return }
     manualRefresh = true
+    manualRefreshCount += 1
     refreshing = (0, tree.feeds.count)
+    defer { finishManualRefresh() }
     _ = await kit.feeds.refresh(.all)
   }
 
   func retry(_ feedId: Int64) {
     guard let kit, refreshing == nil else { return show("正在更新，稍后再试") }
     manualRefresh = true
+    manualRefreshCount += 1
     refreshing = (0, 1)
-    Task { _ = await kit.feeds.refresh(.feeds([feedId])) }
+    Task {
+      defer { finishManualRefresh() }
+      _ = await kit.feeds.refresh(.feeds([feedId]))
+    }
+  }
+
+  private func finishManualRefresh() {
+    manualRefreshCount = max(0, manualRefreshCount - 1)
+    refreshing = nil
+    if !observing { manualRefresh = false }
+  }
+
+  /// 计算距下一次自动刷新的等待秒数；intervalMin <= 0（只手动刷新）返回 nil
+  static func autoRefreshDelaySeconds(intervalMin: Int, lastUpdated: EpochMillis?, now: EpochMillis) -> Int? {
+    guard intervalMin > 0 else { return nil }
+    let intervalSec = intervalMin * 60
+    let elapsedSec = lastUpdated.map { max(0, Int((now - $0) / 1000)) } ?? intervalSec
+    return max(2, intervalSec - min(elapsedSec, intervalSec))
   }
 
   /// 定时刷新：距上次更新满一个间隔就刷，之后每隔一个间隔刷一次；App 进后台时停（stopAutoRefresh）
   func scheduleAutoRefresh() {
-    guard let scheduler, treeLoaded else { return }
+    guard scheduler != nil, treeLoaded else { return }
     let minutes = settings.refreshIntervalMin
-    let elapsedSec = lastUpdated.map { Int((FeedsTime.nowMillis() - $0) / 1000) } ?? Int.max
-    let wait = max(2, minutes * 60 - min(elapsedSec, minutes * 60))
-    Task { await scheduler.setInterval(minutes, initialDelay: .seconds(wait)) }
+    guard let wait = Self.autoRefreshDelaySeconds(intervalMin: minutes, lastUpdated: lastUpdated, now: nowMillis()) else {
+      stopAutoRefresh()
+      return
+    }
+    enqueueScheduler { await $0.setInterval(minutes, initialDelay: .seconds(wait)) }
   }
 
   func stopAutoRefresh() {
+    enqueueScheduler { await $0.stop() }
+  }
+
+  func flushScheduler() async {
+    await schedulerTask?.value
+  }
+
+  private func enqueueScheduler(_ work: @escaping @Sendable (RefreshScheduler) async -> Void) {
     guard let scheduler else { return }
-    Task { await scheduler.stop() }
+    let previous = schedulerTask
+    schedulerTask = Task {
+      await previous?.value
+      await work(scheduler)
+    }
   }
 
   // MARK: - 订阅源与文件夹

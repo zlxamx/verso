@@ -4,14 +4,17 @@
 import SwiftUI
 
 struct SettingsView: View {
+  @State private var subscription = SubscriptionSettingsState()
+
   var body: some View {
     Form {
-      SubscriptionSettingsSection()
+      SubscriptionSettingsSection(state: subscription)
       TranslationSettingsSection()
       Section("关于") {
         LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
       }
     }
     .navigationTitle("设置")
+    .modifier(SubscriptionSettingsModifiers(state: subscription))
   }
 }

@@ -29,7 +29,14 @@ private struct OPMLImportModifier: ViewModifier {
   func body(content: Content) -> some View {
     content
       .fileImporter(isPresented: $isPresented, allowedContentTypes: [.opml, .xml, .data]) { picked in
-        if case .success(let url) = picked { start(url) }
+        switch picked {
+        case .success(let url):
+          start(url)
+        case .failure(let error):
+          if (error as? CocoaError)?.code == .userCancelled || error is CancellationError { return }
+          VersoLog.error("app", "选择 OPML 文件失败：\(error.localizedDescription)")
+          alert = ("导入失败", error.localizedDescription)
+        }
       }
       .overlay { if progress != nil { progressCard } }
       .alert(alert?.title ?? "", isPresented: Binding(get: { alert != nil }, set: { if !$0 { alert = nil } })) {

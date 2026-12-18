@@ -22,9 +22,10 @@ struct AddFeedSheet: View {
   @State private var alwaysFullText = false
 
   private var trimmedURL: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var candidate: DiscoverCandidate? { candidates.indices.contains(selected) ? candidates[selected] : nil }
   private var stale: Bool { !candidates.isEmpty && trimmedURL != searchedURL }
-  private var canAdd: Bool { !stale && !adding && candidate != nil && candidate?.alreadySubscribedFeedId == nil }
+  private var canAdd: Bool { !stale && !adding && candidate != nil && candidate?.alreadySubscribedFeedId == nil && !trimmedTitle.isEmpty }
 
   var body: some View {
     NavigationStack {
@@ -96,7 +97,11 @@ struct AddFeedSheet: View {
         FeedsFolderPicker(folders: folders, folderId: $folderId)
         Toggle("总是抓取全文", isOn: $alwaysFullText)
       } footer: {
-        if candidate?.summaryOnly == true { Text("这个源只提供摘要，已默认打开「总是抓取全文」。") }
+        if trimmedTitle.isEmpty {
+          Text("订阅名称不能为空。").foregroundStyle(.red)
+        } else if candidate?.summaryOnly == true {
+          Text("这个源只提供摘要，已默认打开「总是抓取全文」。")
+        }
       }
     }
   }
@@ -115,6 +120,7 @@ struct AddFeedSheet: View {
       selected = 0
       applyCandidate()
     } catch {
+      guard input == trimmedURL else { return }
       candidates = []
       self.error = error
     }
@@ -132,7 +138,7 @@ struct AddFeedSheet: View {
     error = nil
     defer { adding = false }
     do throws(VersoError) {
-      let feed = try await kit.feeds.add(AddFeedInput(feedUrl: c.feedUrl, title: title, folderId: folderId, alwaysFullText: alwaysFullText))
+      let feed = try await kit.feeds.add(AddFeedInput(feedUrl: c.feedUrl, title: trimmedTitle, folderId: folderId, alwaysFullText: alwaysFullText))
       onAdded(feed)
       dismiss()
     } catch {
