@@ -17,11 +17,16 @@
 | `make copy-db` / `make work-db` | 只读备份真实库到 `.local/rss.db` / 生成灌到 2 万篇的工作库 `.local/work.db` |
 | `make bump V=0.5.0` | 按 SemVer 2.0 更新 `Config/Info.plist` 版本号，并让 Build 号单调 +1 |
 | `make dmg` | release 编译并打包 `dist/Verso-arm64.dmg`、`dist/Verso-arm64.zip`、`dist/SHA256SUMS.txt` |
+| `make ios-project` | 由 `ios/project.yml` 用 XcodeGen 生成 `ios/VersoPhone.xcodeproj`（不入库；加删文件后重跑，下面三个命令会自动跑） |
+| `make ios-build` | 为 iOS 模拟器编译 `build/ios/Build/Products/Debug-iphonesimulator/VersoPhone.app`（不需要开发者账号） |
+| `make ios-test [IOS_SIM=…]` | 在模拟器上跑 `VersoPhoneTests`（宿主是 App），默认 `iPhone 18 Pro` |
+| `make ios-run [IOS_SIM=…]` | 启动模拟器、安装并启动 App（Bundle ID `local.verso.reader.ios.dev`） |
 | `make setup-cert` | 生成并信任「Verso Local Dev」备用签名证书（只在没有 Apple Development 证书时用） |
 
 ## 项目规则
 
-- **依赖方向**：`VersoApp → Feeds/Translation/DOM → Storage → Models`。只有 `VersoApp` 能 `import SwiftUI / AppKit / WebKit`。
+- **依赖方向**：`VersoApp → Feeds/Translation/DOM → Storage → Models`。只有 `VersoApp`（Mac）和 `ios/VersoPhone`（iPhone）这两个 App 目标能 `import SwiftUI / AppKit / UIKit / WebKit`；五个核心模块要同时能为 macOS 14 和 iOS 17 编译，只在 macOS 上有的 API 用 `#if os(macOS)` 包起来。
+- **手机端（`ios/`）**：XcodeGen 工程，App 模块名 `VersoPhone`，引用本地 package 的五个 library product。页面之间只经 `ios/VersoPhone/App/Route.swift` 的 `Route` 跳转，目的地映射只在 `RootView.destination`；每个页面在自己的目录里（`Feeds/` `Articles/` `Reader/` `Notes/` `Settings/`）。资源同 Mac 版走 `Bundle.main`：`dom-worker.js` 在 bundle 根目录，阅读页资源在 `reader/` 子目录（`project.yml` 里直接引用 `Sources/` 下的同一份文件，不复制）。库在 App 沙盒 `Application Support/Verso/rss.db`（`PhoneEnvironment`）。
 - **单个 View 的 `body` 不超过 50 行**，复杂分支拆子视图；数据映射在 Store 里预先算好（行视图只接收值类型、实现 `Equatable`），避免「编译器无法在合理时间内检查类型」。
 - **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
@@ -94,3 +99,10 @@
 43. **SwiftPM 把二进制里的 SDK 版本写成和最低系统版本相同**（`vtool -show-build` 显示 `minos 14.0 / sdk 14.0`）。新系统按 SDK 版本决定兼容行为，sdk 14 的 App 在 macOS 26+ 上会按旧 SDK 模式运行（例如不用新外观）。`assemble-app.sh` 用 `vtool -set-build-version` 把 sdk 改回 `xcrun --show-sdk-version`，minos 取自 `Info.plist` 的 `LSMinimumSystemVersion`。改最低系统时 `Package.swift` 和 `Info.plist` 两处要一起改。
 44. **最低系统是 macOS 14**：编译器只检查 API 可用性，**不检查 SF Symbol 名字和阅读页的 CSS/JS**。新加图标时用 `/System/Library/CoreServices/CoreGlyphs.bundle/Contents/Resources/name_availability.plist` 查它从哪个系统开始有；阅读页要能在 Safari 17 的 WebKit 上跑（`scrollbar-width` 这类要留 `::-webkit-scrollbar` 回退）。
 
+## 踩过的坑（iOS）
+
+45. **XcodeGen 按目标名找测试宿主**：`TEST_HOST` 是 `<目标名>.app/<目标名>`，所以 `PRODUCT_NAME` 必须和目标名一样（`VersoPhone`），桌面上显示的名字用 `INFOPLIST_KEY_CFBundleDisplayName: Verso`。改了 `PRODUCT_NAME` 会报「Could not find test host」。
+46. **Xcode 27 不带 `Simulator.app`**（`open -a Simulator` 找不到）：`make ios-run` 只用 `xcrun simctl` 在后台启动；要看画面用 Claude 的 iOS 模拟器面板或截图（`xcrun simctl io <设备> screenshot x.png`）。
+47. **`xcodebuild … -quiet test` 不打印测试结果**：`make ios-test` 不加 `-quiet`，只过滤出 ✔/✘ 和结论行（`set -o pipefail` 保住退出码）。
+48. **并行会话共用模拟器会互相覆盖**：同一台模拟器上同一个 Bundle ID 只能装一份，各会话用 `IOS_SIM=<另一台的名字或 UDID>`（`xcrun simctl list devices available`）。
+49. 五个核心模块不改代码就能为 iOS 编译（`Security` 钥匙串、JavaScriptCore、GRDB 在 iOS 上都有）；钥匙串 service 仍是 `local.verso.reader`，iOS 上每个 App 的钥匙串天然隔离，不会读到 Mac 的 Key。

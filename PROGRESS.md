@@ -1388,3 +1388,14 @@ macos/Scripts/s5-perf-check.sh
 - **撤销与空卡撤销的竞态**：空卡撤销排进 `leavingTask`；同一次升级只撤一次（`revertedUpgrades`）；只清自己那次的撤销（`upgradeUndoCardId`）；「← 回到摘录」等 `leavingTask` 再重读列表。
 - **撤销时作废回到摘录后打的想法**：取消 `noteSaver`、等在写的写完，再放回原想法并同步草稿。
 - **测试**：`UpgradeToCardTests` +6；`make test` 211 条全过；`smoke-notes` / `smoke-cards` / `smoke-p3` 通过。
+
+## 手机端 M0 · iOS 工程地基（2026-12-18）
+
+分支 `claude/ios-m0-foundation-1c60c2`。Xcode 27.2，iOS 27.2 模拟器（iPhone 18 Pro）。
+
+- **M0-01**：`Package.swift` 加 `.iOS(.v17)` 和 `VersoModels / VersoStorage / VersoDOM / VersoFeeds / VersoTranslation` 五个 library product。五个模块**不用改代码**就能为 iOS 模拟器编译（`xcodebuild -scheme VersoFeeds|VersoTranslation -destination 'generic/platform=iOS Simulator'` 成功）；Mac 版 `make build`、`make test`（211 条）照样通过。
+- **M0-02**：`ios/project.yml`（XcodeGen，用户同意后 `brew install xcodegen` 2.49.1；生成的 `.xcodeproj` 按 `.gitignore` 不入库）。App 目标 `VersoPhone`（显示名 Verso，Bundle ID `local.verso.reader.ios`，Debug 为 `.dev`），模拟器 ad-hoc 签名，不配 iCloud。`dom-worker.js` 和 `reader/` 直接引用 `Sources/` 下的文件拷进 bundle。`PhoneEnvironment` 在沙盒 `Application Support/Verso/rss.db` 打开库并装配 FeedsKit / 设置 / 翻译 / 用量 / 笔记服务。骨架：`Route` 枚举 + `Router`，订阅源页（根）→ 文章列表 → 阅读页，另有笔记列表、设置，各为占位 View。
+- **M0-03**：`make ios-project / ios-build / ios-test / ios-run`。`make ios-test` 3 条（资源在 bundle 里、库能打开且服务齐全、路由 push/pop）通过。
+- **验收**：在 iOS 27.2 模拟器上编译、安装、启动，无启动错误横幅；订阅 → 未读 → 文章 #1 → 返回 → 笔记 → 摘录（阅读页显示「文章 #1，摘录 #1」）→ 返回 → 设置，逐页截图 / 无障碍树确认。
+- **给 M1/M2/M3 的分工**：见 `ios/VersoPhone/App/Route.swift` 的注释；M1 改 `Feeds/` 和 `Settings/SubscriptionSettingsSection.swift`，M2 改 `Articles/`，M3 改 `Reader/` 和 `Settings/TranslationSettingsSection.swift`，M4 改 `Notes/`。`App/` 下的文件（路由、环境、RootView）要改时在说明里写清楚，避免并行冲突。
+
