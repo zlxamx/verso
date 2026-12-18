@@ -30,6 +30,8 @@ final class ReaderExcerptStore {
   private(set) var busy = false
 
   @ObservationIgnored private var saveTask: Task<Void, Never>?
+  /// 串行写库任务：自动保存与「完成」/切换高亮的 flush 共用同一条写链，避免乱序覆盖
+  @ObservationIgnored private var writeTask: Task<Void, Never>?
   /// 还没存的想法：哪条摘录、什么内容
   @ObservationIgnored private var pending: (id: Int64, text: String)?
   @ObservationIgnored private var loadSeq = 0
@@ -51,11 +53,6 @@ final class ReaderExcerptStore {
     if reader.selection != nil { return .selection }
     if let h = highlight, reader.clickedHighlight?.excerptId == h.id { return .highlight(h) }
     return nil
-  }
-
-  var isEditingSheet: Bool {
-    get { editing != nil }
-    set { if !newValue, editing != nil { finishThought() } }
   }
 
   // MARK: - 点已有高亮
@@ -87,8 +84,9 @@ final class ReaderExcerptStore {
     if reader.selection != nil {
       _ = await createFromSelection(color: c)
     } else if let h = highlight {
+      guard !busy else { return }
       if h.color != c {
-        await perform { s throws(VersoError) in _ = try await s.updateExcerpt(h.id, ExcerptPatch(color: c)) }
+        guard await perform({ s throws(VersoError) in _ = try await s.updateExcerpt(h.id, ExcerptPatch(color: c)) }) else { return }
       }
       closeHighlight()
       await reader.refreshHighlights()
@@ -148,8 +146,8 @@ final class ReaderExcerptStore {
   /// 输入框变了：停顿后自动保存
   func thoughtEdited(_ text: String) {
     guard let e = editing else { return }
-    // 改回已保存的内容：不用存
-    guard text != e.note else {
+    // 改回已保存的内容：不用存（有保存正在写时不算，库里马上就是那次写的内容）
+    guard text != e.note || writeTask != nil else {
       saveTask?.cancel()
       pending = nil
       return
@@ -164,7 +162,7 @@ final class ReaderExcerptStore {
     }
   }
 
-  /// 立即存掉排队的想法
+  /// 立即存掉排队的想法，并等正在进行的写入完成
   func flushThought() async {
     saveTask?.cancel()
     saveTask = nil
@@ -172,16 +170,34 @@ final class ReaderExcerptStore {
   }
 
   private func saveNote() async {
-    guard let (id, text) = pending, let service else { return }
-    pending = nil
-    let note = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
-    do throws(VersoError) {
-      let e = try await service.updateExcerpt(id, ExcerptPatch(note: note))
-      if editing?.id == id { editing = e }
-      if highlight?.id == id { highlight = e }
-      await reader.refreshHighlights()
-    } catch {
-      errorMessage = error.message
+    while let existing = writeTask {
+      await existing.value
+      if pending == nil { return }
+    }
+    guard pending != nil else { return }
+    let task = Task { [weak self] () -> Void in
+      await self?.drainPendingNotes()
+    }
+    writeTask = task
+    await task.value
+  }
+
+  private func drainPendingNotes() async {
+    defer { writeTask = nil }
+    guard let service else { return }
+    while let (id, text) = pending {
+      pending = nil
+      let note = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
+      do throws(VersoError) {
+        let e = try await service.updateExcerpt(id, ExcerptPatch(note: note))
+        if editing?.id == id { editing = e }
+        if highlight?.id == id { highlight = e }
+        await reader.refreshHighlights()
+      } catch {
+        if pending == nil { pending = (id, text) }
+        errorMessage = error.message
+        break
+      }
     }
   }
 
@@ -189,6 +205,7 @@ final class ReaderExcerptStore {
   func finishThought() {
     editing = nil
     closeHighlight()
+    guard pending != nil || saveTask != nil || writeTask != nil else { return }
     Task { await flushThought() }
   }
 
@@ -196,7 +213,7 @@ final class ReaderExcerptStore {
 
   /// 摘录栏的「删除」：有想法 / 已挂进卡片的先确认，纯高亮直接删
   func requestDelete() async {
-    guard let h = highlight else { return }
+    guard let h = highlight, !busy else { return }
     if Self.needsConfirm(h) {
       confirmingDelete = h
     } else {
@@ -215,17 +232,22 @@ final class ReaderExcerptStore {
   }
 
   private func delete(_ e: Excerpt) async {
-    await perform { s throws(VersoError) in try await s.deleteExcerpt(e.id) }
+    guard await perform({ s throws(VersoError) in try await s.deleteExcerpt(e.id) }) else { return }
     if highlight?.id == e.id { closeHighlight() }
     await reader.refreshHighlights()
   }
 
-  private func perform(_ op: (any NoteService) async throws(VersoError) -> Void) async {
-    guard let service else { return }
+  @discardableResult
+  private func perform(_ op: (any NoteService) async throws(VersoError) -> Void) async -> Bool {
+    guard let service, !busy else { return false }
+    busy = true
+    defer { busy = false }
     do throws(VersoError) {
       try await op(service)
+      return true
     } catch {
       errorMessage = error.message
+      return false
     }
   }
 }

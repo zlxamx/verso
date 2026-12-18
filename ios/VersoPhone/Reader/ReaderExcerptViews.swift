@@ -19,10 +19,10 @@ struct ExcerptOverlay: View {
           ThoughtPreviewCard(note: e.note, action: excerpts.editHighlightThought)
         }
         ExcerptBar(excerpts: excerpts, bar: bar)
-          .padding(.horizontal, 12)
+          .padding(.horizontal, 10)
           .frame(height: 56)
           .modifier(BarBackground())
-          .padding(.horizontal, 16)
+          .padding(.horizontal, 12)
           .padding(.bottom, 4)
       }
       .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -52,19 +52,21 @@ struct ExcerptBar: View {
   }
 
   var body: some View {
-    HStack(spacing: 4) {
+    HStack(spacing: 2) {
       ForEach(HighlightColor.allCases, id: \.self) { c in
         ColorDot(color: c, selected: current?.color == c, dark: scheme == .dark) {
           Task { await excerpts.pickColor(c) }
         }
       }
-      Divider().frame(height: 24).padding(.horizontal, 6)
+      Divider().frame(height: 24).padding(.horizontal, 4)
       Button {
         Task { await excerpts.openThought() }
       } label: {
         Label(current?.hasThought == true ? "改想法" : "记想法", systemImage: "pencil")
           .font(.system(size: 15, weight: .semibold))
-          .padding(.horizontal, 14)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+          .padding(.horizontal, 12)
           .frame(height: 38)
           .background(Capsule().fill(Color.accentColor))
           .foregroundStyle(.white)
@@ -73,8 +75,10 @@ struct ExcerptBar: View {
       if current != nil {
         Spacer(minLength: 0)
         Button("删除", role: .destructive) { Task { await excerpts.requestDelete() } }
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
           .foregroundStyle(.red)
-          .padding(.horizontal, 6)
+          .padding(.horizontal, 4)
       }
     }
     .disabled(excerpts.busy)
@@ -98,7 +102,7 @@ private struct ColorDot: View {
         .frame(width: 22, height: 22)
         .padding(3)
         .overlay(Circle().strokeBorder(selected ? fill : .clear, lineWidth: 2))
-        .frame(width: 40, height: 44)
+        .frame(width: 34, height: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -199,11 +203,19 @@ private struct QuoteBlock: View {
   }
 }
 
-/// 删除确认（「删除这条摘录？」「写过的想法会一起删除。」）与出错提示；阅读页、笔记列表共用文案
+/// 删除确认与出错提示；阅读页、笔记列表共用文案（按是否有想法 / 是否已关联卡片区分）
 struct ExcerptDeleteConfirm: ViewModifier {
   @Binding var target: Excerpt?
   /// 收到的是弹框时的那条（点按钮时 target 已被系统置回 nil）
   let confirm: (Excerpt) -> Void
+
+  static func message(for e: Excerpt) -> String {
+    switch (e.hasThought, !e.cards.isEmpty) {
+    case (true, true): "写过的想法会一起删除，所在卡片里也会去掉它。"
+    case (false, true): "这条摘录已关联卡片，删除后所在卡片里也会去掉它。"
+    default: "写过的想法会一起删除。"
+    }
+  }
 
   func body(content: Content) -> some View {
     content.alert(
@@ -211,8 +223,8 @@ struct ExcerptDeleteConfirm: ViewModifier {
     ) { e in
       Button("取消", role: .cancel) {}
       Button("删除", role: .destructive) { confirm(e) }
-    } message: { _ in
-      Text("写过的想法会一起删除。")
+    } message: { e in
+      Text(Self.message(for: e))
     }
   }
 }
@@ -230,8 +242,14 @@ struct ExcerptDialogs: ViewModifier {
       } message: {
         Text(excerpts.errorMessage ?? "")
       }
-      .sheet(isPresented: $excerpts.isEditingSheet) {
-        if let e = excerpts.editing { ThoughtSheet(excerpts: excerpts, excerpt: e) }
+      .sheet(
+        item: Binding(
+          get: { excerpts.editing },
+          set: { if $0 == nil, excerpts.editing != nil { excerpts.finishThought() } }
+        ),
+        onDismiss: { excerpts.finishThought() }
+      ) { e in
+        ThoughtSheet(excerpts: excerpts, excerpt: e)
       }
       .onChange(of: excerpts.reader.clickedHighlight?.excerptId) { _, _ in
         let click = excerpts.reader.clickedHighlight

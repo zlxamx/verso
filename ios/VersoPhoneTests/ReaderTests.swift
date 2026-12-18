@@ -2,6 +2,7 @@
 // ReaderStore 用假服务验证模式切换与自动翻译、没 Key 的横幅。
 import Foundation
 import Testing
+import UIKit
 import VersoModels
 import WebKit
 @testable import VersoPhone
@@ -184,6 +185,59 @@ struct ReaderWebTests {
     #expect(got?.endOffset == 4)
     #expect(got?.quoteSide == .original)
   }
+
+  @Test func bridgeWaitUntilReadyReturnsFalseOnInvalidateAndDidFail() async {
+    let b1 = ReaderBridge()
+    let w1 = Task { await b1.waitUntilReady() }
+    for _ in 0..<100 where !b1.hasReadyWaiters && !b1.isReady { await Task.yield() }
+    b1.invalidate()
+    #expect(await w1.value == false)
+
+    let b2 = ReaderBridge()
+    let w2 = Task { await b2.waitUntilReady() }
+    for _ in 0..<100 where !b2.hasReadyWaiters && !b2.isReady { await Task.yield() }
+    b2.webView(b2.webView, didFailProvisionalNavigation: nil, withError: URLError(.cannotLoadFromNetwork))
+    #expect(await w2.value == false)
+  }
+
+  @Test func processTerminationReplaysContentBlocksInsetsAndHighlightsWithoutRemarkingRead() async {
+    let articles = FakeArticles()
+    let translation = FakeTranslation()
+    let notes = FakeNotes()
+    _ = await notes.seed(note: "", quote: "highlight")
+    let store = ReaderStore(
+      articleId: 1,
+      services: .init(
+        articles: articles, translation: translation, blockHashes: { _ in ["b0": "h0", "b1": "h1", "b2": "h2"] }, notes: notes))
+    await store.load(markRead: true)
+    #expect(await articles.readCalls == [[1]])
+    await store.bridge.setInsets(top: 100, bottom: 130)
+    store.receive(.translationBlock(articleId: 1, blockId: "b1", block: BlockView(status: .done, html: "恢复后的译文")))
+    // 在旧上下文打标记，确认后续确实经历了重新加载
+    _ = await js(store.bridge, "window.__versoBeforeTerminate = true; return true;")
+
+    // 模拟 WebContent 进程被系统回收
+    store.bridge.webViewWebContentProcessDidTerminate(store.bridge.webView)
+    var recovered = false
+    for _ in 0..<80 {
+      let r = await js(
+        store.bridge,
+        """
+        var fresh = window.__versoBeforeTerminate !== true;
+        var a = document.getElementById('verso-article');
+        var top = document.documentElement.style.getPropertyValue('--phone-top');
+        var hl = document.querySelector('mark[data-excerpt-id]');
+        return [fresh, a ? a.textContent.includes('恢复后的译文') : false, top, hl != null];
+        """) as? [Any]
+      if (r?[0] as? Bool) == true, (r?[1] as? Bool) == true, (r?[2] as? String) == "100px", (r?[3] as? Bool) == true {
+        recovered = true
+        break
+      }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(recovered)
+    #expect(await articles.readCalls == [[1]])
+  }
 }
 
 // MARK: - ReaderStore（假服务）
@@ -266,6 +320,109 @@ struct ReaderStoreTests {
     #expect(s.status == .running)
     #expect(s.counts.done == 1)
   }
+
+  @Test func leavingBeforeLoadCompletesDoesNotStartTranslation() async {
+    let articles = FakeArticles()
+    await articles.setHoldGet(true)
+    let translation = FakeTranslation()
+    let s = store(translation, articles: articles)
+    s.start()
+    for _ in 0..<100 where !(await articles.hasGetWaiter) { await Task.yield() }
+    s.leave()
+    await articles.releaseGet()
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(await translation.starts.isEmpty)
+  }
+
+  @Test func balanceBannerResumesAfterSettings() async {
+    let t = FakeTranslation(startError: VersoError(.balance, "余额不足"))
+    let s = store(t)
+    await s.load(markRead: false)
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(s.banner?.code == .balance)
+    await t.setStartError(nil)
+    s.resumeAfterSettings()
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(s.banner == nil)
+    #expect(await t.starts.count == 2)
+  }
+
+  @Test func disallowedSchemesAreBlockedForLinksImagesAndAudio() async {
+    #expect(ReaderStore.isAllowedHTTPURL(URL(string: "https://example.com/a")!))
+    #expect(ReaderStore.isAllowedHTTPURL(URL(string: "http://example.com/a")!))
+    #expect(!ReaderStore.isAllowedHTTPURL(URL(string: "tel:12345")!))
+    #expect(!ReaderStore.isAllowedHTTPURL(URL(string: "javascript:alert(1)")!))
+
+    let s = store(FakeTranslation())
+    var opened: [URL] = []
+    s.openURL = { opened.append($0) }
+    s.handle(.openLink(URL(string: "tel:12345")!))
+    s.handle(.openImage(src: "tel:12345", srcset: "", linkHref: nil))
+    s.handle(.openImage(src: "https://example.com/pic.png", srcset: "facetime://bad 2x", linkHref: nil))
+    #expect(opened.isEmpty)
+    s.handle(.openImage(src: "https://example.com/pic.png", srcset: "", linkHref: nil))
+    #expect(opened == [URL(string: "https://example.com/pic.png")!])
+  }
+
+  @Test func updateSettingsRollsBackOnError() async {
+    let s = ReaderStore(
+      articleId: 1,
+      services: .init(articles: FakeArticles(), translation: FakeTranslation(), settings: FailingSettingsService()))
+    let originalFont = s.settings.readerFont
+    s.updateSettings { $0.readerFont = .serif }
+    for _ in 0..<100 where s.notice == nil { await Task.yield() }
+    #expect(s.settings.readerFont == originalFont)
+    #expect(s.notice == "设置写入失败")
+  }
+
+  @Test func stackIndexDistinguishesDuplicateReaderRoutes() {
+    let outerPath: [Route] = [.articles(.all), .reader(articleId: 1, excerptId: nil)]
+    let outerIdx = ReaderScreen.stackIndex(in: outerPath, articleId: 1)
+    #expect(outerIdx == 1)
+
+    let nestedPath: [Route] = [.articles(.all), .reader(articleId: 1, excerptId: nil), .articles(.feed(5)), .reader(articleId: 1, excerptId: nil)]
+    let innerIdx = ReaderScreen.stackIndex(in: nestedPath, articleId: 1)
+    #expect(innerIdx == 3)
+
+    // 被设置页盖住：仍在栈中
+    #expect(ReaderScreen.isStillInStack(path: nestedPath + [.settings], stackIndex: innerIdx, articleId: 1))
+
+    // 弹出内层阅读页：内层应离开，外层仍在栈中
+    let afterPopInner: [Route] = [.articles(.all), .reader(articleId: 1, excerptId: nil), .articles(.feed(5))]
+    #expect(!ReaderScreen.isStillInStack(path: afterPopInner, stackIndex: innerIdx, articleId: 1))
+    #expect(ReaderScreen.isStillInStack(path: afterPopInner, stackIndex: outerIdx, articleId: 1))
+  }
+
+  @Test func popGestureRegistryPreservesOriginalDelegateAcrossOverlappingReaders() {
+    let nav = UINavigationController(rootViewController: UIViewController())
+    _ = nav.view
+    guard let gesture = nav.interactivePopGestureRecognizer else {
+      Issue.record("缺少 interactivePopGestureRecognizer")
+      return
+    }
+    let original = gesture.delegate
+    let registry = PopGestureRegistry()
+    let objA = NSObject()
+    let objB = NSObject()
+    let ownerA = ObjectIdentifier(objA)
+    let ownerB = ObjectIdentifier(objB)
+    let navKey = ObjectIdentifier(nav)
+
+    registry.attach(owner: ownerA, nav: nav)
+    let installed = gesture.delegate
+    #expect(installed is PopGestureDelegate)
+    registry.attach(owner: ownerB, nav: nav)
+    #expect(gesture.delegate === installed)
+    registry.detach(owner: ownerA, navKey: navKey)
+    #expect(gesture.delegate === installed)
+    registry.detach(owner: ownerB, navKey: navKey)
+    #expect(gesture.delegate === original)
+
+    let popDelegate = PopGestureDelegate(nav: nav)
+    #expect(!popDelegate.gestureRecognizerShouldBegin(gesture))
+    nav.pushViewController(UIViewController(), animated: false)
+    #expect(popDelegate.gestureRecognizerShouldBegin(gesture))
+  }
 }
 
 // MARK: - 假服务
@@ -299,6 +456,16 @@ actor FakeTranslation: TranslationService {
 
 actor FakeArticles: ArticleService {
   private(set) var readCalls: [[Int64]] = []
+  private var holdGet = false
+  private var getWaiter: CheckedContinuation<Void, Never>?
+
+  var hasGetWaiter: Bool { getWaiter != nil }
+  func setHoldGet(_ on: Bool) { holdGet = on }
+  func releaseGet() {
+    holdGet = false
+    getWaiter?.resume()
+    getWaiter = nil
+  }
 
   static func article(words: Int = 500) -> Article {
     Article(
@@ -309,7 +476,12 @@ actor FakeArticles: ArticleService {
   }
 
   func list(_ query: ListQuery) async throws(VersoError) -> Page<ArticleListItem> { Page(items: [], nextCursor: nil) }
-  func get(_ id: Int64) async throws(VersoError) -> Article { Self.article() }
+  func get(_ id: Int64) async throws(VersoError) -> Article {
+    if holdGet {
+      await withCheckedContinuation { getWaiter = $0 }
+    }
+    return Self.article()
+  }
   func markRead(_ ids: [Int64], _ read: Bool) async throws(VersoError) { readCalls.append(ids) }
   func markAllRead(_ scope: Scope) async throws(VersoError) -> (count: Int, undoToken: String) { (0, "") }
   func undo(_ token: String) async throws(VersoError) {}
@@ -317,4 +489,16 @@ actor FakeArticles: ArticleService {
   func fetchFullText(_ id: Int64) async throws(VersoError) -> Article { Self.article() }
   func recordOpen(_ id: Int64) async throws(VersoError) {}
   func readingScores(days: Int) async throws(VersoError) -> [Int64: Int] { [:] }
+}
+
+private actor FailingSettingsService: SettingsService {
+  func get() async throws(VersoError) -> (VersoModels.Settings, ApiKeyStatus) {
+    (VersoModels.Settings(), ApiKeyStatus(configured: false, masked: nil))
+  }
+  func update(_ edit: @Sendable (inout VersoModels.Settings) -> Void) async throws(VersoError) -> VersoModels.Settings {
+    throw VersoError(.validation, "设置写入失败")
+  }
+  nonisolated func observe() -> AsyncStream<VersoModels.Settings> { AsyncStream { _ in } }
+  func setApiKey(_ key: String) async throws(VersoError) -> ApiKeyStatus { ApiKeyStatus(configured: false, masked: nil) }
+  func clearApiKey() async throws(VersoError) -> ApiKeyStatus { ApiKeyStatus(configured: false, masked: nil) }
 }

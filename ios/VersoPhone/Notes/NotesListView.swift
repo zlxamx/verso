@@ -12,7 +12,7 @@ struct NotesListView: View {
       if let store {
         NotesListScreen(store: store)
       } else {
-        Color(uiColor: .systemBackground)
+        List {}.listStyle(.plain)
       }
     }
     .navigationTitle("笔记")

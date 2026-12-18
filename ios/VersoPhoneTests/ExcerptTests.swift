@@ -164,6 +164,74 @@ struct ReaderExcerptStoreTests {
     r.handle(.selectionChanged(Self.selection()))
     #expect(r.clickedHighlight == nil)  // 新选区收起
   }
+
+  @Test func failedThoughtSaveRetainsPendingAndRetriesOnFinish() async {
+    let notes = FakeNotes()
+    let (r, x, _) = await make(notes)
+    r.handle(.selectionChanged(Self.selection()))
+    await x.openThought()
+    await notes.setFailNextUpdate(VersoError(.internal, "写库失败"))
+    x.thought = "不能丢的想法"
+    x.thoughtEdited(x.thought)
+    await x.flushThought()
+    #expect(x.errorMessage == "写库失败")
+    #expect(await notes.all[0].note.isEmpty)
+    // 错误解除后点击「完成」会重试并写库成功
+    x.finishThought()
+    for _ in 0..<100 where await notes.all[0].note != "不能丢的想法" { await Task.yield() }
+    #expect(await notes.all[0].note == "不能丢的想法")
+  }
+
+  @Test func autosaveAndFinishSerializeWritesWithoutOverwritingNewerText() async {
+    let notes = FakeNotes()
+    let (r, x, _) = await make(notes)
+    r.handle(.selectionChanged(Self.selection()))
+    await x.openThought()
+    await notes.setHoldUpdates(true)
+    x.thought = "旧版本"
+    x.thoughtEdited(x.thought)
+    let firstFlush = Task { await x.flushThought() }
+    for _ in 0..<100 where await notes.heldUpdateCount == 0 { await Task.yield() }
+    // 第一次写库尚未返回时继续修改并点「完成」
+    x.thought = "新版本"
+    x.thoughtEdited(x.thought)
+    x.finishThought()
+    for _ in 0..<10 { await Task.yield() }
+    // 串行写库：同一时刻只有一个 updateExcerpt 在途
+    #expect(await notes.heldUpdateCount == 1)
+    await notes.setHoldUpdates(false)
+    await notes.releaseAllUpdates()
+    await firstFlush.value
+    for _ in 0..<100 where await notes.all[0].note != "新版本" { await Task.yield() }
+    #expect(await notes.updatedNotes == ["旧版本", "新版本"])
+    #expect(await notes.all[0].note == "新版本")
+  }
+
+  @Test func recolorFailureKeepsBarOpenAndDeleteConfirmDistinguishesCards() async {
+    let notes = FakeNotes()
+    let id = await notes.seed(note: "", color: .yellow)
+    let (r, x, _) = await make(notes)
+    r.handle(.highlightClicked(excerptId: id, rect: Self.rect))
+    await x.highlightChanged(r.clickedHighlight)
+    await notes.setFailNextUpdate(VersoError(.internal, "改色失败"))
+    await x.pickColor(.blue)
+    #expect(x.errorMessage == "改色失败")
+    // 改色失败时不收起摘录栏
+    #expect(x.bar != nil)
+    #expect(r.clickedHighlight?.excerptId == id)
+
+    let card = CardRef(id: 10, title: "概念卡")
+    let thoughtOnlyId = await notes.seed(note: "有想法")
+    let cardsOnlyId = await notes.seed(note: "", cards: [card])
+    let bothId = await notes.seed(note: "有想法", cards: [card])
+    let all = await notes.all
+    let thoughtOnly = all.first { $0.id == thoughtOnlyId }!
+    let cardsOnly = all.first { $0.id == cardsOnlyId }!
+    let both = all.first { $0.id == bothId }!
+    #expect(ExcerptDeleteConfirm.message(for: thoughtOnly) == "写过的想法会一起删除。")
+    #expect(ExcerptDeleteConfirm.message(for: cardsOnly) == "这条摘录已关联卡片，删除后所在卡片里也会去掉它。")
+    #expect(ExcerptDeleteConfirm.message(for: both) == "写过的想法会一起删除，所在卡片里也会去掉它。")
+  }
 }
 
 // MARK: - 笔记列表
@@ -216,6 +284,33 @@ struct NotesListStoreTests {
     #expect(NoteTimeText.relative(now - 5 * 60_000, now: now) == "5 分钟前")
     #expect(NoteTimeText.relative(now - 3 * 86_400_000, now: now) == "3 天前")
   }
+
+  @Test func observeSkipsInitialEmissionAndErrorMarksLoaded() async {
+    let notes = FakeNotes()
+    _ = await notes.seed(note: "一条想法")
+    let s = NotesListStore(service: notes)
+    // 订阅推送首次初始值时跳过，不重复查库
+    let obs = Task { await s.observe() }
+    for _ in 0..<100 where !(await notes.hasObserver) { await Task.yield() }
+    await notes.emitTotals()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(await notes.searchCount == 0)
+    // 后续变更才触发重读
+    await notes.emitTotals()
+    for _ in 0..<100 where await notes.searchCount == 0 { await Task.yield() }
+    #expect(await notes.searchCount == 1)
+    #expect(s.rows.count == 1)
+    obs.cancel()
+    await obs.value
+
+    // 查库出错时也置 loaded = true 并记录错误
+    let failing = FakeNotes()
+    await failing.setFailNextSearch(VersoError(.internal, "查询失败"))
+    let s2 = NotesListStore(service: failing)
+    await s2.reload()
+    #expect(s2.loaded)
+    #expect(s2.errorMessage == "查询失败")
+  }
 }
 
 // MARK: - 真 WKWebView：嵌套的译文侧高亮
@@ -261,15 +356,49 @@ struct ExcerptWebTests {
 actor FakeNotes: NoteService {
   private(set) var all: [Excerpt] = []
   private(set) var lastQuery: String?
+  private(set) var searchCount = 0
+  private(set) var updatedNotes: [String] = []
   private var nextId: Int64 = 1
+  private var failNextUpdate: VersoError?
+  private var failNextSearch: VersoError?
+  private var holdUpdates = false
+  private var updateWaiters: [CheckedContinuation<Void, Never>] = []
+  private var observerContinuation: AsyncStream<NoteTotals>.Continuation?
+
+  var heldUpdateCount: Int { updateWaiters.count }
+  var hasObserver: Bool { observerContinuation != nil }
+
+  func setFailNextUpdate(_ e: VersoError?) { failNextUpdate = e }
+  func setFailNextSearch(_ e: VersoError?) { failNextSearch = e }
+  func setHoldUpdates(_ on: Bool) { holdUpdates = on }
+
+  func releaseAllUpdates() {
+    let waiters = updateWaiters
+    updateWaiters.removeAll()
+    for w in waiters { w.resume() }
+  }
+
+  func emitTotals() {
+    observerContinuation?.yield(NoteTotals(cards: 0, excerpts: all.count))
+  }
+
+  private func registerObserver(_ c: AsyncStream<NoteTotals>.Continuation) {
+    observerContinuation = c
+  }
+
+  private func clearObserver() {
+    observerContinuation = nil
+  }
 
   func seed(
-    note: String, color: HighlightColor = .yellow, quote: String = "highlight", translated: String? = nil, side: QuoteSide = .original
+    note: String, color: HighlightColor = .yellow, quote: String = "highlight", translated: String? = nil, side: QuoteSide = .original,
+    cards: [CardRef] = []
   ) -> Int64 {
-    let e = make(
+    var e = make(
       NewExcerpt(
         articleId: 1, anchor: ExcerptAnchor(quoteText: quote, startBlockHash: "h1", side: side), quoteTranslated: translated, note: note,
         color: color))
+    e.cards = cards
     all.append(e)
     return e.id
   }
@@ -294,8 +423,18 @@ actor FakeNotes: NoteService {
     return e
   }
   func updateExcerpt(_ id: Int64, _ patch: ExcerptPatch) async throws(VersoError) -> Excerpt {
+    if holdUpdates {
+      await withCheckedContinuation { updateWaiters.append($0) }
+    }
+    if let err = failNextUpdate {
+      failNextUpdate = nil
+      throw err
+    }
     let i = try find(id)
-    if let n = patch.note { all[i].note = n }
+    if let n = patch.note {
+      all[i].note = n
+      updatedNotes.append(n)
+    }
     if let c = patch.color { all[i].color = c }
     if let s = patch.status { all[i].status = s }
     return all[i]
@@ -305,6 +444,11 @@ actor FakeNotes: NoteService {
   func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt] { all.filter { $0.articleId == articleId } }
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt] { all }
   func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit] {
+    searchCount += 1
+    if let err = failNextSearch {
+      failNextSearch = nil
+      throw err
+    }
     lastQuery = query
     let words = query.split(separator: " ").map(String.init)
     return all.reversed().filter { e in
@@ -312,7 +456,12 @@ actor FakeNotes: NoteService {
     }.map(NoteSearchHit.excerpt)
   }
   func totals() async throws(VersoError) -> NoteTotals { NoteTotals(cards: 0, excerpts: all.count) }
-  nonisolated func observe() -> AsyncStream<NoteTotals> { AsyncStream { _ in } }
+  nonisolated func observe() -> AsyncStream<NoteTotals> {
+    AsyncStream { c in
+      c.onTermination = { _ in Task { await self.clearObserver() } }
+      Task { await self.registerObserver(c) }
+    }
+  }
 
   // 卡片：手机第一版不用
   func createCard(title: String, body: String, excerptId: Int64?) async throws(VersoError) -> Card { throw Self.unused }

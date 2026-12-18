@@ -86,6 +86,8 @@ final class ReaderStore {
   var confirmLong = false
   var confirmRetranslate = false
   @ObservationIgnored private var blocks: [String: BlockView] = [:]
+  @ObservationIgnored private var segmentedHtml: String?
+  @ObservationIgnored private var titleZh: String?
   /// 第一段译文上屏的段落 id（测试核对用）
   @ObservationIgnored private(set) var firstDoneBlockId: String?
 
@@ -127,6 +129,11 @@ final class ReaderStore {
   @ObservationIgnored var openFeed: ((Int64) -> Void)?
 
   @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+  @ObservationIgnored private var started = false
+  /// 离开阅读页后置 true：挂起中的加载 / 翻译 / 抓全文返回后不再继续
+  @ObservationIgnored private var isLeft = false
+  /// 已向翻译服务发起过 start，尚未收到结束状态前离开时也要补发 stop
+  @ObservationIgnored private var translationRequested = false
   /// 被用户标为未读后，这次打开期间不再自动标已读
   @ObservationIgnored private var keptUnread = false
 
@@ -137,6 +144,7 @@ final class ReaderStore {
     pendingRevealExcerpt = excerptId
     self.bridge.onMessage = { [weak self] in self?.handle($0) }
     self.bridge.onScroll = { [weak self] y, user in self?.scrolled(y: y, userDriven: user) }
+    self.bridge.onProcessTerminated = { [weak self] in self?.recoverAfterProcessTermination() }
   }
 
   convenience init(articleId: Int64, excerptId: Int64?, env: PhoneEnvironment) {
@@ -155,38 +163,48 @@ final class ReaderStore {
 
   /// 界面出现时调用一次：订阅翻译事件和设置，打开文章
   func start() {
-    guard tasks.isEmpty else { return }
+    guard !started, !isLeft else { return }
+    started = true
     if let events = svc.events {
       let stream = events.stream()
       tasks.append(Task { [weak self] in
         for await e in stream {
-          guard let self else { return }
+          guard let self, !self.isLeft else { return }
           self.receive(e)
         }
       })
     }
     if let s = svc.settings {
       tasks.append(Task { [weak self] in
-        if let (v, _) = try? await s.get() { self?.applySettings(v) }
-        for await v in s.observe() { self?.applySettings(v) }
+        if let (v, _) = try? await s.get() {
+          guard let self, !self.isLeft else { return }
+          self.applySettings(v)
+        }
+        for await v in s.observe() {
+          guard let self, !self.isLeft else { return }
+          self.applySettings(v)
+        }
       })
     }
-    tasks.append(Task { await self.load(markRead: true) })
+    tasks.append(Task { [weak self] in await self?.load(markRead: true) })
   }
 
   /// 离开阅读页（从导航栈移除）：正在翻译就停下，已翻好的段落保留；停掉订阅
   func leave() {
-    if status == .running, let t = svc.translation {
+    isLeft = true
+    if (status == .running || translationRequested), let t = svc.translation {
       let id = articleId
       Task { await t.stop(id) }
     }
+    translationRequested = false
     tasks.forEach { $0.cancel() }
     tasks.removeAll()
+    bridge.invalidate()
   }
 
-  /// 从设置页回来：之前因为没 Key 停下的，接着翻
+  /// 从设置页回来：之前因为没 Key / 验证失败 / 余额不足停下的，接着翻
   func resumeAfterSettings() {
-    guard banner?.code == .noKey || banner?.code == .auth else { return }
+    guard let code = banner?.code, [.noKey, .auth, .balance].contains(code) else { return }
     banner = nil
     autoTranslateIfNeeded()
   }
@@ -194,20 +212,28 @@ final class ReaderStore {
   // MARK: - 打开
 
   func load(markRead: Bool) async {
+    guard !Task.isCancelled, !isLeft else { return }
     guard let articles = svc.articles, let translation = svc.translation else {
       error = "服务没有准备好"
       return
     }
     do throws(VersoError) {
       var a = try await articles.get(articleId)
+      guard !Task.isCancelled, !isLeft else { return }
       let v = try await translation.view(articleId)
+      guard !Task.isCancelled, !isLeft else { return }
       let hashes = await svc.blockHashes?(articleId) ?? [:]
+      guard !Task.isCancelled, !isLeft else { return }
       let f = await svc.feed?(a.item.feedId)
+      guard !Task.isCancelled, !isLeft else { return }
       if markRead, !a.item.isRead, !keptUnread {
         try? await articles.markRead([articleId], true)
         a.item.isRead = true
       }
+      guard !Task.isCancelled, !isLeft else { return }
       apply(view: v)
+      segmentedHtml = v.segmentedHtml
+      titleZh = v.titleZh
       feed = f
       let payload = ReaderBridge.LoadPayload(
         articleId: a.id, segmentedHtml: v.segmentedHtml, blocks: v.blocks, running: v.status == .running, mode: mode.rawValue,
@@ -215,14 +241,41 @@ final class ReaderStore {
       beginNewContent()
       blockHashMap = BlockHashMap(hashes)
       await bridge.loadArticle(payload)
+      guard !Task.isCancelled, !isLeft else { return }
       article = a
       await refreshHighlights()
+      guard !Task.isCancelled, !isLeft else { return }
       await revealPending()
+      guard !Task.isCancelled, !isLeft else { return }
       await refreshEstimate()
+      guard !Task.isCancelled, !isLeft else { return }
       autoTranslateIfNeeded()
     } catch {
+      guard !Task.isCancelled, !isLeft else { return }
       self.error = error.message
     }
+  }
+
+  /// WebContent 进程被回收后重放正文、译文、外观、留白与高亮（不重复标已读）
+  private func recoverAfterProcessTermination() {
+    guard !isLeft, article != nil, segmentedHtml != nil else { return }
+    tasks.append(Task { [weak self] in
+      await self?.replayContent()
+    })
+  }
+
+  private func replayContent() async {
+    guard !Task.isCancelled, !isLeft, let a = article, let html = segmentedHtml else { return }
+    beginNewContent()
+    await bridge.setAppearance(Self.appearance(settings, systemReduceMotion: systemReduceMotion))
+    await bridge.reapplyInsets()
+    guard !Task.isCancelled, !isLeft else { return }
+    let payload = ReaderBridge.LoadPayload(
+      articleId: a.id, segmentedHtml: html, blocks: blocks, running: status == .running, mode: mode.rawValue,
+      lang: counts.total > 0 ? "en" : "zh", header: Self.header(for: a, feed: feed, titleZh: titleZh))
+    await bridge.loadArticle(payload)
+    guard !Task.isCancelled, !isLeft else { return }
+    await refreshHighlights()
   }
 
   private func apply(view v: TranslationView) {
@@ -242,12 +295,17 @@ final class ReaderStore {
     return t.isEmpty || t == "(无标题)"
   }
 
+  static func isAllowedHTTPURL(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased() else { return false }
+    return scheme == "http" || scheme == "https"
+  }
+
   /// 头部：标题、译文标题、源 · 日期 · 约 N 分钟
   static func header(for a: Article, feed f: Feed?, titleZh: String?, now: Date = Date()) -> ReaderBridge.Header {
     let untitled = isUntitled(a.item.title)
     let date = Date(timeIntervalSince1970: Double(a.item.publishedAt) / 1000)
     let audioUrl: String? = {
-      guard let s = a.item.audio?.url, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+      guard let s = a.item.audio?.url, let u = URL(string: s), isAllowedHTTPURL(u) else { return nil }
       return s
     }()
     return ReaderBridge.Header(
@@ -277,7 +335,7 @@ final class ReaderStore {
 
   /// 打开后 / 切到对照或译文后：没译完就开始翻（超长文先确认；已经失败过、有横幅时不自动重来）
   func autoTranslateIfNeeded() {
-    guard article != nil, translatable, mode.wantsTranslation, banner == nil else { return }
+    guard !isLeft, article != nil, translatable, mode.wantsTranslation, banner == nil else { return }
     guard status == .none || status == .partial else { return }
     translate()
   }
@@ -292,43 +350,53 @@ final class ReaderStore {
   }
 
   func startTranslation(_ m: TranslateMode) {
-    guard article != nil, let t = svc.translation else { return }
+    guard !isLeft, article != nil, let t = svc.translation else { return }
     banner = nil
     notice = nil
     firstDoneBlockId = nil
     let id = articleId
-    Task {
-      let ids = await bridge.visibleBlockIds()
+    tasks.append(Task { [weak self] in
+      guard let self, !Task.isCancelled, !self.isLeft else { return }
+      let ids = await self.bridge.visibleBlockIds()
+      guard !Task.isCancelled, !self.isLeft else { return }
+      self.translationRequested = true
       do throws(VersoError) {
         try await t.start(id, mode: m, priorityBlockIds: ids)
+        if Task.isCancelled || self.isLeft { await t.stop(id) }
       } catch {
-        fail(error)
+        guard !Task.isCancelled, !self.isLeft else { return }
+        self.translationRequested = false
+        self.fail(error)
       }
-    }
+    })
   }
 
   func stopTranslation() {
     guard let t = svc.translation else { return }
+    translationRequested = false
     let id = articleId
     Task { await t.stop(id) }
   }
 
   private func retryBlock(_ blockId: String) {
-    guard let t = svc.translation else { return }
+    guard !isLeft, let t = svc.translation else { return }
     banner = nil
     // 先本地标成「等待中」：再次失败时网页才会画出新的「重试」按钮
     let pending = BlockView(status: .pending)
     blocks[blockId] = pending
     let id = articleId
-    Task {
-      await bridge.applyBlock(blockId, pending, running: true)
+    tasks.append(Task { [weak self] in
+      guard let self, !Task.isCancelled, !self.isLeft else { return }
+      await self.bridge.applyBlock(blockId, pending, running: true)
+      guard !Task.isCancelled, !self.isLeft else { return }
       do throws(VersoError) {
         try await t.retryBlock(id, blockId)
       } catch {
-        fail(error)
-        await syncTranslation()
+        guard !Task.isCancelled, !self.isLeft else { return }
+        self.fail(error)
+        await self.syncTranslation()
       }
-    }
+    })
   }
 
   private func fail(_ e: VersoError) {
@@ -345,23 +413,26 @@ final class ReaderStore {
   // MARK: - 翻译事件
 
   func receive(_ e: VersoEvent) {
+    guard !isLeft else { return }
     switch e {
     case .translationBlock(let aid, let bid, let block) where aid == articleId:
       blocks[bid] = block
       if block.status == .done, firstDoneBlockId == nil { firstDoneBlockId = bid }
       let running = status == .running
-      Task { await bridge.applyBlock(bid, block, running: running) }
+      Task { [weak self] in await self?.bridge.applyBlock(bid, block, running: running) }
     case .translationStatus(let aid, let s, let c) where aid == articleId:
       let was = status
       status = s
       counts = c
-      if s == .running, was != .running { Task { await bridge.setRunning(true) } }
+      if s != .running { translationRequested = false }
+      if s == .running, was != .running { Task { [weak self] in await self?.bridge.setRunning(true) } }
       // 结束（含停止、失败）：重新取一次视图，补上标题译文、失败原因、剩余估算
-      if s != .running { Task { await syncTranslation() } }
+      if s != .running { Task { [weak self] in await self?.syncTranslation() } }
     case .titleTranslated(let aid, let zh) where aid == articleId:
-      guard article?.item.titleZh != zh else { return }
+      guard article?.item.titleZh != zh || titleZh != zh else { return }
       article?.item.titleZh = zh
-      if !Self.isUntitled(article?.item.title ?? "") { Task { await bridge.setTitleZh(zh) } }
+      titleZh = zh
+      if !Self.isUntitled(article?.item.title ?? "") { Task { [weak self] in await self?.bridge.setTitleZh(zh) } }
     case .translationFatal(let aid, let err) where aid == articleId:
       banner = err
     default:
@@ -371,14 +442,16 @@ final class ReaderStore {
 
   /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）
   private func syncTranslation() async {
-    guard let t = svc.translation, let v = try? await t.view(articleId) else { return }
+    guard !isLeft, let t = svc.translation, let v = try? await t.view(articleId) else { return }
+    guard !isLeft else { return }
     let old = blocks
     apply(view: v)
     let running = v.status == .running
     await bridge.setRunning(running)
     for (bid, b) in v.blocks where old[bid] != b { await bridge.applyBlock(bid, b, running: running) }
-    if article?.item.titleZh != v.titleZh {
+    if article?.item.titleZh != v.titleZh || titleZh != v.titleZh {
       article?.item.titleZh = v.titleZh
+      titleZh = v.titleZh
       if !Self.isUntitled(article?.item.title ?? "") { await bridge.setTitleZh(v.titleZh) }
     }
     await refreshEstimate()
@@ -390,10 +463,12 @@ final class ReaderStore {
   func setMode(_ m: ReadMode) {
     guard m != mode else { return }
     mode = m
-    Task {
-      await bridge.setMode(m.rawValue)
-      autoTranslateIfNeeded()
-    }
+    tasks.append(Task { [weak self] in
+      guard let self, !Task.isCancelled, !self.isLeft else { return }
+      await self.bridge.setMode(m.rawValue)
+      guard !Task.isCancelled, !self.isLeft else { return }
+      self.autoTranslateIfNeeded()
+    })
   }
 
   // MARK: - 菜单操作
@@ -457,14 +532,17 @@ final class ReaderStore {
   /// Aa 面板：改阅读设置（与 Mac 共用同一组设置项；范围 15…18）
   func updateSettings(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) {
     guard let s = svc.settings else { return }
-    var local = settings
+    let prev = settings
+    var local = prev
     edit(&local)
     applySettings(local)
-    Task {
+    Task { [weak self] in
       do throws(VersoError) {
         _ = try await s.update(edit)
       } catch {
-        notice = error.message
+        guard let self, !self.isLeft else { return }
+        self.applySettings(prev)
+        self.notice = error.message
       }
     }
   }
@@ -523,10 +601,11 @@ final class ReaderStore {
   func handle(_ msg: ReaderBridge.Message) {
     switch msg {
     case .openLink(let url):
-      openURL?(url)
+      if Self.isAllowedHTTPURL(url) { openURL?(url) }
     case .openImage(let src, let srcset, let linkHref):
       // 第一版不做看图器：用系统浏览器打开原图
-      if let pick = SrcsetParser.pickOriginalImage(src: src, srcset: srcset, linkHref: linkHref), let u = URL(string: pick.src) {
+      if let pick = SrcsetParser.pickOriginalImage(src: src, srcset: srcset, linkHref: linkHref),
+         let u = URL(string: pick.src), Self.isAllowedHTTPURL(u) {
         openURL?(u)
       }
     case .openFeed(let id):
@@ -534,7 +613,7 @@ final class ReaderStore {
     case .fetchFullText:
       fetchFullText()
     case .openAudio:
-      if let s = article?.item.audio?.url, let u = URL(string: s) { openURL?(u) }
+      if let s = article?.item.audio?.url, let u = URL(string: s), Self.isAllowedHTTPURL(u) { openURL?(u) }
     case .scrollProgress:
       break
     case .retryBlock(let id):
@@ -559,17 +638,19 @@ final class ReaderStore {
   private(set) var fetchingFullText = false
 
   func fetchFullText() {
-    guard let articles = svc.articles, article?.url != nil, !fetchingFullText else { return }
+    guard !isLeft, let articles = svc.articles, article?.url != nil, !fetchingFullText else { return }
     fetchingFullText = true
     let id = articleId
-    Task {
-      defer { fetchingFullText = false }
+    tasks.append(Task { [weak self] in
+      defer { self?.fetchingFullText = false }
       do throws(VersoError) {
         _ = try await articles.fetchFullText(id)
-        await load(markRead: false)
+        guard let self, !Task.isCancelled, !self.isLeft else { return }
+        await self.load(markRead: false)
       } catch {
-        notice = error.message
+        guard let self, !Task.isCancelled, !self.isLeft else { return }
+        self.notice = error.message
       }
-    }
+    })
   }
 }

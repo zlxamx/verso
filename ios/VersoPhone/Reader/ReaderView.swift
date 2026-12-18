@@ -38,14 +38,17 @@ struct ReaderScreen: View {
   @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
   @State private var showAppearance = false
   @State private var statusBarHeight: CGFloat = 0
+  @State private var stackIndex: Int?
 
   private var reduceMotion: Bool { systemReduceMotion || store.settings.reduceMotion }
 
   var body: some View {
     ZStack(alignment: .top) {
       ReaderWebView(bridge: store.bridge) { insets in
-        statusBarHeight = insets.top
-        Task { await store.bridge.setInsets(top: insets.top + 58, bottom: insets.bottom + 98) }
+        Task { @MainActor in
+          if statusBarHeight != insets.top { statusBarHeight = insets.top }
+          await store.bridge.setInsets(top: insets.top + 58, bottom: insets.bottom + 98)
+        }
       }
       .ignoresSafeArea()
       ReaderStatusStack(store: store, openSettings: { router.push(.settings) })
@@ -66,19 +69,37 @@ struct ReaderScreen: View {
   }
 
   private func appear() {
+    if stackIndex == nil { stackIndex = Self.stackIndex(in: router.path, articleId: store.articleId) }
     store.openURL = { openURL($0) }
     store.openFeed = { router.push(.articles(.feed($0))) }
     store.start()
     store.resumeAfterSettings()
   }
 
-  /// 被盖住（去设置、去订阅源）时不停；真正从导航栈移除时才停翻译
+  /// 被盖住（去设置、去订阅源）时不停；真正从导航栈移除时才停翻译。
+  /// 按首次出现时的栈位置匹配，避免栈里同时存在同一篇文章的两层阅读页时内层漏调 leave()
   private func disappear() {
-    let stillInStack = router.path.contains {
-      if case .reader(let id, _) = $0 { return id == store.articleId }
+    if !Self.isStillInStack(path: router.path, stackIndex: stackIndex, articleId: store.articleId) {
+      store.leave()
+    }
+  }
+
+  static func stackIndex(in path: [Route], articleId: Int64) -> Int? {
+    path.lastIndex {
+      if case .reader(let id, _) = $0 { return id == articleId }
       return false
     }
-    if !stillInStack { store.leave() }
+  }
+
+  static func isStillInStack(path: [Route], stackIndex: Int?, articleId: Int64) -> Bool {
+    if let idx = stackIndex {
+      guard path.indices.contains(idx), case .reader(let id, _) = path[idx] else { return false }
+      return id == articleId
+    }
+    return path.contains {
+      if case .reader(let id, _) = $0 { return id == articleId }
+      return false
+    }
   }
 }
 

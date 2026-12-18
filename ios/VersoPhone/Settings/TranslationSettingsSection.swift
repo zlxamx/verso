@@ -27,7 +27,7 @@ final class TranslationSettingsModel {
   @ObservationIgnored private let service: (any SettingsService)?
   /// 测试连接（iOS 17 不支持 typed throws 的函数类型，所以用 Result）
   @ObservationIgnored private let testConnection: (() async -> Result<ConnectionTest, VersoError>)?
-  @ObservationIgnored private var observeTask: Task<Void, Never>?
+  @ObservationIgnored private var testSeq = 0
 
   init(service: (any SettingsService)?, testConnection: (() async -> Result<ConnectionTest, VersoError>)?) {
     self.service = service
@@ -57,14 +57,20 @@ final class TranslationSettingsModel {
     } catch {
       keyError = error.message
     }
-    guard observeTask == nil else { return }
-    observeTask = Task { [weak self] in
-      for await s in service.observe() { self?.settings = s }
+  }
+
+  /// 订阅设置变化（挂在视图 `.task` 里，随视图消失自动取消，避免泄漏订阅）
+  func observe() async {
+    guard let service else { return }
+    for await s in service.observe() {
+      guard !Task.isCancelled else { return }
+      settings = s
     }
   }
 
   /// 保存 Key 后马上测一次连接（校验）
   func saveKey() async {
+    guard !savingKey else { return }
     let raw = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !raw.isEmpty else {
       keyError = "请粘贴 API Key。"
@@ -73,6 +79,7 @@ final class TranslationSettingsModel {
     guard let service else { return }
     savingKey = true
     keyError = nil
+    testSeq += 1
     defer { savingKey = false }
     do throws(VersoError) {
       keyStatus = try await service.setApiKey(raw)
@@ -91,6 +98,7 @@ final class TranslationSettingsModel {
       keyStatus = try await service.clearApiKey()
       keyDraft = ""
       editingKey = true
+      testSeq += 1
       test = .idle
     } catch {
       keyError = error.message
@@ -105,8 +113,17 @@ final class TranslationSettingsModel {
 
   func runTest() async {
     guard let testConnection else { return }
+    testSeq += 1
+    let seq = testSeq
+    guard await commitAdvanced() else {
+      if seq == testSeq { test = .idle }
+      return
+    }
+    guard seq == testSeq else { return }
     test = .testing
-    switch await testConnection() {
+    let result = await testConnection()
+    guard seq == testSeq else { return }
+    switch result {
     case .success(let r): test = .ok("连接正常，模型可用（\(String(format: "%.1f", Double(r.latencyMs) / 1000)) 秒）")
     case .failure(let e): test = .fail(Self.testFailure(e))
     }
@@ -121,27 +138,51 @@ final class TranslationSettingsModel {
   }
 
   func update(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) {
+    let prev = settings
     edit(&settings)
-    guard let service else { return }
-    Task {
-      do throws(VersoError) {
-        settings = try await service.update(edit)
-      } catch {
-        keyError = error.message
-      }
+    Task { _ = await persistUpdate(edit, previous: prev) }
+  }
+
+  @discardableResult
+  private func applyUpdate(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) async -> Bool {
+    let prev = settings
+    edit(&settings)
+    return await persistUpdate(edit, previous: prev)
+  }
+
+  private func persistUpdate(
+    _ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void, previous prev: VersoModels.Settings
+  ) async -> Bool {
+    guard let service else { return true }
+    do throws(VersoError) {
+      settings = try await service.update(edit)
+      keyError = nil
+      return true
+    } catch {
+      settings = prev
+      keyError = error.message
+      return false
     }
   }
 
-  func commitBaseUrl() {
+  @discardableResult
+  func commitBaseUrl() async -> Bool {
     let v = baseUrlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !v.isEmpty, v != settings.baseUrl else { return }
-    update { $0.baseUrl = v }
+    guard !v.isEmpty, v != settings.baseUrl else { return true }
+    return await applyUpdate { $0.baseUrl = v }
   }
 
-  func commitModel() {
+  @discardableResult
+  func commitModel() async -> Bool {
     let v = modelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !v.isEmpty, v != settings.model else { return }
-    update { $0.model = v }
+    guard !v.isEmpty, v != settings.model else { return true }
+    return await applyUpdate { $0.model = v }
+  }
+
+  @discardableResult
+  func commitAdvanced() async -> Bool {
+    guard await commitBaseUrl() else { return false }
+    return await commitModel()
   }
 }
 
@@ -159,7 +200,9 @@ struct TranslationSettingsSection: View {
     }
     .task {
       if model == nil { model = TranslationSettingsModel(env: env) }
-      await model?.load()
+      guard let m = model else { return }
+      await m.load()
+      await m.observe()
     }
   }
 }
@@ -201,7 +244,6 @@ private struct ApiKeyRows: View {
       SecureField("API Key", text: $model.keyDraft, prompt: Text("sk-…"))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .textContentType(.password)
         .onSubmit { Task { await model.saveKey() } }
       HStack {
         Button("保存并校验") { Task { await model.saveKey() } }
@@ -252,7 +294,7 @@ private struct AdvancedRows: View {
         .keyboardType(.URL)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .onSubmit(model.commitBaseUrl)
+        .onSubmit { Task { await model.commitBaseUrl() } }
     }
     LabeledContent("模型") {
       TextField("模型", text: $model.modelDraft, prompt: Text("deepseek-flash"))
@@ -260,12 +302,11 @@ private struct AdvancedRows: View {
         .multilineTextAlignment(.trailing)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .onSubmit(model.commitModel)
+        .onSubmit { Task { await model.commitModel() } }
     }
     Text("保持默认即可；换用其他兼容 OpenAI 接口的服务时再修改。").font(.footnote).foregroundStyle(.secondary)
       .onDisappear {
-        model.commitBaseUrl()
-        model.commitModel()
+        Task { await model.commitAdvanced() }
       }
   }
 }

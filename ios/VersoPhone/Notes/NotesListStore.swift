@@ -11,9 +11,13 @@ final class NotesListStore {
   @ObservationIgnored private let service: (any NoteService)?
 
   var query = ""
-  var onlyThoughts = false
+  var onlyThoughts = false {
+    didSet { if onlyThoughts != oldValue { rebuild() } }
+  }
   /// 当前搜索结果（未按「有想法」筛）
   private(set) var excerpts: [Excerpt] = []
+  /// 预先映射好的行数据（仅在 excerpts / onlyThoughts 变化时重算）
+  private(set) var rows: [NoteRowModel] = []
   private(set) var loaded = false
   var confirmingDelete: Excerpt?
   var errorMessage: String?
@@ -23,9 +27,9 @@ final class NotesListStore {
     self.service = service
   }
 
-  var rows: [NoteRowModel] {
+  private func rebuild() {
     let now = EpochMillis(Date().timeIntervalSince1970 * 1000)
-    return excerpts.filter { !onlyThoughts || $0.hasThought }.map { NoteRowModel($0, now: now) }
+    rows = excerpts.filter { !onlyThoughts || $0.hasThought }.map { NoteRowModel($0, now: now) }
   }
 
   /// 「36 条摘录，12 条有想法」；筛「有想法」时只说「12 条有想法」
@@ -44,16 +48,27 @@ final class NotesListStore {
       let hits = try await service.search(.excerpts, query.trimmingCharacters(in: .whitespaces))
       guard s == seq else { return }
       excerpts = hits.compactMap { if case .excerpt(let e) = $0 { e } else { nil } }
+      rebuild()
       loaded = true
     } catch {
+      guard s == seq else { return }
+      loaded = true
       errorMessage = error.message
     }
   }
 
-  /// 库里摘录变了就重读（阅读页里新增、改色、改想法、删除后回到列表）
+  /// 库里摘录变了就重读（阅读页里新增、改色、改想法、删除后回到列表）。
+  /// GRDB ValueObservation 订阅后会立刻推一次初始值；首次加载已由 `.task(id: store.query)` 触发，这里跳过首条避免重复查库。
   func observe() async {
     guard let service else { return }
-    for await _ in service.observe() { await reload() }
+    var skippedInitial = false
+    for await _ in service.observe() {
+      if !skippedInitial {
+        skippedInitial = true
+        continue
+      }
+      await reload()
+    }
   }
 
   func excerpt(_ id: Int64) -> Excerpt? { excerpts.first { $0.id == id } }
@@ -79,6 +94,7 @@ final class NotesListStore {
     do throws(VersoError) {
       try await service.deleteExcerpt(e.id)
       excerpts.removeAll { $0.id == e.id }
+      rebuild()
     } catch {
       errorMessage = error.message
     }

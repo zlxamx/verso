@@ -14,12 +14,18 @@ import WebKit
 final class ReaderBridge: NSObject {
   let webView: WKWebView
   private(set) var isReady = false
-  private var readyWaiters: [CheckedContinuation<Void, Never>] = []
+  private var readyWaiters: [(id: UUID, cont: CheckedContinuation<Bool, Never>)] = []
+  var hasReadyWaiters: Bool { !readyWaiters.isEmpty }
+  private var invalidated = false
+  private var needsTerminationRecovery = false
   private var lastAppearance: Appearance?
+  private var lastInsets: (top: Double, bottom: Double)?
   private var offsetObservation: NSKeyValueObservation?
   var onMessage: ((Message) -> Void)?
   /// 正文滚动：y = contentOffset.y；userDriven = 手指在拖或松手后的惯性（切模式对齐、滚到摘录这类程序滚动为 false）
   var onScroll: ((_ y: Double, _ userDriven: Bool) -> Void)?
+  /// WebContent 进程被系统回收并重新加载完成（ready）后触发，由调用方重放文章、外观、留白与高亮
+  var onProcessTerminated: (() -> Void)?
 
   /// JS → Swift（§4.2）
   enum Message: Equatable {
@@ -161,16 +167,58 @@ final class ReaderBridge: NSObject {
     webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
   }
 
-  func waitUntilReady() async {
-    if isReady { return }
-    await withCheckedContinuation { readyWaiters.append($0) }
+  @discardableResult
+  func waitUntilReady() async -> Bool {
+    if invalidated { return false }
+    if isReady { return true }
+    if Task.isCancelled { return false }
+    let id = UUID()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { cont in
+        if invalidated || Task.isCancelled {
+          cont.resume(returning: false)
+        } else if isReady {
+          cont.resume(returning: true)
+        } else {
+          readyWaiters.append((id, cont))
+        }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        self?.cancelReadyWaiter(id)
+      }
+    }
+  }
+
+  /// 离开阅读页时调用：唤醒所有等待 ready 的续体并停止加载，避免 continuation 泄漏
+  func invalidate() {
+    invalidated = true
+    isReady = false
+    needsTerminationRecovery = false
+    offsetObservation?.invalidate()
+    offsetObservation = nil
+    webView.stopLoading()
+    resumeReadyWaiters(ready: false)
+  }
+
+  private func cancelReadyWaiter(_ id: UUID) {
+    guard let idx = readyWaiters.firstIndex(where: { $0.id == id }) else { return }
+    let waiter = readyWaiters.remove(at: idx)
+    waiter.cont.resume(returning: false)
+  }
+
+  private func resumeReadyWaiters(ready: Bool) {
+    guard !readyWaiters.isEmpty else { return }
+    let waiters = readyWaiters
+    readyWaiters.removeAll()
+    for w in waiters { w.cont.resume(returning: ready) }
   }
 
   // MARK: - Swift → JS
 
   @discardableResult
   func call(_ js: String, _ args: [String: Any] = [:]) async -> Any? {
-    await waitUntilReady()
+    guard await waitUntilReady() else { return nil }
     do {
       return try await webView.callAsyncJavaScript(js, arguments: args, contentWorld: .page)
     } catch {
@@ -205,14 +253,25 @@ final class ReaderBridge: NSObject {
   func setAppearance(_ a: Appearance) async {
     guard a != lastAppearance else { return }
     lastAppearance = a
+    guard await waitUntilReady() else {
+      if lastAppearance == a { lastAppearance = nil }
+      return
+    }
     await call("VersoReader.setAppearance(JSON.parse(a))", ["a": Self.json(a)])
   }
 
   /// 正文上下留白（pt）：顶栏 / 底栏的最大高度，收起时内容可以滚到栏下面
   func setInsets(top: Double, bottom: Double) async {
+    lastInsets = (top, bottom)
     await call(
       "var s = document.documentElement.style; s.setProperty('--phone-top', t + 'px'); s.setProperty('--phone-bottom', b + 'px')",
       ["t": top, "b": bottom])
+  }
+
+  /// WebContent 进程重建后重放最近一次留白
+  func reapplyInsets() async {
+    guard let insets = lastInsets else { return }
+    await setInsets(top: insets.top, bottom: insets.bottom)
   }
 
   func visibleBlockIds() async -> [String] {
@@ -275,13 +334,13 @@ final class ReaderBridge: NSObject {
 
   fileprivate func handle(_ body: Any) {
     if let msg = body as? [String: Any], msg["type"] as? String == "ready" {
+      guard !invalidated else { return }
       isReady = true
-      if let a = lastAppearance {
-        lastAppearance = nil
-        Task { await setAppearance(a) }
+      resumeReadyWaiters(ready: true)
+      if needsTerminationRecovery {
+        needsTerminationRecovery = false
+        onProcessTerminated?()
       }
-      readyWaiters.forEach { $0.resume() }
-      readyWaiters.removeAll()
       return
     }
     if let m = Self.parse(body) { onMessage?(m) }
@@ -291,14 +350,22 @@ final class ReaderBridge: NSObject {
 extension ReaderBridge: WKNavigationDelegate {
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
     VersoLog.error("reader", "阅读页加载失败：\(error)")
+    if (error as NSError).code != NSURLErrorCancelled {
+      resumeReadyWaiters(ready: false)
+    }
   }
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
     VersoLog.error("reader", "阅读页加载失败：\(error)")
+    if (error as NSError).code != NSURLErrorCancelled {
+      resumeReadyWaiters(ready: false)
+    }
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard !invalidated else { return }
     VersoLog.error("reader", "阅读页内容进程退出，重新加载")
     isReady = false
     lastAppearance = nil
+    needsTerminationRecovery = true
     webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
   }
 

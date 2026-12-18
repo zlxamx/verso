@@ -70,7 +70,7 @@ private struct ReaderMoreMenu: View {
       Button("在 Safari 中打开", systemImage: "safari") { if let url { openURL(url) } }
         .disabled(url == nil)
       Button("标为未读", systemImage: "circle", action: store.markUnread)
-        .disabled(store.article?.item.isRead == false)
+        .disabled(store.article?.item.isRead != true)
       if store.status == .running {
         Button("停止翻译", systemImage: "stop.circle", action: store.stopTranslation)
       } else {
