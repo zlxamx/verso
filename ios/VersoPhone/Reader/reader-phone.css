@@ -76,3 +76,14 @@
   padding: 0 14px;
   font-size: 13px;
 }
+
+/* M4：划在译文上的摘录（solo）可能嵌在另一条划原文摘录的译文侧高亮里（对照模式下那层不上色、不可点、藏想法圆点）。
+   共享的 reader.css 用后代选择器，嵌在里面的 solo 也跟着不可点、圆点被藏；手机上把 solo 自己的这两样恢复。
+   （Mac 版同样的问题见 PROGRESS.md「手机端 M4」） */
+.verso-phone .verso-article mark.verso-hl-solo {
+  pointer-events: auto;
+}
+
+.verso-phone .verso-article:not(.verso-only-zh) mark.verso-hl-zh.verso-hl-solo > .verso-hl-note {
+  display: inline-block;
+}
