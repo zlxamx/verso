@@ -1399,3 +1399,16 @@ macos/Scripts/s5-perf-check.sh
 - **验收**：在 iOS 27.2 模拟器上编译、安装、启动，无启动错误横幅；订阅 → 未读 → 文章 #1 → 返回 → 笔记 → 摘录（阅读页显示「文章 #1，摘录 #1」）→ 返回 → 设置，逐页截图 / 无障碍树确认。
 - **给 M1/M2/M3 的分工**：见 `ios/VersoPhone/App/Route.swift` 的注释；M1 改 `Feeds/` 和 `Settings/SubscriptionSettingsSection.swift`，M2 改 `Articles/`，M3 改 `Reader/` 和 `Settings/TranslationSettingsSection.swift`，M4 改 `Notes/`。`App/` 下的文件（路由、环境、RootView）要改时在说明里写清楚，避免并行冲突。
 
+
+## 手机端 M3 · 阅读页与翻译（2026-12-18）
+
+分支 `claude/ios-m3-reader-b7ba2e`（从 M0 切出）。iPhone Air 模拟器（iOS 27.2），库副本是 `.local/work.db`（文章 113 改成 id 1 以接上 M0 的占位链接），翻译走 `Scripts/mock-deepseek.py`（端口 8766，假 Key）。
+
+- **M3-01**：`Reader/ReaderBridge.swift`（iOS 版桥，消息解析拆成 `ReaderBridge.parse` 便于单测）、`ReaderSchemeHandler.swift`（`verso-reader://`，坑 6）、`ReaderAnchors.swift`（BlockHashMap，照搬 Mac）、`ReaderWebView.swift`。**共享的 `reader.css` / `reader-bridge.js` 没改**：手机版式在 `Reader/reader-phone.css`（进 bundle 根目录），由 WKUserScript 在页面末尾挂上，并给 `<html>` 加 `.verso-phone`；选择器都多一级 `.verso-phone`，Mac 不加载。正文 17px、译文 15.5px（`0.912em`）、译文不带左竖线（`setAppearance` 的 `quoteStyle` 恒为 false，CSS 再兜一层），上下留白由 Swift 按窗口 safe area 给 `--phone-top / --phone-bottom`（`contentInsetAdjustmentBehavior = .never`，栏收起时正文不跳）。
+- **M3-02**：`ReaderStore`：打开即标已读（用户「标为未读」后本次不再标）、头部（标题、译文标题、源 · 「12 月 15 日」· 约 N 分钟）、直接订阅 EventBus 的翻译事件（只认本篇）。**手机没有「翻译」按钮**：可译、当前模式是对照 / 译文、还没译完时打开就自动翻（超 15000 词仍先确认），切到原文不翻；离开导航栈时停翻译（被设置页盖住不停）。没 Key / Key 不对 / 余额不足 → 顶部横幅（文案同 Mac，「去设置」进设置页，回来自动接着翻）；离线、超时等 → 一行提示带「重试」；逐段失败的「重试」在网页里（同 Mac）；翻译中 / 有失败段落时底部胶囊（停止 / 重试失败段落）。excerptId 入口：画好本文高亮后滚到那一句（找不到提示「原文已变更」）。
+- **M3-03**：系统顶栏（返回、源名、⋯：在 Safari 中打开 / 标为未读 / 重新翻译（确认）/ 翻译中换成停止翻译 / 分享…）+ 系统底栏（星标、对照 / 译文 / 原文分段控件、Aa）。往下读收起两栏、往上滑或回到顶部出现（`BarAutoHide`：阈值同设计稿，只认手指拖动和惯性，切模式对齐之类的程序滚动不触发），尊重系统和设置里的「减弱动态效果」；收起时状态栏下面垫一条模糊底。Aa 面板：字号（设置 15–18，手机显示 +1）、无衬线 / 衬线、行距，写回同一组阅读设置。
+- **M3-04**：`Settings/TranslationSettingsSection.swift`：DeepSeek Key（`SecureField`，`SettingsService.setApiKey` 存钥匙串，显示掩码，可更换 / 清除），保存后自动测连接（校验），翻译风格、自动翻译列表标题、列表标题显示，「高级」里接口地址和模型。没放译文引用样式（手机固定不用）。
+- **M3-05 / 06**：测试；打开中转圈、进度胶囊移到底部（不压标题）；顶栏隐藏时 UIKit 会停掉右滑返回，`ReaderWebView.Container` 在阅读页上屏期间接管返回手势的 delegate（只剩根页面时不响应），离开时还原。
+- **选区接口（给 M4）**：`ReaderStore.selection: ReaderBridge.Selection?`（JS 防抖 150ms 上报；含 `startBlockId/startOffset/endBlockId/endOffset`、`quoteText`、`quoteTranslated`、`prefixText/suffixText`、`side`（`quoteSide` 取枚举）、`rect`（视口 pt））；收起、滚动、换文章时为 nil。存库前用 `store.blockHashMap.hash(ofBlock:)` 换成段落 hash。另有 `onSelection` 回调、`clickedHighlight`（点已有高亮）、`clearSelection()`（存完清网页选区）、`refreshHighlights()`（摘录增删改后重画）。有选区时栏不收起；底栏换摘录栏的位置在 `ReaderToolbar` 的 `.bottomBar`（按 `store.selection` 分支）。长按的系统菜单（拷贝 / 查询 / 翻译）照常。
+- **验证**：`make ios-test IOS_SIM='iPhone Air'` 24 条全过（+21：栏收起、外观映射、日期 / 时长、消息解析含译文侧选区、scheme 只放行 reader/ 和手机样式；真 WKWebView 里手机样式生效（译文 0 竖线、17 / 15.5px）、三种模式的 class、JS 选区回传到 Swift；假服务下打开标已读并自动翻、原文模式不翻切回再翻、没 Key 横幅与回来续翻、离线提示、选区进 Store 且栏不收、只认本篇事件；设置页存 Key 掩码 + 自动校验、空 Key、401 文案与清除、设置写库）。模拟器里截图确认：没 Key 横幅 → 设置页填假 Key（掩码显示）→ 返回自动流式对照翻译（进度胶囊）→ 译文 / 原文切换保持位置 → 下滑收栏、上滑出现 → ⋯ 菜单与重新翻译确认 → Aa 改衬线 18pt → 星标写库 → 长按选中出系统菜单 → 笔记占位进入 excerptId=1 滚到绿色高亮 → 收栏状态下右滑返回。
+- **限制 / 没做**：设计稿里单语模式下每段的「原文 / 译文」小胶囊（点开看另一种语言）没做，切模式用底部分段控件；没有看图器（点图片用浏览器打开原图）；「测试连接」对 `mock-deepseek.py` 会报网络错误（模拟器只处理翻译请求），真 Key 未测；头部仍是 Mac 的样式（带作者、图标）。
