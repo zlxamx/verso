@@ -1,15 +1,117 @@
-// 阅读页（M3）。入口 ReaderView(articleId:excerptId:)：excerptId 非空时（从笔记列表来）滚到那一句。
-// reader-bridge.js / reader.css 等在 App bundle 的 reader/ 子目录（Bundle.main.url(forResource:withExtension:subdirectory: "reader")）。
+// 阅读页（M3）。入口 ReaderView(articleId:excerptId:)：excerptId 非空时（从笔记列表来）高亮画好后滚到那一句。
+// 结构：ReaderStore（状态、翻译、桥）+ ReaderWebView（WKWebView，盖满屏幕）+ 系统顶栏 / 底栏（往下读自动收起）。
+// 设计稿 docs/design/mobile/Main.dc.html；资源在 App bundle 的 reader/ 子目录，手机样式 reader-phone.css 在根目录。
 import SwiftUI
 
 struct ReaderView: View {
   let articleId: Int64
   var excerptId: Int64?
 
+  @Environment(PhoneEnvironment.self) private var env
+  @State private var store: ReaderStore?
+
   var body: some View {
-    PlaceholderPage(title: "阅读", detail: "M3 占位：文章 #\(articleId)" + (excerptId.map { "，摘录 #\($0)" } ?? "")) {
-      EmptyView()
+    Group {
+      if let store {
+        ReaderScreen(store: store)
+      } else {
+        Color(uiColor: .systemBackground)
+      }
     }
+    .onAppear {
+      if store == nil { store = ReaderStore(articleId: articleId, excerptId: excerptId, env: env) }
+    }
+  }
+}
+
+struct ReaderScreen: View {
+  @Bindable var store: ReaderStore
+  @Environment(Router.self) private var router
+  @Environment(\.openURL) private var openURL
+  @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+  @State private var showAppearance = false
+  @State private var statusBarHeight: CGFloat = 0
+
+  private var reduceMotion: Bool { systemReduceMotion || store.settings.reduceMotion }
+
+  var body: some View {
+    ZStack(alignment: .top) {
+      ReaderWebView(bridge: store.bridge) { insets in
+        statusBarHeight = insets.top
+        Task { await store.bridge.setInsets(top: insets.top + 58, bottom: insets.bottom + 98) }
+      }
+      .ignoresSafeArea()
+      ReaderStatusStack(store: store, openSettings: { router.push(.settings) })
+      if store.barsHidden { StatusBarScrim(height: statusBarHeight) }
+    }
+    .navigationTitle(store.feed?.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar { ReaderToolbar(store: store, showAppearance: $showAppearance) }
+    .toolbar(store.barsHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: store.barsHidden)
+    .sheet(isPresented: $showAppearance) { ReaderAppearancePanel(store: store) }
+    .modifier(ReaderDialogs(store: store))
+    .onAppear(perform: appear)
+    .onDisappear(perform: disappear)
+    .onChange(of: systemReduceMotion, initial: true) { _, on in store.setSystemReduceMotion(on) }
+  }
+
+  private func appear() {
+    store.openURL = { openURL($0) }
+    store.openFeed = { router.push(.articles(.feed($0))) }
+    store.start()
+    store.resumeAfterSettings()
+  }
+
+  /// 被盖住（去设置、去订阅源）时不停；真正从导航栈移除时才停翻译
+  private func disappear() {
+    let stillInStack = router.path.contains {
+      if case .reader(let id, _) = $0 { return id == store.articleId }
+      return false
+    }
+    if !stillInStack { store.leave() }
+  }
+}
+
+/// 栏收起后状态栏下面垫一条模糊底，正文不和时间、电量叠在一起
+private struct StatusBarScrim: View {
+  let height: CGFloat
+
+  var body: some View {
+    Rectangle()
+      .fill(.bar)
+      .frame(height: height)
+      .ignoresSafeArea(edges: .top)
+      .frame(maxHeight: .infinity, alignment: .top)
+      .allowsHitTesting(false)
+      .transition(.opacity)
+  }
+}
+
+/// 超长文确认、重新翻译确认（与 Mac 文案相同）
+private struct ReaderDialogs: ViewModifier {
+  @Bindable var store: ReaderStore
+
+  func body(content: Content) -> some View {
+    content
+      .alert("这篇文章很长", isPresented: $store.confirmLong) {
+        Button("取消", role: .cancel) {}
+        Button("翻译全文") { store.startTranslation(.continue) }
+      } message: {
+        Text("还有 \(store.remaining) 段没翻，预计消耗约 \(TokenText.format(store.estimatedTokens)) tokens。翻译过程中可以随时停止，已翻好的段落会保留。")
+      }
+      .alert("重新翻译整篇", isPresented: $store.confirmRetranslate) {
+        Button("取消", role: .cancel) {}
+        Button("重新翻译") { store.startTranslation(.retranslate) }
+      } message: {
+        Text("已有的译文会被替换，预计消耗约 \(TokenText.format(store.retranslateTokens)) tokens。")
+      }
+  }
+}
+
+/// tokens 数字格式：千分位逗号（同 Mac）
+enum TokenText {
+  static func format(_ n: Int) -> String {
+    n.formatted(.number.locale(Locale(identifier: "en_US")))
   }
 }

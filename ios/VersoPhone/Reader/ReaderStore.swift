@@ -1,0 +1,563 @@
+// 手机阅读页的状态（移植自 Mac 的 Sources/VersoApp/Stores/ReaderStore.swift，去掉 AppStore 依赖）：
+// 打开文章 → TranslationService.view（切段 + 已有译文）→ VersoReader.loadArticle → 标为已读；
+// 翻译事件直接订阅 EventBus（只认本篇）；对照 / 译文 / 原文切换；顶栏 / 底栏自动收起；选区与高亮（给 M4）。
+//
+// 与 Mac 的不同：手机上没有「翻译」按钮——文章可译、当前模式要看译文（对照 / 译文）且还没译完时，打开就自动开始翻译
+// （超长文仍先确认）；切到「原文」不翻。没有 Key 时横幅提示去设置，从设置回来自动接着翻。
+
+import Foundation
+import Observation
+import VersoDOM
+import VersoFeeds
+import VersoModels
+import VersoStorage
+import VersoTranslation
+
+/// 对照 / 只看译文 / 只看原文（rawValue 与 reader-bridge.js 的 setMode 一致）
+enum ReadMode: String, CaseIterable, Identifiable {
+  case bilingual, zh, original
+  var id: String { rawValue }
+
+  var label: String {
+    switch self {
+    case .bilingual: "对照"
+    case .zh: "译文"
+    case .original: "原文"
+    }
+  }
+
+  /// 这个模式要看译文
+  var wantsTranslation: Bool { self != .original }
+}
+
+/// 往下读收起顶栏 / 底栏，往上滑或回到顶部时出现（与设计稿 Main.dc.html 的 onScroll 相同的阈值）
+struct BarAutoHide: Equatable {
+  private(set) var hidden = false
+  private var lastY: Double = 0
+
+  /// 返回 true 表示 hidden 变了。程序滚动（userDriven = false）只更新基准，不收起；回到顶部总会出现
+  mutating func update(y: Double, userDriven: Bool) -> Bool {
+    defer { lastY = y }
+    let was = hidden
+    if y < 20 {
+      hidden = false
+    } else if userDriven {
+      if y > lastY + 6, y > 60 { hidden = true } else if y < lastY - 6 { hidden = false }
+    }
+    return hidden != was
+  }
+
+  mutating func show() { hidden = false }
+}
+
+@MainActor
+@Observable
+final class ReaderStore {
+  /// 依赖（测试里换成假的）
+  struct Services {
+    var articles: (any ArticleService)?
+    var translation: (any TranslationService)?
+    /// 每段 id → para_hash（TranslationCoordinator.blockHashes，复用切段缓存）
+    var blockHashes: ((Int64) async -> [String: String]?)?
+    var feed: ((Int64) async -> Feed?)?
+    var notes: (any NoteService)?
+    var settings: (any SettingsService)?
+    var events: (any EventBus)?
+  }
+
+  let articleId: Int64
+  @ObservationIgnored let bridge: ReaderBridge
+  @ObservationIgnored private let svc: Services
+
+  private(set) var article: Article?
+  private(set) var feed: Feed?
+  private(set) var error: String?
+  private(set) var mode: ReadMode = .bilingual
+
+  // MARK: 翻译状态（逐段内容不进 Observation，避免流式更新时重算 SwiftUI）
+  private(set) var status: TranslationStatus = .none
+  private(set) var counts = TranslationCounts(total: 0, done: 0, failed: 0)
+  private(set) var estimate: Estimate?
+  private(set) var sourceIsChinese = false
+  /// NO_KEY / AUTH / BALANCE（横幅）
+  private(set) var banner: VersoError?
+  /// 其他没开始成的翻译（离线、超时等）：一行提示 + 重试
+  private(set) var notice: String?
+  var confirmLong = false
+  var confirmRetranslate = false
+  @ObservationIgnored private var blocks: [String: BlockView] = [:]
+  /// 第一段译文上屏的段落 id（测试核对用）
+  @ObservationIgnored private(set) var firstDoneBlockId: String?
+
+  // MARK: 栏
+  /// 滚动基准不进 Observation（每帧都变），只有 hidden 变了才更新 barsHiddenByScroll
+  @ObservationIgnored private var bars = BarAutoHide()
+  private(set) var barsHiddenByScroll = false
+  /// 有选区时栏不收起（M4 的摘录栏在底栏位置）
+  var barsHidden: Bool { barsHiddenByScroll && selection == nil }
+
+  // MARK: 设置
+  private(set) var settings = VersoModels.Settings()
+  @ObservationIgnored var systemReduceMotion = false
+
+  // MARK: 摘录（M4 用；见 ReaderSelection.swift 的说明）
+  /// 当前选区（长按选中文字后由 JS 防抖上报）：哪一段、哪一侧、文字范围都在里面。收起、滚动、换文章时为 nil
+  private(set) var selection: ReaderBridge.Selection?
+  /// 最近一次点到的已有高亮（M4 的高亮面板用，处理完置 nil）
+  var clickedHighlight: HighlightClick?
+  /// 当前文章的段落 id ↔ hash（存摘录前把 blockId 换成 hash）
+  @ObservationIgnored private(set) var blockHashMap = BlockHashMap()
+  /// 当前文章里找不到原句的摘录
+  private(set) var missingHighlightIds: [Int64] = []
+  /// 选区变化时额外通知（M4 想在 Store 之外接收时用；界面一般直接读 selection）
+  @ObservationIgnored var onSelection: ((ReaderBridge.Selection?) -> Void)?
+  @ObservationIgnored private var pendingRevealExcerpt: Int64?
+  @ObservationIgnored private var pendingSelectionClears = 0
+  @ObservationIgnored private var highlightSeq = 0
+
+  struct HighlightClick: Equatable {
+    var excerptId: Int64
+    var rect: ReaderBridge.Rect
+  }
+
+  /// 外部链接 / 打开订阅源：交给界面（openURL、Router）
+  @ObservationIgnored var openURL: ((URL) -> Void)?
+  @ObservationIgnored var openFeed: ((Int64) -> Void)?
+
+  @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+  /// 被用户标为未读后，这次打开期间不再自动标已读
+  @ObservationIgnored private var keptUnread = false
+
+  init(articleId: Int64, excerptId: Int64? = nil, services: Services, bridge: ReaderBridge? = nil) {
+    self.articleId = articleId
+    self.svc = services
+    self.bridge = bridge ?? ReaderBridge()
+    pendingRevealExcerpt = excerptId
+    self.bridge.onMessage = { [weak self] in self?.handle($0) }
+    self.bridge.onScroll = { [weak self] y, user in self?.scrolled(y: y, userDriven: user) }
+  }
+
+  convenience init(articleId: Int64, excerptId: Int64?, env: PhoneEnvironment) {
+    let db = env.db
+    let coordinator = env.translation
+    self.init(
+      articleId: articleId, excerptId: excerptId,
+      services: Services(
+        articles: env.kit?.articles, translation: coordinator,
+        blockHashes: { id in try? await coordinator?.blockHashes(id) },
+        feed: { id in db.flatMap { try? FeedRepository($0).feed(id) } },
+        notes: env.notes, settings: env.settings, events: env.events))
+  }
+
+  // MARK: - 生命周期
+
+  /// 界面出现时调用一次：订阅翻译事件和设置，打开文章
+  func start() {
+    guard tasks.isEmpty else { return }
+    if let events = svc.events {
+      let stream = events.stream()
+      tasks.append(Task { [weak self] in
+        for await e in stream {
+          guard let self else { return }
+          self.receive(e)
+        }
+      })
+    }
+    if let s = svc.settings {
+      tasks.append(Task { [weak self] in
+        if let (v, _) = try? await s.get() { self?.applySettings(v) }
+        for await v in s.observe() { self?.applySettings(v) }
+      })
+    }
+    tasks.append(Task { await self.load(markRead: true) })
+  }
+
+  /// 离开阅读页（从导航栈移除）：正在翻译就停下，已翻好的段落保留；停掉订阅
+  func leave() {
+    if status == .running, let t = svc.translation {
+      let id = articleId
+      Task { await t.stop(id) }
+    }
+    tasks.forEach { $0.cancel() }
+    tasks.removeAll()
+  }
+
+  /// 从设置页回来：之前因为没 Key 停下的，接着翻
+  func resumeAfterSettings() {
+    guard banner?.code == .noKey || banner?.code == .auth else { return }
+    banner = nil
+    autoTranslateIfNeeded()
+  }
+
+  // MARK: - 打开
+
+  func load(markRead: Bool) async {
+    guard let articles = svc.articles, let translation = svc.translation else {
+      error = "服务没有准备好"
+      return
+    }
+    do throws(VersoError) {
+      var a = try await articles.get(articleId)
+      let v = try await translation.view(articleId)
+      let hashes = await svc.blockHashes?(articleId) ?? [:]
+      let f = await svc.feed?(a.item.feedId)
+      if markRead, !a.item.isRead, !keptUnread {
+        try? await articles.markRead([articleId], true)
+        a.item.isRead = true
+      }
+      apply(view: v)
+      feed = f
+      let payload = ReaderBridge.LoadPayload(
+        articleId: a.id, segmentedHtml: v.segmentedHtml, blocks: v.blocks, running: v.status == .running, mode: mode.rawValue,
+        lang: v.counts.total > 0 ? "en" : "zh", header: Self.header(for: a, feed: f, titleZh: v.titleZh))
+      beginNewContent()
+      blockHashMap = BlockHashMap(hashes)
+      await bridge.loadArticle(payload)
+      article = a
+      await refreshHighlights()
+      await revealPending()
+      await refreshEstimate()
+      autoTranslateIfNeeded()
+    } catch {
+      self.error = error.message
+    }
+  }
+
+  private func apply(view v: TranslationView) {
+    blocks = v.blocks
+    status = v.status
+    counts = v.counts
+    sourceIsChinese = v.sourceIsChinese
+  }
+
+  private func refreshEstimate() async {
+    guard let t = svc.translation, let e = try? await t.estimate(articleId) else { return }
+    estimate = e
+  }
+
+  static func isUntitled(_ title: String) -> Bool {
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty || t == "(无标题)"
+  }
+
+  /// 头部：标题、译文标题、源 · 日期 · 约 N 分钟
+  static func header(for a: Article, feed f: Feed?, titleZh: String?, now: Date = Date()) -> ReaderBridge.Header {
+    let untitled = isUntitled(a.item.title)
+    let date = Date(timeIntervalSince1970: Double(a.item.publishedAt) / 1000)
+    let audioUrl: String? = {
+      guard let s = a.item.audio?.url, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+      return s
+    }()
+    return ReaderBridge.Header(
+      title: untitled ? "" : a.item.title, titleZh: untitled ? nil : titleZh, url: a.url,
+      feedId: f?.id, feedTitle: f?.title, feedIcon: f?.iconUrl, author: a.author,
+      dateText: dateText(date, now: now), dateTitle: dateText(date, now: .distantPast),
+      readingText: "约 \(max(1, Int((Double(a.wordCount) / 230).rounded()))) 分钟",
+      summaryOnly: FullTextPolicy.looksLikeSummary(article: a) && FullTextPolicy.hasFetchableURL(a.url),
+      audioUrl: audioUrl, audioDuration: nil)
+  }
+
+  /// 「12 月 15 日」；不是今年的带上年份
+  static func dateText(_ d: Date, now: Date) -> String {
+    let cal = Calendar.current
+    let c = cal.dateComponents([.year, .month, .day], from: d)
+    let thisYear = cal.component(.year, from: now) == c.year
+    return (thisYear ? "" : "\(c.year ?? 0) 年 ") + "\(c.month ?? 0) 月 \(c.day ?? 0) 日"
+  }
+
+  // MARK: - 翻译
+
+  var translatable: Bool { counts.total > 0 && !sourceIsChinese }
+  var hasSome: Bool { counts.done > 0 }
+  var remaining: Int { estimate?.remainingBlocks ?? 0 }
+  var estimatedTokens: Int { (estimate?.inputTokens ?? 0) + (estimate?.outputTokens ?? 0) }
+  var retranslateTokens: Int { (estimate?.inputTokens ?? 0) + counts.total * 120 }
+
+  /// 打开后 / 切到对照或译文后：没译完就开始翻（超长文先确认；已经失败过、有横幅时不自动重来）
+  func autoTranslateIfNeeded() {
+    guard article != nil, translatable, mode.wantsTranslation, banner == nil else { return }
+    guard status == .none || status == .partial else { return }
+    translate()
+  }
+
+  /// 剩余正文超过 15000 词先确认（S3-18）
+  func translate() {
+    if estimate?.needsConfirm == true {
+      confirmLong = true
+    } else {
+      startTranslation(.continue)
+    }
+  }
+
+  func startTranslation(_ m: TranslateMode) {
+    guard article != nil, let t = svc.translation else { return }
+    banner = nil
+    notice = nil
+    firstDoneBlockId = nil
+    let id = articleId
+    Task {
+      let ids = await bridge.visibleBlockIds()
+      do throws(VersoError) {
+        try await t.start(id, mode: m, priorityBlockIds: ids)
+      } catch {
+        fail(error)
+      }
+    }
+  }
+
+  func stopTranslation() {
+    guard let t = svc.translation else { return }
+    let id = articleId
+    Task { await t.stop(id) }
+  }
+
+  private func retryBlock(_ blockId: String) {
+    guard let t = svc.translation else { return }
+    banner = nil
+    // 先本地标成「等待中」：再次失败时网页才会画出新的「重试」按钮
+    let pending = BlockView(status: .pending)
+    blocks[blockId] = pending
+    let id = articleId
+    Task {
+      await bridge.applyBlock(blockId, pending, running: true)
+      do throws(VersoError) {
+        try await t.retryBlock(id, blockId)
+      } catch {
+        fail(error)
+        await syncTranslation()
+      }
+    }
+  }
+
+  private func fail(_ e: VersoError) {
+    if [.noKey, .auth, .balance].contains(e.code) {
+      banner = e
+    } else if e.code != .cancelled {
+      notice = e.message
+    }
+  }
+
+  func dismissBanner() { banner = nil }
+  func dismissNotice() { notice = nil }
+
+  // MARK: - 翻译事件
+
+  func receive(_ e: VersoEvent) {
+    switch e {
+    case .translationBlock(let aid, let bid, let block) where aid == articleId:
+      blocks[bid] = block
+      if block.status == .done, firstDoneBlockId == nil { firstDoneBlockId = bid }
+      let running = status == .running
+      Task { await bridge.applyBlock(bid, block, running: running) }
+    case .translationStatus(let aid, let s, let c) where aid == articleId:
+      let was = status
+      status = s
+      counts = c
+      if s == .running, was != .running { Task { await bridge.setRunning(true) } }
+      // 结束（含停止、失败）：重新取一次视图，补上标题译文、失败原因、剩余估算
+      if s != .running { Task { await syncTranslation() } }
+    case .titleTranslated(let aid, let zh) where aid == articleId:
+      guard article?.item.titleZh != zh else { return }
+      article?.item.titleZh = zh
+      if !Self.isUntitled(article?.item.title ?? "") { Task { await bridge.setTitleZh(zh) } }
+    case .translationFatal(let aid, let err) where aid == articleId:
+      banner = err
+    default:
+      break
+    }
+  }
+
+  /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）
+  private func syncTranslation() async {
+    guard let t = svc.translation, let v = try? await t.view(articleId) else { return }
+    let old = blocks
+    apply(view: v)
+    let running = v.status == .running
+    await bridge.setRunning(running)
+    for (bid, b) in v.blocks where old[bid] != b { await bridge.applyBlock(bid, b, running: running) }
+    if article?.item.titleZh != v.titleZh {
+      article?.item.titleZh = v.titleZh
+      if !Self.isUntitled(article?.item.title ?? "") { await bridge.setTitleZh(v.titleZh) }
+    }
+    await refreshEstimate()
+  }
+
+  // MARK: - 模式
+
+  /// 切换「对照 / 译文 / 原文」：JS 按视口顶部第一段对齐，阅读位置不变；切到要看译文的模式时没译完就开始翻
+  func setMode(_ m: ReadMode) {
+    guard m != mode else { return }
+    mode = m
+    Task {
+      await bridge.setMode(m.rawValue)
+      autoTranslateIfNeeded()
+    }
+  }
+
+  // MARK: - 菜单操作
+
+  func toggleStar() {
+    guard let a = article, let articles = svc.articles else { return }
+    let next = !a.item.isStarred
+    article?.item.isStarred = next
+    Task {
+      do throws(VersoError) {
+        try await articles.star(a.id, next)
+      } catch {
+        article?.item.isStarred = !next
+        notice = error.message
+      }
+    }
+  }
+
+  func markUnread() {
+    guard let articles = svc.articles else { return }
+    keptUnread = true
+    article?.item.isRead = false
+    let id = articleId
+    Task { try? await articles.markRead([id], false) }
+  }
+
+  // MARK: - 栏
+
+  func scrolled(y: Double, userDriven: Bool) {
+    if bars.update(y: y, userDriven: userDriven) { barsHiddenByScroll = bars.hidden }
+  }
+
+  func showBars() {
+    bars.show()
+    if barsHiddenByScroll { barsHiddenByScroll = false }
+  }
+
+  // MARK: - 外观
+
+  private func applySettings(_ s: VersoModels.Settings) {
+    settings = s
+    let a = Self.appearance(s, systemReduceMotion: systemReduceMotion)
+    Task { await bridge.setAppearance(a) }
+  }
+
+  func setSystemReduceMotion(_ on: Bool) {
+    systemReduceMotion = on
+    applySettings(settings)
+  }
+
+  /// 手机正文比 Mac 大 1px（设置里的 16 → 17px，与设计稿一致）；译文恒不用引用格式
+  static func appearance(_ s: VersoModels.Settings, systemReduceMotion: Bool) -> ReaderBridge.Appearance {
+    ReaderBridge.Appearance(
+      font: s.readerFont.rawValue, fontSize: phoneFontSize(s.readerFontSize), lineHeight: s.readerLineHeight.rawValue,
+      accent: s.accentColor.rawValue, quoteStyle: false, scheme: s.theme.rawValue, reduceMotion: s.reduceMotion || systemReduceMotion)
+  }
+
+  static func phoneFontSize(_ setting: Int) -> Int { setting + 1 }
+
+  /// Aa 面板：改阅读设置（与 Mac 共用同一组设置项；范围 15…18）
+  func updateSettings(_ edit: @escaping @Sendable (inout VersoModels.Settings) -> Void) {
+    guard let s = svc.settings else { return }
+    var local = settings
+    edit(&local)
+    applySettings(local)
+    Task {
+      do throws(VersoError) {
+        _ = try await s.update(edit)
+      } catch {
+        notice = error.message
+      }
+    }
+  }
+
+  // MARK: - 摘录 / 高亮（M4）
+
+  /// 按本文摘录重画高亮：打开文章后自动调用；M4 增删改摘录后也调用
+  func refreshHighlights() async {
+    guard article != nil || pendingRevealExcerpt != nil, let notes = svc.notes else { return }
+    highlightSeq += 1
+    let seq = highlightSeq
+    let anchors = ((try? await notes.excerpts(forArticle: articleId)) ?? []).map(HighlightAnchor.init)
+    guard seq == highlightSeq else { return }
+    let missing = await bridge.setHighlights(anchors.map { blockHashMap.highlight($0) })
+    guard seq == highlightSeq else { return }
+    missingHighlightIds = missing
+  }
+
+  /// excerptId 入口：高亮画好后滚到那一句（找不到就提示）
+  private func revealPending() async {
+    guard let ex = pendingRevealExcerpt else { return }
+    pendingRevealExcerpt = nil
+    var found = false
+    if !missingHighlightIds.contains(ex) { found = await bridge.scrollToHighlight(ex) }
+    if !found { notice = "原文已变更，找不到这段了" }
+  }
+
+  /// 清掉缓存的选区和网页里的选区（M4 保存摘录后调用）
+  func clearSelection() {
+    setSelection(nil)
+    pendingSelectionClears += 1
+    Task {
+      await bridge.clearSelection()
+      pendingSelectionClears -= 1
+    }
+  }
+
+  private func setSelection(_ s: ReaderBridge.Selection?) {
+    guard selection != s else { return }
+    selection = s
+    if s != nil { showBars() }
+    onSelection?(s)
+  }
+
+  private func beginNewContent() {
+    setSelection(nil)
+    clickedHighlight = nil
+    missingHighlightIds = []
+  }
+
+  // MARK: - 阅读页消息
+
+  func handle(_ msg: ReaderBridge.Message) {
+    switch msg {
+    case .openLink(let url):
+      openURL?(url)
+    case .openImage(let src, let srcset, let linkHref):
+      // 第一版不做看图器：用系统浏览器打开原图
+      if let pick = SrcsetParser.pickOriginalImage(src: src, srcset: srcset, linkHref: linkHref), let u = URL(string: pick.src) {
+        openURL?(u)
+      }
+    case .openFeed(let id):
+      openFeed?(id)
+    case .fetchFullText:
+      fetchFullText()
+    case .openAudio:
+      if let s = article?.item.audio?.url, let u = URL(string: s) { openURL?(u) }
+    case .scrollProgress:
+      break
+    case .retryBlock(let id):
+      retryBlock(id)
+    case .selectionChanged(let sel):
+      // 清选区还没执行完时到达的，是清除之前排进来的旧上报
+      guard pendingSelectionClears == 0 else { return }
+      setSelection(sel)
+    case .selectionCleared:
+      setSelection(nil)
+    case .highlightClicked(let excerptId, let rect):
+      clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
+    }
+  }
+
+  private(set) var fetchingFullText = false
+
+  func fetchFullText() {
+    guard let articles = svc.articles, article?.url != nil, !fetchingFullText else { return }
+    fetchingFullText = true
+    let id = articleId
+    Task {
+      defer { fetchingFullText = false }
+      do throws(VersoError) {
+        _ = try await articles.fetchFullText(id)
+        await load(markRead: false)
+      } catch {
+        notice = error.message
+      }
+    }
+  }
+}
