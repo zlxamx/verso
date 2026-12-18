@@ -26,6 +26,13 @@ struct ReaderView: View {
 
 struct ReaderScreen: View {
   @Bindable var store: ReaderStore
+  /// 摘录栏 / 记想法面板 / 点已有高亮（M4）
+  @State private var excerpts: ReaderExcerptStore
+
+  init(store: ReaderStore) {
+    self.store = store
+    _excerpts = State(initialValue: ReaderExcerptStore(reader: store))
+  }
   @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
   @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -44,13 +51,15 @@ struct ReaderScreen: View {
       ReaderStatusStack(store: store, openSettings: { router.push(.settings) })
       if store.barsHidden { StatusBarScrim(height: statusBarHeight) }
     }
+    .overlay(alignment: .bottom) { ExcerptOverlay(excerpts: excerpts) }
     .navigationTitle(store.feed?.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar { ReaderToolbar(store: store, showAppearance: $showAppearance) }
+    .toolbar { ReaderToolbar(store: store, excerpts: excerpts, showAppearance: $showAppearance) }
     .toolbar(store.barsHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: store.barsHidden)
     .sheet(isPresented: $showAppearance) { ReaderAppearancePanel(store: store) }
     .modifier(ReaderDialogs(store: store))
+    .modifier(ExcerptDialogs(excerpts: excerpts))
     .onAppear(perform: appear)
     .onDisappear(perform: disappear)
     .onChange(of: systemReduceMotion, initial: true) { _, on in store.setSystemReduceMotion(on) }

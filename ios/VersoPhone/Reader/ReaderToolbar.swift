@@ -1,24 +1,28 @@
 // 阅读页的系统顶栏 / 底栏（设计稿 Main.dc.html）：
 // 顶栏：返回（系统，带上一页标题）、源名（导航标题）、右上角「⋯」菜单；
 // 底栏：星标、「对照 / 译文 / 原文」分段控件、「Aa」。
-// M4：有选区（store.selection != nil）时底栏要换成摘录栏——在 bottomBar 里按 store.selection 分支即可，栏本身不会收起。
+// M4：有选区或点开了已有高亮时，这里不放底栏项（系统底栏随之消失），由 ReaderView 在同一位置浮出摘录栏
+// （ReaderExcerptViews.swift 的 ExcerptBar；放进系统底栏的话 iOS 26 会把整组压成一个图标）。
 import SwiftUI
 
 struct ReaderToolbar: ToolbarContent {
   @Bindable var store: ReaderStore
+  let excerpts: ReaderExcerptStore
   @Binding var showAppearance: Bool
 
   var body: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) { ReaderMoreMenu(store: store) }
-    ToolbarItem(placement: .bottomBar) { StarButton(store: store) }
-    ToolbarItem(placement: .bottomBar) { ReadModePicker(store: store) }
-    ToolbarItem(placement: .bottomBar) {
-      Button {
-        showAppearance = true
-      } label: {
-        Text("Aa").font(.system(size: 17, weight: .medium))
+    if excerpts.bar == nil {
+      ToolbarItem(placement: .bottomBar) { StarButton(store: store) }
+      ToolbarItem(placement: .bottomBar) { ReadModePicker(store: store) }
+      ToolbarItem(placement: .bottomBar) {
+        Button {
+          showAppearance = true
+        } label: {
+          Text("Aa").font(.system(size: 17, weight: .medium))
+        }
+        .accessibilityLabel("字号与字体")
       }
-      .accessibilityLabel("字号与字体")
     }
   }
 }

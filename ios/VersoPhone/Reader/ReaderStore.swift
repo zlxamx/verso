@@ -93,8 +93,8 @@ final class ReaderStore {
   /// 滚动基准不进 Observation（每帧都变），只有 hidden 变了才更新 barsHiddenByScroll
   @ObservationIgnored private var bars = BarAutoHide()
   private(set) var barsHiddenByScroll = false
-  /// 有选区时栏不收起（M4 的摘录栏在底栏位置）
-  var barsHidden: Bool { barsHiddenByScroll && selection == nil }
+  /// 有选区、点开了已有高亮时栏不收起（M4 的摘录栏在底栏位置）
+  var barsHidden: Bool { barsHiddenByScroll && selection == nil && clickedHighlight == nil }
 
   // MARK: 设置
   private(set) var settings = VersoModels.Settings()
@@ -103,8 +103,10 @@ final class ReaderStore {
   // MARK: 摘录（M4 用；见 ReaderSelection.swift 的说明）
   /// 当前选区（长按选中文字后由 JS 防抖上报）：哪一段、哪一侧、文字范围都在里面。收起、滚动、换文章时为 nil
   private(set) var selection: ReaderBridge.Selection?
-  /// 最近一次点到的已有高亮（M4 的高亮面板用，处理完置 nil）
+  /// 点开的已有高亮（M4：非 nil 时底栏是这条高亮的摘录栏）。再点同一条、手指滚动、新选区、换文章时置 nil
   var clickedHighlight: HighlightClick?
+  /// 摘录服务（M4 的 ReaderExcerptStore 用）
+  var noteService: (any NoteService)? { svc.notes }
   /// 当前文章的段落 id ↔ hash（存摘录前把 blockId 换成 hash）
   @ObservationIgnored private(set) var blockHashMap = BlockHashMap()
   /// 当前文章里找不到原句的摘录
@@ -421,6 +423,7 @@ final class ReaderStore {
   // MARK: - 栏
 
   func scrolled(y: Double, userDriven: Bool) {
+    if userDriven, clickedHighlight != nil { clickedHighlight = nil }
     if bars.update(y: y, userDriven: userDriven) { barsHiddenByScroll = bars.hidden }
   }
 
@@ -502,7 +505,10 @@ final class ReaderStore {
   private func setSelection(_ s: ReaderBridge.Selection?) {
     guard selection != s else { return }
     selection = s
-    if s != nil { showBars() }
+    if s != nil {
+      clickedHighlight = nil
+      showBars()
+    }
     onSelection?(s)
   }
 
@@ -540,7 +546,13 @@ final class ReaderStore {
     case .selectionCleared:
       setSelection(nil)
     case .highlightClicked(let excerptId, let rect):
-      clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
+      // 再点同一条收起；点别的换成那条
+      if clickedHighlight?.excerptId == excerptId {
+        clickedHighlight = nil
+      } else {
+        clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
+        showBars()
+      }
     }
   }
 
