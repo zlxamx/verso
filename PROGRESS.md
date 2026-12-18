@@ -1399,3 +1399,17 @@ macos/Scripts/s5-perf-check.sh
 - **验收**：在 iOS 27.2 模拟器上编译、安装、启动，无启动错误横幅；订阅 → 未读 → 文章 #1 → 返回 → 笔记 → 摘录（阅读页显示「文章 #1，摘录 #1」）→ 返回 → 设置，逐页截图 / 无障碍树确认。
 - **给 M1/M2/M3 的分工**：见 `ios/VersoPhone/App/Route.swift` 的注释；M1 改 `Feeds/` 和 `Settings/SubscriptionSettingsSection.swift`，M2 改 `Articles/`，M3 改 `Reader/` 和 `Settings/TranslationSettingsSection.swift`，M4 改 `Notes/`。`App/` 下的文件（路由、环境、RootView）要改时在说明里写清楚，避免并行冲突。
 
+
+## 手机端 M1 · 订阅源页与导入（2026-12-18）
+
+分支 `claude/ios-m1-feeds-e94199`（从 M0 切出）。只改了 `ios/VersoPhone/Feeds/`、`ios/VersoPhone/Settings/SubscriptionSettingsSection.swift`、`ios/VersoPhoneTests/FeedsTests.swift`；**没改 `App/` 下的共享文件**，也没改核心模块。
+
+- **M1-01**：`FeedsMapper`（纯函数）把订阅树 + 计数 + 展开状态 + 排序设置映射成行（文件夹在前、展开的文件夹下面跟它的源、再是顶层源；排序规则同 Mac 侧栏，只在文件夹内排）；`FeedsStore` 用 `observeTree / counts.observe / settings.observe / notes.observe / events` 订阅，写操作后不手动刷新。定时刷新用核心的 `RefreshScheduler`：回到前台时按「距上次更新还差多久」计时，进后台停。
+- **M1-02**：订阅源页（根）：大标题「订阅」，右上角设置 + 添加菜单（添加订阅源 / 新建文件夹 / 导入 OPML）；2×2 入口（全部 / 未读数 / 星标数 / 笔记=摘录数）；文件夹点箭头展开、点名字进 `.articles(.folder)`；源进 `.articles(.feed)`；出错源名字下红字「更新失败：……」，点红色图标弹操作单「重试更新 / 编辑订阅源 / 取消订阅」（取消订阅二次确认，文案同 Mac）；长按：源「重命名 / 移动到文件夹（含新建文件夹并移入）/ 编辑订阅源 / 重试更新 / 取消订阅」，文件夹「重命名 / 解散文件夹」；下拉刷新全部；底部「N 分钟前更新」/「正在更新 x/y」；刷新结果用底部短提示。编辑订阅源表单（名称、文件夹、总是抓取全文、订阅地址、上次更新）。
+- **M1-03**：空状态（「还没有订阅」+ 导入 OPML 主按钮 + 添加订阅源；没填 Key 时「还没填 DeepSeek API Key」卡片，「去填写」push `.settings`，Key 状态用 `SettingsService.get()` 的 `ApiKeyStatus`，页面出现时重查）。导入 OPML：系统文件选择器 → `LiveOPMLService.importFile`，进度卡片可取消，完成后提示「导入了 N 个订阅源、M 个文件夹，跳过 K 个（已订阅或网址无效）」，刷新由导入服务自动开始，失败的源标红并提示几个失败。添加订阅源：系统表单，粘贴网址 → 查找（自动发现，多个候选可选）→ 名称 / 文件夹 / 总是抓取全文；网址不合法、找不到订阅源、已订阅都有提示。
+- **M1-04**：设置页「订阅」一节：导入 / 导出 OPML（`fileExporter`）、自动刷新间隔、订阅源排序、显示未读数（Dock 角标、隐藏已读的源等不适合手机的不放）。
+- **M1-05（模拟器验收修正）**：`.opml` 没有 App 声明类型，`UTType(filenameExtension:conformingTo: .xml)` 生成的动态类型和「文件」里的对不上，文件是灰的；改成不带 conformingTo，并允许 `.data`。行里的按钮从 `.borderless` 改 `.plain`，否则文字被染成强调色。
+- **测试**：`make ios-test` 10 条（新增 7 条：折叠 / 展开 / 计数覆盖 / 错误文字 / 排序 / 文案，以及空库导入一份 OPML → 树 → 自动刷新失败标红 → 再导入全部跳过；刷新只连 127.0.0.1:9，不联网）；Mac `make test` 211 条通过。
+- **验收（iPhone 18 Pro 模拟器）**：空库 → 空状态 → 从「文件」导入 6 个源 2 个文件夹 → 订阅源树、未读数、文件夹展开、404 源红字 → 操作单 → 取消订阅确认 → 长按菜单移动到文件夹 → 设置页导出 OPML（「文件」里得到 Verso.opml）→ 添加订阅源校验提示。截图在 `build/m1/`（不入库）。
+- **踩坑**：iOS 26 起 `confirmationDialog` 挂在整页上时显示为指向页面顶部的气泡，不是底部操作单；功能正常。模拟器里文件选择器 / 导出面板第一次弹出要 3–5 秒，期间是白屏。
+- **还剩**：笔记入口 push `.notes`、Key 填写都归 M3/M4；文件夹拖动排序、「全部标为已读」没做（Mac 有，设计稿没要求）。
