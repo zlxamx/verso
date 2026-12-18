@@ -1,22 +1,118 @@
 // 订阅源页（M1）：根页面。入口 FeedsView()。
 // 跳转：全部 / 未读 / 星标 / 文件夹 / 单个源 → Route.articles(Scope)；笔记 → Route.notes；设置 → Route.settings。
+// 没有订阅时显示空状态（FeedsEmptyView）。弹窗、确认框在 FeedsDialogs.swift。
 import SwiftUI
 import VersoModels
 
 struct FeedsView: View {
+  @Environment(PhoneEnvironment.self) private var env
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var store = FeedsStore()
+  @State private var dialogs = FeedsDialogState()
+
   var body: some View {
-    PlaceholderPage(title: "订阅", detail: "M1 占位：订阅源、文件夹、导入 OPML") {
-      NavigationLink("全部文章", value: Route.articles(.all))
-      NavigationLink("未读", value: Route.articles(.unread))
-      NavigationLink("星标", value: Route.articles(.starred))
-      NavigationLink("示例订阅源 #1", value: Route.articles(.feed(1)))
-      NavigationLink("笔记", value: Route.notes)
-    }
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        NavigationLink(value: Route.settings) { Image(systemName: "gearshape") }
-          .accessibilityLabel("设置")
+    content
+      .navigationTitle("订阅")
+      .navigationBarTitleDisplayMode(.large)
+      .toolbar { toolbar }
+      .safeAreaInset(edge: .bottom) { FeedsToast(message: store.toast) }
+      .modifier(FeedsDialogs(store: store, dialogs: dialogs))
+      .opmlImporter(isPresented: $dialogs.importingOPML) { store.show($0) }
+      .task { await store.observe(env) }
+      .onAppear { Task { await store.checkApiKey() } }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { store.scheduleAutoRefresh() } else if phase == .background { store.stopAutoRefresh() }
       }
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    if store.isEmpty {
+      FeedsEmptyView(apiKeyConfigured: store.apiKeyConfigured, dialogs: dialogs)
+    } else {
+      FeedsList(store: store, dialogs: dialogs)
+    }
+  }
+
+  @ToolbarContentBuilder
+  private var toolbar: some ToolbarContent {
+    ToolbarItemGroup(placement: .topBarTrailing) {
+      NavigationLink(value: Route.settings) { Image(systemName: "gearshape") }
+        .accessibilityLabel("设置")
+      Menu {
+        Button("添加订阅源", systemImage: "plus") { dialogs.addingFeed = true }
+        Button("新建文件夹", systemImage: "folder.badge.plus") { dialogs.newFolder = .init(feedId: nil) }
+        Button("导入 OPML", systemImage: "square.and.arrow.down") { dialogs.importingOPML = true }
+      } label: {
+        Image(systemName: "plus")
+      }
+      .accessibilityLabel("添加订阅")
+    }
+  }
+}
+
+/// 有订阅时的列表：四块入口 + 订阅源分组 + 底部更新时间；下拉刷新全部源
+private struct FeedsList: View {
+  let store: FeedsStore
+  let dialogs: FeedsDialogState
+
+  var body: some View {
+    List {
+      Section {
+        FeedsTiles(unread: store.counts?.unread, starred: store.counts?.starred, excerpts: store.excerptCount)
+      }
+      .listRowInsets(EdgeInsets())
+      .listRowBackground(Color.clear)
+      Section {
+        ForEach(store.rows) { row in
+          FeedsRowView(row: row, store: store, dialogs: dialogs)
+        }
+      } header: {
+        Text("订阅源")
+      } footer: {
+        FeedsFooter(refreshing: store.refreshing, lastUpdated: store.lastUpdated)
+      }
+    }
+    .listStyle(.insetGrouped)
+    .refreshable { await store.refreshAll() }
+  }
+}
+
+private struct FeedsFooter: View {
+  let refreshing: (done: Int, total: Int)?
+  let lastUpdated: EpochMillis?
+
+  var body: some View {
+    // 每分钟重算一次「N 分钟前」
+    TimelineView(.periodic(from: .now, by: 60)) { _ in
+      Text(text)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
+    }
+  }
+
+  private var text: String {
+    if let r = refreshing { return r.total > 1 ? "正在更新 \(r.done)/\(r.total)" : "正在更新…" }
+    guard let lastUpdated else { return "还没有更新过" }
+    let rel = FeedsTime.relative(lastUpdated)
+    return rel == "刚刚" ? "刚刚更新" : "\(rel)更新"
+  }
+}
+
+private struct FeedsToast: View {
+  let message: String?
+
+  var body: some View {
+    if let message {
+      Text(message)
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.bottom, 8)
+        .transition(.opacity)
+        .accessibilityAddTraits(.updatesFrequently)
     }
   }
 }
