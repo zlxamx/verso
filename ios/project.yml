@@ -44,7 +44,7 @@ targets:
         product: VersoTranslation
     settings:
       base:
-        PRODUCT_NAME: Verso
+        PRODUCT_NAME: VersoPhone
         PRODUCT_BUNDLE_IDENTIFIER: local.verso.reader.ios
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

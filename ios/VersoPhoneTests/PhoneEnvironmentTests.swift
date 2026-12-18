@@ -3,7 +3,7 @@ import Foundation
 import Testing
 import VersoModels
 import VersoStorage
-@testable import Verso
+@testable import VersoPhone
 
 @MainActor
 struct PhoneEnvironmentTests {
