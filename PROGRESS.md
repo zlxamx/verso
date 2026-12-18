@@ -1399,3 +1399,14 @@ macos/Scripts/s5-perf-check.sh
 - **验收**：在 iOS 27.2 模拟器上编译、安装、启动，无启动错误横幅；订阅 → 未读 → 文章 #1 → 返回 → 笔记 → 摘录（阅读页显示「文章 #1，摘录 #1」）→ 返回 → 设置，逐页截图 / 无障碍树确认。
 - **给 M1/M2/M3 的分工**：见 `ios/VersoPhone/App/Route.swift` 的注释；M1 改 `Feeds/` 和 `Settings/SubscriptionSettingsSection.swift`，M2 改 `Articles/`，M3 改 `Reader/` 和 `Settings/TranslationSettingsSection.swift`，M4 改 `Notes/`。`App/` 下的文件（路由、环境、RootView）要改时在说明里写清楚，避免并行冲突。
 
+
+## 手机端 M2 · 文章列表与速览（2026-12-18）
+
+分支 `claude/ios-m2-articles-3fabf2`（从 M0 切出）。只改了 `ios/VersoPhone/Articles/` 和新增 `ios/VersoPhoneTests/ArticleListStoreTests.swift`，没动 `App/` 下的共享文件。
+
+- **M2-01 Store**（`ArticleListStore.swift` / `ArticleListModels.swift`，逻辑照 Mac 版 `ArticleListStore` 移植）：每页 50 条游标分页，滚到底部附近取下一页；按「今天 / 昨天 / 更早」分组；行数据 `ArticleRowModel`（Equatable 值类型）在 Store 里算好；「未读」范围只查未读，点开 / 滑动标已读的行就地变灰、留到离开页面（Store 放在页面的 `@State`，push 阅读页再回来还在）；监听 `observeTree`（源名、图标、更新时间）、计数（标题下「N 篇 · X 分钟前更新」）、事件（`.titleTranslated` / `.translationStatus` 就地更新，`.refreshDone` 合并新文章）。全部标为已读不弹确认，底部提示条「已将 N 篇标为已读 · 撤销」10 秒；撤销调 `ArticleService.undo` 并把那几行恢复成未读。速览进入时把已加载的非中文、没译文的标题交给 `TranslationService.translateTitles`，翻页后接着翻；没 Key 时静默停下、显示原标题，其他错误出提示条。
+- **M2-02 界面**（`ArticleListView.swift` / `ArticleRowViews.swift`，设计稿 `List.dc.html`、`Skim.dc.html` 方案二）：`List(.plain)`，系统大标题 + 小字副标题，组名吸顶（实底色）；行：未读圆点、源图标（加载不到用首字 + 固定底色）、源名 · 相对时间 · 已翻译、星标、原标题 3 行（未读加粗）、译文 2 行、64pt 缩略图。速览：小标题「未读 / 速览 · N 篇」，一行一条（译文标题，没有就原标题）+ 星标 + 时间。右上角 速览切换 + 全部标为已读（两种模式按钮位置不变，没照设计稿在速览里调换顺序）。左滑加/去星标，右滑切换已读/未读；下拉刷新当前范围（单源 / 文件夹里的源 / 全部）；空状态（没有未读文章 / 还没有星标文章 / 这里还没有文章）。
+- **M2-03 测试**：`ArticleListStoreTests` 11 条（分组边界含未来时间、空组省略、行映射含无标题/播客封面/中文源、分页不重不漏、未读范围保留刚读的行并写库、全部已读+撤销只影响本范围、没有未读时的提示、空范围、速览只送非中文标题、没 Key 不报错、事件更新标题），内存库 + 真实 FeedsKit。`make ios-test` 14 条全过，`make ios-build`、Mac `make test` 通过。
+- **模拟器验收**（iPhone 18 Pro Max，`work.db` 副本 18840 篇）：未读 / 全部 / 不存在的源（空状态）、速览（无 Key 显示原标题）、全部已读 → 撤销、左右滑、连续翻页、下拉刷新（新增文章进「今天」、「刚刚更新」）逐项截图确认。
+- **踩到的坑**：① App 目标默认主线程隔离，`UIColor { trait in … }` 动态颜色的闭包会被 SwiftUI 在渲染线程上调用，继承主线程隔离直接 `dispatch_assert_queue` 崩溃——放颜色的类型要标 `nonisolated`（`ArticleListPalette`）。② 页面先显示 `Color.clear` 再换成 List 时，导航栏一直是小标题；占位也要用 `List`。③ 提示条整条加 `onTapGesture` 会吃掉「撤销」按钮的点击。④ Mac 的 `make test` 偶发失败（`TitleTests` 的请求次数断言、`VersoStorageTests`），本分支没改 `Sources/`，重跑即过。
+- **没做 / 留给后面**：列表标题的 `listTitleMode`（只显示译文）没接；速览标题没有 Mac 那样「严格从上到下逐条出现」的缓冲；从阅读页「标为未读」后返回，列表要靠 M3 发事件或下次进入才更新（目前只在点开时本地标已读）；缩略图用 `AsyncImage`，没有额外缓存。
