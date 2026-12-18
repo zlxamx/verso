@@ -1410,3 +1410,5 @@ macos/Scripts/s5-perf-check.sh
 - **模拟器验收**（iPhone 18 Pro Max，`work.db` 副本 18840 篇）：未读 / 全部 / 不存在的源（空状态）、速览（无 Key 显示原标题）、全部已读 → 撤销、左右滑、连续翻页、下拉刷新（新增文章进「今天」、「刚刚更新」）逐项截图确认。
 - **踩到的坑**：① App 目标默认主线程隔离，`UIColor { trait in … }` 动态颜色的闭包会被 SwiftUI 在渲染线程上调用，继承主线程隔离直接 `dispatch_assert_queue` 崩溃——放颜色的类型要标 `nonisolated`（`ArticleListPalette`）。② 页面先显示 `Color.clear` 再换成 List 时，导航栏一直是小标题；占位也要用 `List`。③ 提示条整条加 `onTapGesture` 会吃掉「撤销」按钮的点击。④ Mac 的 `make test` 偶发失败（`TitleTests` 的请求次数断言、`VersoStorageTests`），本分支没改 `Sources/`，重跑即过。
 - **没做 / 留给后面**：列表标题的 `listTitleMode`（只显示译文）没接；速览标题没有 Mac 那样「严格从上到下逐条出现」的缓冲；从阅读页「标为未读」后返回，列表要靠 M3 发事件或下次进入才更新（目前只在点开时本地标已读）；缩略图用 `AsyncImage`，没有额外缓存。
+
+- **Gemini 审查修复（M2-05）**：空列表下拉刷新后能继续翻页；从阅读页返回按 id 核对刚打开和屏幕内各行的已读/星标/译文标题；速览快速开关不再卡死标题翻译；翻页失败显示「重试」；全部已读后翻页再撤销恢复分页游标。iOS 测试 19 条全过。

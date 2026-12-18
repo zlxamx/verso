@@ -81,6 +81,8 @@ struct ArticleListToast: Identifiable, Equatable {
     let token: String
     /// 撤销时要在列表里恢复成未读的行
     let ids: [Int64]
+    /// 全部标为已读前的分页游标（未读范围撤销前若翻页把游标清成 nil，撤销后恢复）
+    let nextCursor: String?
   }
 
   let id = UUID()

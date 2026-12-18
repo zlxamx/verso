@@ -27,6 +27,7 @@ final class ArticleListStore {
   private(set) var loading = false
   private(set) var loadedOnce = false
   private(set) var error: String?
+  private(set) var loadMoreError: String?
   private(set) var skim = false
   /// 速览正在翻译标题
   private(set) var titlesRunning = false
@@ -34,9 +35,13 @@ final class ArticleListStore {
   private(set) var feeds: [Int64: Feed] = [:]
   private var folders: [Int64: Folder] = [:]
   private var counts: Counts?
+  private(set) var nextCursor: String?
 
-  @ObservationIgnored private var nextCursor: String?
   @ObservationIgnored private var requestSeq = 0
+  @ObservationIgnored private var mutationSeq = 0
+  @ObservationIgnored private var lastOpenedId: Int64?
+  @ObservationIgnored private var visibleIds: Set<Int64> = []
+  @ObservationIgnored private var titlesSeq = 0
   @ObservationIgnored private var titlesTask: Task<Void, Never>?
   /// 没 Key、Key 无效等之后不再自动翻译，直到再次进入速览
   @ObservationIgnored private var titlesBlocked = false
@@ -166,6 +171,7 @@ final class ArticleListStore {
     requestSeq += 1
     let seq = requestSeq
     loading = true
+    loadMoreError = nil
     defer { if seq == requestSeq { loading = false; loadedOnce = true } }
     do throws(VersoError) {
       let page = try await articles.list(query)
@@ -188,16 +194,23 @@ final class ArticleListStore {
     q.cursor = cursor
     let seq = requestSeq
     loading = true
+    loadMoreError = nil
     defer { if seq == requestSeq { loading = false } }
-    guard let page = try? await articles.list(q), seq == requestSeq else { return }
-    let known = Set(items.map(\.id))
-    items += page.items.filter { !known.contains($0.id) }
-    nextCursor = page.nextCursor
-    rebuild()
-    if skim { translateTitles() }
+    do throws(VersoError) {
+      let page = try await articles.list(q)
+      guard !Task.isCancelled, seq == requestSeq else { return }
+      let known = Set(items.map(\.id))
+      items += page.items.filter { !known.contains($0.id) }
+      nextCursor = page.nextCursor
+      rebuild()
+      if skim { translateTitles() }
+    } catch {
+      guard !Task.isCancelled, seq == requestSeq else { return }
+      loadMoreError = error.message
+    }
   }
 
-  /// 下拉刷新：刷新当前范围的订阅源，完成后合并新文章（已有行的已读/星标不变）
+  /// 下拉刷新：刷新当前范围的订阅源，完成后合并新文章并同步已有行状态
   func refresh() async {
     guard let feedService else { return }
     let target: RefreshTarget
@@ -216,23 +229,35 @@ final class ArticleListStore {
     }
   }
 
-  /// 重新取第一页：插入新文章，同步已有文章的摘要/封面，已读与星标保持列表里的状态
+  /// 重新取第一页：插入新文章，同步已有文章的最新状态与摘要/封面
   func mergeNew() async {
     guard let articles else { return }
     let seq = requestSeq
+    let mut = mutationSeq
     guard let page = try? await articles.list(query), seq == requestSeq else { return }
+    let wasEmpty = items.isEmpty
     let byId = Dictionary(page.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     for i in items.indices {
       guard let latest = byId[items[i].id] else { continue }
       items[i].snippet = latest.snippet
       items[i].imageUrl = latest.imageUrl
+      items[i].titleZh = latest.titleZh
+      items[i].translationState = latest.translationState
+      if mut == mutationSeq {
+        items[i].isRead = latest.isRead
+        items[i].isStarred = latest.isStarred
+      }
     }
     let known = Set(items.map(\.id))
     let fresh = page.items.filter { !known.contains($0.id) }
     if !fresh.isEmpty {
       items = (items + fresh).sorted { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
     }
-    if items.isEmpty && !page.items.isEmpty { nextCursor = page.nextCursor }
+    if wasEmpty && !page.items.isEmpty {
+      nextCursor = page.nextCursor
+      loadMoreError = nil
+      error = nil
+    }
     rebuild()
     if skim && !fresh.isEmpty { translateTitles() }
   }
@@ -257,17 +282,72 @@ final class ArticleListStore {
 
   // MARK: - 打开、已读、星标
 
-  /// 点开一篇：阅读页负责写库（打开即标已读），这里先把行变成已读，返回列表时不用重新查
+  /// 点开一篇：阅读页负责写库（打开即标已读），这里先把行变成已读；返回列表时再按 id 核对库里的最新状态
   func opened(_ id: Int64) {
+    mutationSeq += 1
+    lastOpenedId = id
     update(id) { $0.isRead = true }
+  }
+
+  func rowAppeared(_ id: Int64) { visibleIds.insert(id) }
+  func rowDisappeared(_ id: Int64) { visibleIds.remove(id) }
+
+  /// 从阅读页返回时按 id 查回刚打开那篇及屏幕内各行的最新状态，原地更新（不从「未读」列表移除行）
+  func syncReturned() async {
+    guard let articles, loadedOnce else { return }
+    let seq = requestSeq
+    let mut = mutationSeq
+    let opened = lastOpenedId
+    var ordered: [Int64] = []
+    if let opened { ordered.append(opened) }
+    for id in visibleIds where id != opened { ordered.append(id) }
+    let known = Set(items.map(\.id))
+    let ids = ordered.filter { known.contains($0) }
+    guard !ids.isEmpty else {
+      if lastOpenedId == opened { lastOpenedId = nil }
+      return
+    }
+
+    var fetched: [Int64: ArticleListItem] = [:]
+    for id in ids {
+      guard !Task.isCancelled, seq == requestSeq, mut == mutationSeq else { return }
+      if let article = try? await articles.get(id) {
+        fetched[id] = article.item
+      }
+    }
+    guard !Task.isCancelled, seq == requestSeq, mut == mutationSeq else { return }
+    if lastOpenedId == opened { lastOpenedId = nil }
+
+    var changed = false
+    for i in items.indices {
+      guard let latest = fetched[items[i].id] else { continue }
+      if items[i].isRead != latest.isRead
+        || items[i].isStarred != latest.isStarred
+        || items[i].translationState != latest.translationState
+        || items[i].titleZh != latest.titleZh
+        || items[i].snippet != latest.snippet
+        || items[i].imageUrl != latest.imageUrl
+      {
+        items[i].isRead = latest.isRead
+        items[i].isStarred = latest.isStarred
+        items[i].translationState = latest.translationState
+        items[i].titleZh = latest.titleZh
+        items[i].snippet = latest.snippet
+        items[i].imageUrl = latest.imageUrl
+        changed = true
+      }
+    }
+    if changed { rebuild() }
   }
 
   func toggleRead(_ id: Int64) async {
     guard let it = item(id) else { return }
     let read = !it.isRead
+    mutationSeq += 1
     update(id) { $0.isRead = read }
     guard let articles else { return }
     do throws(VersoError) { try await articles.markRead([id], read) } catch {
+      mutationSeq += 1
       update(id) { $0.isRead = !read }
       show(error.message)
     }
@@ -276,9 +356,11 @@ final class ArticleListStore {
   func toggleStar(_ id: Int64) async {
     guard let it = item(id) else { return }
     let starred = !it.isStarred
+    mutationSeq += 1
     update(id) { $0.isStarred = starred }
     guard let articles else { return }
     do throws(VersoError) { try await articles.star(id, starred) } catch {
+      mutationSeq += 1
       update(id) { $0.isStarred = !starred }
       show(error.message)
     }
@@ -288,13 +370,16 @@ final class ArticleListStore {
 
   func markAllRead() async {
     guard let articles else { return }
+    let cursorBefore = nextCursor
     do throws(VersoError) {
       let r = try await articles.markAllRead(scope)
       // 列表里的行都属于这个范围：未读的就地变成已读，撤销时恢复
       let restore = items.filter { !$0.isRead }.map(\.id)
+      let savedCursor = nextCursor ?? cursorBefore
+      mutationSeq += 1
       update(restore, read: true)
       guard r.count > 0 else { return show("没有未读的文章") }
-      show("已将 \(r.count) 篇标为已读", undo: .init(token: r.undoToken, ids: restore))
+      show("已将 \(r.count) 篇标为已读", undo: .init(token: r.undoToken, ids: restore, nextCursor: savedCursor))
     } catch {
       show(error.message)
     }
@@ -305,7 +390,16 @@ final class ArticleListStore {
     dismissToast()
     do throws(VersoError) {
       try await articles?.undo(u.token)
+      mutationSeq += 1
       update(u.ids, read: false)
+      if scope == .unread {
+        if nextCursor == nil, let saved = u.nextCursor {
+          nextCursor = saved
+          loadMoreError = nil
+        } else if items.isEmpty && nextCursor == nil {
+          await reload()
+        }
+      }
     } catch {
       show(error.message)
     }
@@ -339,6 +433,7 @@ final class ArticleListStore {
       titlesAttempted = []
       translateTitles()
     } else {
+      titlesSeq += 1
       titlesTask?.cancel()
       titlesTask = nil
       titlesRunning = false
@@ -353,16 +448,19 @@ final class ArticleListStore {
       .filter { $0.titleZh == nil && !titlesAttempted.contains($0.id) && !TitleFilter.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
       .map(\.id)
     guard !ids.isEmpty else { return }
+    titlesSeq += 1
+    let seq = titlesSeq
     titlesAttempted.formUnion(ids)
     titlesRunning = true
     titlesTask = Task { [weak self] in
       let result: Result<[Int64: String], VersoError>
       do throws(VersoError) { result = .success(try await translation.translateTitles(ids)) } catch { result = .failure(error) }
-      self?.titlesFinished(result)
+      self?.titlesFinished(result, seq: seq)
     }
   }
 
-  private func titlesFinished(_ result: Result<[Int64: String], VersoError>) {
+  private func titlesFinished(_ result: Result<[Int64: String], VersoError>, seq: Int) {
+    guard seq == titlesSeq else { return }
     titlesTask = nil
     titlesRunning = false
     guard skim else { return }

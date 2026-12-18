@@ -240,6 +240,142 @@ struct ArticleListStoreTests {
     lib.events.emit(.titleTranslated(articleId: id, titleZh: "第 0 篇"))
     try await waitUntil { store.item(id)?.titleZh == "第 0 篇" }
   }
+
+  @Test func mergeNewSetsNextCursorWhenOriginallyEmpty() async throws {
+    let lib = try Library(count: 0, base: base)
+    let emptyFeed = try FeedRepository(lib.db).insert(
+      folderId: nil, title: "Empty", feedUrl: "https://c.example.com/rss", alwaysFullText: false, now: 0)
+    let store = lib.store(.feed(emptyFeed))
+    store.pageSize = 30
+    await store.start()
+    #expect(store.items.isEmpty)
+    #expect(!store.hasMore)
+
+    let newItems = (0..<65).map { i in
+      NewArticle(
+        guid: "c#\(i)", title: "New \(i)", url: "https://example.com/c/\(i)", author: nil, snippet: "Body \(i)",
+        contentHtml: "<p>Body \(i)</p>", wordCount: 2, publishedAt: base - EpochMillis(i) * 60_000,
+        audioUrl: nil, audioDuration: nil, coverUrl: nil)
+    }
+    _ = try ArticleRepository(lib.db).storeRefresh(
+      feedId: emptyFeed, siteUrl: nil, iconUrl: nil, etag: nil, lastModified: nil, now: 2, items: newItems)
+
+    await store.mergeNew()
+    #expect(store.items.count == 30)
+    #expect(store.hasMore)
+    await store.loadMore()
+    await store.loadMore()
+    #expect(store.items.count == 65)
+    #expect(!store.hasMore)
+  }
+
+  @Test func syncReturnedUpdatesOpenedAndVisibleRowsInPlace() async throws {
+    let lib = try Library(count: 3, base: base)
+    let store = lib.store(.unread)
+    await store.start()
+    let first = try #require(store.items.first?.id)
+    let second = store.items[1].id
+    store.rowAppeared(second)
+
+    store.opened(first)
+    #expect(store.item(first)?.isRead == true)
+    try await lib.kit.articles.markRead([first], false)
+    try await lib.kit.articles.star(first, true)
+    try TranslationRepository(lib.db).saveTitleZh(articleId: first, html: "译文标题")
+    try TranslationRepository(lib.db).setState(articleId: first, .done)
+
+    try await lib.kit.articles.markRead([second], true)
+    try await lib.kit.articles.star(second, true)
+
+    await store.syncReturned()
+    #expect(store.items.count == 5)
+    let updatedFirst = try #require(store.item(first))
+    #expect(!updatedFirst.isRead && updatedFirst.isStarred)
+    #expect(updatedFirst.titleZh == "译文标题" && updatedFirst.translationState == .done)
+    let updatedSecond = try #require(store.item(second))
+    #expect(updatedSecond.isRead && updatedSecond.isStarred)
+  }
+
+  @Test func skimRapidToggleStaleCancelDoesNotBlockTitles() async throws {
+    let lib = try Library(count: 40, base: base)
+    let translator = ControllableTitleTranslator()
+    let store = lib.store(.all, translation: translator)
+    store.pageSize = 20
+    await store.start()
+
+    store.setSkim(true)
+    try await waitUntil { translator.callCount == 1 }
+    store.setSkim(false)
+    store.setSkim(true)
+    try await waitUntil { translator.callCount == 2 }
+
+    // 旧任务迟到的取消回调不得覆写新任务或锁死后续翻译
+    translator.resolve(at: 0, with: .failure(VersoError(.cancelled, "已取消")))
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(store.titlesRunning)
+
+    let secondIds = translator.ids(at: 1)
+    translator.resolve(at: 1, with: .success(Dictionary(uniqueKeysWithValues: secondIds.map { ($0, "译：\($0)") })))
+    try await waitUntil { !store.titlesRunning }
+    #expect(secondIds.allSatisfy { store.item($0)?.titleZh == "译：\($0)" })
+
+    // 后续翻页仍能继续翻译新页标题
+    await store.loadMore()
+    try await waitUntil { translator.callCount == 3 }
+    let thirdIds = translator.ids(at: 2)
+    translator.resolve(at: 2, with: .success(Dictionary(uniqueKeysWithValues: thirdIds.map { ($0, "译：\($0)") })))
+    try await waitUntil { !store.titlesRunning }
+    #expect(thirdIds.allSatisfy { store.item($0)?.titleZh == "译：\($0)" })
+  }
+
+  @Test func loadMoreFailureSetsErrorAndCanRetry() async throws {
+    let lib = try Library(count: 60, base: base)
+    let proxy = FailingNextPageArticleService(lib.kit.articles)
+    let store = ArticleListStore(
+      scope: .all, articles: proxy, feeds: lib.kit.feeds, counts: lib.kit.counts, translation: nil, events: lib.events)
+    store.pageSize = 30
+    await store.start()
+    #expect(store.items.count == 30)
+    let cursorBefore = try #require(store.nextCursor)
+    #expect(store.loadMoreError == nil)
+
+    await store.loadMore()
+    #expect(store.items.count == 30)
+    #expect(store.nextCursor == cursorBefore)
+    #expect(store.loadMoreError == "分页读取失败")
+
+    await store.loadMore()
+    #expect(store.loadMoreError == nil)
+    #expect(store.items.count == 60)
+    #expect(store.nextCursor != cursorBefore)
+
+    await store.loadMore()
+    #expect(store.items.count == 62)
+    #expect(!store.hasMore)
+  }
+
+  @Test func markAllReadLoadMoreThenUndoRestoresPagination() async throws {
+    let lib = try Library(count: 70, base: base)
+    let store = lib.store(.unread)
+    store.pageSize = 30
+    await store.start()
+    #expect(store.items.count == 30)
+    #expect(store.hasMore)
+
+    await store.markAllRead()
+    #expect(store.items.allSatisfy { $0.isRead })
+    await store.loadMore()
+    #expect(store.items.count == 30)
+    #expect(!store.hasMore)
+
+    await store.undo()
+    #expect(store.items.allSatisfy { !$0.isRead })
+    #expect(store.hasMore)
+    await store.loadMore()
+    await store.loadMore()
+    #expect(store.items.count == 72)
+    #expect(!store.hasMore)
+  }
 }
 
 @MainActor
@@ -270,4 +406,68 @@ private final class FakeTitleTranslator: TranslationService, @unchecked Sendable
   func clear(_ articleId: Int64) async throws(VersoError) {}
   func testConnection() async throws(VersoError) -> ConnectionTest { throw .internal("unused") }
   func listModels() async throws(VersoError) -> [String] { [] }
+}
+
+/// 可按序号手动放行返回结果的标题翻译桩，用于测速览快速开关竞态
+private final class ControllableTitleTranslator: TranslationService, @unchecked Sendable {
+  private let lock = NSLock()
+  private var calls: [(ids: [Int64], cont: CheckedContinuation<Result<[Int64: String], VersoError>, Never>)] = []
+
+  var callCount: Int { lock.withLock { calls.count } }
+
+  func ids(at index: Int) -> [Int64] { lock.withLock { calls[index].ids } }
+
+  func resolve(at index: Int, with result: Result<[Int64: String], VersoError>) {
+    let cont = lock.withLock { calls[index].cont }
+    cont.resume(returning: result)
+  }
+
+  func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String] {
+    let result: Result<[Int64: String], VersoError> = await withCheckedContinuation { cont in
+      lock.withLock { calls.append((ids, cont)) }
+    }
+    switch result {
+    case .success(let map): return map
+    case .failure(let error): throw error
+    }
+  }
+
+  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView { throw .internal("unused") }
+  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate { throw .internal("unused") }
+  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {}
+  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {}
+  func stop(_ articleId: Int64) async {}
+  func clear(_ articleId: Int64) async throws(VersoError) {}
+  func testConnection() async throws(VersoError) -> ConnectionTest { throw .internal("unused") }
+  func listModels() async throws(VersoError) -> [String] { [] }
+}
+
+/// 包装真实 ArticleService：第一次带 cursor 的翻页抛错，之后正常透传
+private final class FailingNextPageArticleService: ArticleService, @unchecked Sendable {
+  private let base: any ArticleService
+  private let lock = NSLock()
+  private var failNextPaged = true
+
+  init(_ base: any ArticleService) { self.base = base }
+
+  func list(_ query: ListQuery) async throws(VersoError) -> Page<ArticleListItem> {
+    if query.cursor != nil {
+      let shouldFail = lock.withLock {
+        let f = failNextPaged
+        failNextPaged = false
+        return f
+      }
+      if shouldFail { throw VersoError(.internal, "分页读取失败") }
+    }
+    return try await base.list(query)
+  }
+
+  func get(_ id: Int64) async throws(VersoError) -> Article { try await base.get(id) }
+  func markRead(_ ids: [Int64], _ read: Bool) async throws(VersoError) { try await base.markRead(ids, read) }
+  func markAllRead(_ scope: Scope) async throws(VersoError) -> (count: Int, undoToken: String) { try await base.markAllRead(scope) }
+  func undo(_ token: String) async throws(VersoError) { try await base.undo(token) }
+  func star(_ id: Int64, _ starred: Bool) async throws(VersoError) { try await base.star(id, starred) }
+  func fetchFullText(_ id: Int64) async throws(VersoError) -> Article { try await base.fetchFullText(id) }
+  func recordOpen(_ id: Int64) async throws(VersoError) { try await base.recordOpen(id) }
+  func readingScores(days: Int) async throws(VersoError) -> [Int64: Int] { try await base.readingScores(days: days) }
 }

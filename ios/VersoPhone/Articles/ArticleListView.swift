@@ -22,7 +22,12 @@ struct ArticleListView: View {
     .navigationBarTitleDisplayMode(store?.skim == true ? .inline : .large)
     .task {
       if store == nil { store = ArticleListStore(scope: scope, env: env) }
-      await store?.start()
+      guard let store else { return }
+      if store.loadedOnce {
+        await store.syncReturned()
+      } else {
+        await store.start()
+      }
     }
   }
 }
@@ -41,7 +46,9 @@ private struct ArticleListContent: View {
           ArticleSectionHeader(label: section.id.rawValue, compact: store.skim)
         }
       }
-      if store.hasMore { ArticleListPager { await store.loadMore() } }
+      if let cursor = store.nextCursor {
+        ArticleListPager(cursor: cursor, error: store.loadMoreError) { await store.loadMore() }
+      }
     }
     .listStyle(.plain)
     .environment(\.defaultMinListRowHeight, 0)
@@ -61,6 +68,8 @@ private struct ArticleListContent: View {
     }
     .buttonStyle(.plain)
     .listRowInsets(EdgeInsets(top: 10, leading: 24, bottom: store.skim ? 10 : 11, trailing: 16))
+    .onAppear { store.rowAppeared(row.id) }
+    .onDisappear { store.rowDisappeared(row.id) }
     .swipeActions(edge: .leading) {
       Button { Task { await store.toggleRead(row.id) } } label: {
         Label(row.isRead ? "标为未读" : "标为已读", systemImage: row.isRead ? "envelope.badge" : "envelope.open")
@@ -107,16 +116,34 @@ private struct ArticleSectionHeader: View {
   }
 }
 
-/// 列表底部：出现即取下一页
+/// 列表底部：出现即取下一页；失败时显示重试，避免一直转圈
 private struct ArticleListPager: View {
+  let cursor: String
+  let error: String?
   let load: () async -> Void
 
   var body: some View {
-    ProgressView()
-      .frame(maxWidth: .infinity)
-      .padding(.vertical, 12)
-      .listRowSeparator(.hidden)
-      .task { await load() }
+    Group {
+      if let error {
+        VStack(spacing: 6) {
+          Text(error)
+            .font(.system(size: 13))
+            .foregroundStyle(ArticleListPalette.muted)
+            .multilineTextAlignment(.center)
+          Button("重试") { Task { await load() } }
+            .font(.system(size: 14, weight: .medium))
+            .buttonStyle(.borderless)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+      } else {
+        ProgressView()
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 12)
+          .task(id: cursor) { await load() }
+      }
+    }
+    .listRowSeparator(.hidden)
   }
 }
 
