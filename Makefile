@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -70,6 +70,29 @@ smoke-system: app      ## S4 系统集成自查（在 .local/s4sys/rss.db 副本
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh
 	mkdir -p .local/s4sys && rm -rf .local/s4sys/* && sqlite3 .local/rss.db ".backup .local/s4sys/rss.db" && sqlite3 .local/s4sys/rss.db "select 1" >/dev/null
 	VERSO_DB="$(CURDIR)/.local/s4sys/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-system.png" VERSO_SMOKE_SYSTEM=1 build/debug/Verso.app/Contents/MacOS/Verso
+
+# ---- 手机端（ios/，XcodeGen 生成工程；需要 brew install xcodegen）----
+# 模拟器名字或 UDID；并行会话请各用一台（同一台上同一个 Bundle ID 会互相覆盖安装）
+IOS_SIM ?= iPhone 18 Pro
+IOS_DERIVED := $(CURDIR)/build/ios
+IOS_APP := $(IOS_DERIVED)/Build/Products/Debug-iphonesimulator/VersoPhone.app
+IOS_XCB := xcodebuild -project ios/VersoPhone.xcodeproj -scheme VersoPhone -derivedDataPath "$(IOS_DERIVED)"
+
+ios-project:           ## 由 ios/project.yml 生成 ios/VersoPhone.xcodeproj（加删文件后重跑；生成物不入库）
+	cd ios && xcodegen generate --quiet
+
+ios-build: ios-project ## 为 iOS 模拟器编译 build/ios/…/VersoPhone.app（不签名、不需要开发者账号）
+	$(IOS_XCB) -destination 'generic/platform=iOS Simulator' -quiet build
+
+ios-test: ios-project  ## 在模拟器 $(IOS_SIM) 上跑 VersoPhoneTests（宿主是 App，检查资源和库）
+	set -o pipefail; $(IOS_XCB) -destination 'platform=iOS Simulator,name=$(IOS_SIM)' test 2>&1 \
+	  | grep -E "✔|✘|Test run|error:|TEST (SUCCEEDED|FAILED)"
+
+ios-run: ios-build     ## 启动模拟器 $(IOS_SIM)，安装并启动 App（IOS_SIM=… 换一台）
+	xcrun simctl boot "$(IOS_SIM)" 2>/dev/null || true
+	open -a Simulator 2>/dev/null || true  # Xcode 27 不再带 Simulator.app，没有就只在后台跑
+	xcrun simctl install "$(IOS_SIM)" "$(IOS_APP)"
+	xcrun simctl launch "$(IOS_SIM)" local.verso.reader.ios.dev
 
 dom-worker:            ## 重新打包 dom-worker.js（只在改切段逻辑或升级 linkedom/readability 时用）
 	node Scripts/build-dom-worker.mjs

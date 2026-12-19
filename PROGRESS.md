@@ -1388,3 +1388,43 @@ macos/Scripts/s5-perf-check.sh
 - **撤销与空卡撤销的竞态**：空卡撤销排进 `leavingTask`；同一次升级只撤一次（`revertedUpgrades`）；只清自己那次的撤销（`upgradeUndoCardId`）；「← 回到摘录」等 `leavingTask` 再重读列表。
 - **撤销时作废回到摘录后打的想法**：取消 `noteSaver`、等在写的写完，再放回原想法并同步草稿。
 - **测试**：`UpgradeToCardTests` +6；`make test` 211 条全过；`smoke-notes` / `smoke-cards` / `smoke-p3` 通过。
+
+## 手机端 M0 · iOS 工程地基（2026-12-18）
+
+分支 `claude/ios-m0-foundation-1c60c2`。Xcode 27.2，iOS 27.2 模拟器（iPhone 18 Pro）。
+
+- **M0-01**：`Package.swift` 加 `.iOS(.v17)` 和 `VersoModels / VersoStorage / VersoDOM / VersoFeeds / VersoTranslation` 五个 library product。五个模块**不用改代码**就能为 iOS 模拟器编译（`xcodebuild -scheme VersoFeeds|VersoTranslation -destination 'generic/platform=iOS Simulator'` 成功）；Mac 版 `make build`、`make test`（211 条）照样通过。
+- **M0-02**：`ios/project.yml`（XcodeGen，用户同意后 `brew install xcodegen` 2.49.1；生成的 `.xcodeproj` 按 `.gitignore` 不入库）。App 目标 `VersoPhone`（显示名 Verso，Bundle ID `local.verso.reader.ios`，Debug 为 `.dev`），模拟器 ad-hoc 签名，不配 iCloud。`dom-worker.js` 和 `reader/` 直接引用 `Sources/` 下的文件拷进 bundle。`PhoneEnvironment` 在沙盒 `Application Support/Verso/rss.db` 打开库并装配 FeedsKit / 设置 / 翻译 / 用量 / 笔记服务。骨架：`Route` 枚举 + `Router`，订阅源页（根）→ 文章列表 → 阅读页，另有笔记列表、设置，各为占位 View。
+- **M0-03**：`make ios-project / ios-build / ios-test / ios-run`。`make ios-test` 3 条（资源在 bundle 里、库能打开且服务齐全、路由 push/pop）通过。
+- **验收**：在 iOS 27.2 模拟器上编译、安装、启动，无启动错误横幅；订阅 → 未读 → 文章 #1 → 返回 → 笔记 → 摘录（阅读页显示「文章 #1，摘录 #1」）→ 返回 → 设置，逐页截图 / 无障碍树确认。
+- **给 M1/M2/M3 的分工**：见 `ios/VersoPhone/App/Route.swift` 的注释；M1 改 `Feeds/` 和 `Settings/SubscriptionSettingsSection.swift`，M2 改 `Articles/`，M3 改 `Reader/` 和 `Settings/TranslationSettingsSection.swift`，M4 改 `Notes/`。`App/` 下的文件（路由、环境、RootView）要改时在说明里写清楚，避免并行冲突。
+
+
+## 手机端 M3 · 阅读页与翻译（2026-12-18）
+
+分支 `claude/ios-m3-reader-b7ba2e`（从 M0 切出）。iPhone Air 模拟器（iOS 27.2），库副本是 `.local/work.db`（文章 113 改成 id 1 以接上 M0 的占位链接），翻译走 `Scripts/mock-deepseek.py`（端口 8766，假 Key）。
+
+- **M3-01**：`Reader/ReaderBridge.swift`（iOS 版桥，消息解析拆成 `ReaderBridge.parse` 便于单测）、`ReaderSchemeHandler.swift`（`verso-reader://`，坑 6）、`ReaderAnchors.swift`（BlockHashMap，照搬 Mac）、`ReaderWebView.swift`。**共享的 `reader.css` / `reader-bridge.js` 没改**：手机版式在 `Reader/reader-phone.css`（进 bundle 根目录），由 WKUserScript 在页面末尾挂上，并给 `<html>` 加 `.verso-phone`；选择器都多一级 `.verso-phone`，Mac 不加载。正文 17px、译文 15.5px（`0.912em`）、译文不带左竖线（`setAppearance` 的 `quoteStyle` 恒为 false，CSS 再兜一层），上下留白由 Swift 按窗口 safe area 给 `--phone-top / --phone-bottom`（`contentInsetAdjustmentBehavior = .never`，栏收起时正文不跳）。
+- **M3-02**：`ReaderStore`：打开即标已读（用户「标为未读」后本次不再标）、头部（标题、译文标题、源 · 「12 月 15 日」· 约 N 分钟）、直接订阅 EventBus 的翻译事件（只认本篇）。**手机没有「翻译」按钮**：可译、当前模式是对照 / 译文、还没译完时打开就自动翻（超 15000 词仍先确认），切到原文不翻；离开导航栈时停翻译（被设置页盖住不停）。没 Key / Key 不对 / 余额不足 → 顶部横幅（文案同 Mac，「去设置」进设置页，回来自动接着翻）；离线、超时等 → 一行提示带「重试」；逐段失败的「重试」在网页里（同 Mac）；翻译中 / 有失败段落时底部胶囊（停止 / 重试失败段落）。excerptId 入口：画好本文高亮后滚到那一句（找不到提示「原文已变更」）。
+- **M3-03**：系统顶栏（返回、源名、⋯：在 Safari 中打开 / 标为未读 / 重新翻译（确认）/ 翻译中换成停止翻译 / 分享…）+ 系统底栏（星标、对照 / 译文 / 原文分段控件、Aa）。往下读收起两栏、往上滑或回到顶部出现（`BarAutoHide`：阈值同设计稿，只认手指拖动和惯性，切模式对齐之类的程序滚动不触发），尊重系统和设置里的「减弱动态效果」；收起时状态栏下面垫一条模糊底。Aa 面板：字号（设置 15–18，手机显示 +1）、无衬线 / 衬线、行距，写回同一组阅读设置。
+- **M3-04**：`Settings/TranslationSettingsSection.swift`：DeepSeek Key（`SecureField`，`SettingsService.setApiKey` 存钥匙串，显示掩码，可更换 / 清除），保存后自动测连接（校验），翻译风格、自动翻译列表标题、列表标题显示，「高级」里接口地址和模型。没放译文引用样式（手机固定不用）。
+- **M3-05 / 06**：测试；打开中转圈、进度胶囊移到底部（不压标题）；顶栏隐藏时 UIKit 会停掉右滑返回，`ReaderWebView.Container` 在阅读页上屏期间接管返回手势的 delegate（只剩根页面时不响应），离开时还原。
+- **选区接口（给 M4）**：`ReaderStore.selection: ReaderBridge.Selection?`（JS 防抖 150ms 上报；含 `startBlockId/startOffset/endBlockId/endOffset`、`quoteText`、`quoteTranslated`、`prefixText/suffixText`、`side`（`quoteSide` 取枚举）、`rect`（视口 pt））；收起、滚动、换文章时为 nil。存库前用 `store.blockHashMap.hash(ofBlock:)` 换成段落 hash。另有 `onSelection` 回调、`clickedHighlight`（点已有高亮）、`clearSelection()`（存完清网页选区）、`refreshHighlights()`（摘录增删改后重画）。有选区时栏不收起；底栏换摘录栏的位置在 `ReaderToolbar` 的 `.bottomBar`（按 `store.selection` 分支）。长按的系统菜单（拷贝 / 查询 / 翻译）照常。
+- **验证**：`make ios-test IOS_SIM='iPhone Air'` 24 条全过（+21：栏收起、外观映射、日期 / 时长、消息解析含译文侧选区、scheme 只放行 reader/ 和手机样式；真 WKWebView 里手机样式生效（译文 0 竖线、17 / 15.5px）、三种模式的 class、JS 选区回传到 Swift；假服务下打开标已读并自动翻、原文模式不翻切回再翻、没 Key 横幅与回来续翻、离线提示、选区进 Store 且栏不收、只认本篇事件；设置页存 Key 掩码 + 自动校验、空 Key、401 文案与清除、设置写库）。模拟器里截图确认：没 Key 横幅 → 设置页填假 Key（掩码显示）→ 返回自动流式对照翻译（进度胶囊）→ 译文 / 原文切换保持位置 → 下滑收栏、上滑出现 → ⋯ 菜单与重新翻译确认 → Aa 改衬线 18pt → 星标写库 → 长按选中出系统菜单 → 笔记占位进入 excerptId=1 滚到绿色高亮 → 收栏状态下右滑返回。
+- **限制 / 没做**：设计稿里单语模式下每段的「原文 / 译文」小胶囊（点开看另一种语言）没做，切模式用底部分段控件；没有看图器（点图片用浏览器打开原图）；「测试连接」对 `mock-deepseek.py` 会报网络错误（模拟器只处理翻译请求），真 Key 未测；头部仍是 Mac 的样式（带作者、图标）。
+
+## 手机端 M4 · 摘录、想法与笔记列表（2026-12-18）
+
+分支 `claude/ios-m4-notes-6b540d`（从 M3 切出，含 M0 + M3，不含 M1 / M2）。iPhone Air 模拟器，库是 M3 留下的 `work.db` 副本（文章 1 已有 mock 译文）。存储沿用核心模块的 `NoteService` 与 Mac 同一张 `excerpts` 表：块 id 经 `ReaderStore.blockHashMap` 换成段落 hash，`quote_side` 记划在哪一侧，划译文时 `quote_text` 是整段原文、`quote_translated` 是选中的译文（与 Mac `ReaderNotesStore.newExcerpt` 相同映射）。
+
+- **M4-01**：`Notes/ReaderExcerptStore.swift`（阅读页摘录状态，移植自 Mac `ReaderNotesStore`）+ `Reader/ReaderExcerptViews.swift`。选中文字 → 底栏换成摘录栏：四个颜色圆点（点了直接存为该色高亮、清除选区）+「记想法」，没有「拷贝」，系统编辑菜单照常。「记想法」先存成默认色高亮再打开面板（底部 sheet：引用主侧 3 行 / 另一侧 2 行、「我的想法 · 自动保存」、占位「写下想法…」、右上只有「完成」），停顿 500ms 自动保存、「完成」或下拉关掉时立即保存；什么都不写就只留高亮（想法为空，阅读页不画想法圆点）。面板内容放在 ScrollView 里，键盘弹起时 sheet 升到大号、输入框不被挤没。点已有高亮 → 同一条摘录栏：当前色带选中环、点别的色即改色，「记想法 / 改想法」，「删除」；有想法时栏上方是想法预览卡片（点了进编辑）。删除分级同 Mac `NotesStore.deleteLevel`：有想法或已挂进卡片的先确认（「删除这条摘录？」「写过的想法会一起删除。」），否则直接删。
+  - 摘录栏**不放进系统底栏**：iOS 26 会把一个 ToolbarItem 里的整组控件压成一个图标。有摘录栏时 `ReaderToolbar` 不给底栏项（系统底栏随之消失），`ReaderView` 在同一位置浮出 Liquid Glass 胶囊（iOS 17–25 用材质）。
+  - **改了 M3 的文件**：`ReaderStore.swift`（`clickedHighlight` 的含义改为「点开着的高亮」：再点同一条收起、手指滚动 / 新选区 / 换文章时置 nil，点开时栏出现、开着时栏不收；加 `noteService` 只读属性）、`ReaderToolbar.swift`（多一个 `excerpts` 参数，有摘录栏时不放底栏项）、`ReaderView.swift`（`ReaderScreen` 持有 `ReaderExcerptStore`，挂摘录栏浮层与 `ExcerptDialogs`）。
+- **M4-02**：`reader-phone.css` 修一处共享样式的问题：划原文的摘录在译文侧会画一层整段的非 solo 高亮（对照模式下不上色、`pointer-events: none`、藏想法圆点），同一段里划在译文上的摘录（solo）嵌在它里面，跟着不可点、圆点被后代选择器藏掉。手机上给 solo 恢复 `pointer-events: auto` 和自己的圆点。**Mac 版同样有这个问题**（共享 `reader.css` 第 1265–1273 行），没改共享文件，留作后续。
+- **M4-03**：`Notes/NotesListView.swift` + `NotesListStore.swift`：大标题「笔记」、常显搜索框「搜索摘录和想法」（`NoteService.search(.excerpts, …)`，与 Mac 同样搜原文 / 译文 / 想法 / 文章标题，停顿 200ms）、分段「全部 / 有想法」、「N 条摘录，M 条有想法」（筛有想法时只说「M 条有想法」）。每行：颜色圆点、主引文 3 行（划译文的显示译文）、另一侧 2 行、想法块、「源 · 文章标题」、相对时间（同 Mac `TimeText`）。点一条 push `.reader(articleId:excerptId:)`（文章已删的不可点），左滑删除（同样的确认规则）。订阅 `NoteService.observe()`，阅读页里改了回来列表就是新的。没做卡片。
+- **M4-04**：`ios/VersoPhoneTests/ExcerptTests.swift` 10 条（共 34 条全过）：颜色圆点存高亮（hash、偏移、side、译文、颜色）并收起；译文侧记想法（默认色、主 / 副引文、自动保存、「完成」立即存）；空想法只留高亮；点高亮改色、改想法；删除分级（纯高亮直接删、有想法先确认）；高亮栏在再点同一条 / 手指滚动 / 新选区时收起、点开时栏出现；列表计数 / 筛选 / 搜索 / 行模型；左滑删除分级；相对时间；真 WKWebView 里嵌套的 solo 高亮可点、圆点 `inline-block`。
+- **模拟器里走过的流程**（截图在会话笔记目录 `M4-screens/`）：笔记列表 → 点一条跳回原文并滚到那一句 → 点有想法的高亮出摘录栏 + 预览卡片 → 改成蓝色 → 改想法（键盘实打，停顿后库里已更新）→ 长按选中出摘录栏 + 系统菜单 → 点粉色存高亮 → 在译文上选中 → 记想法 → 完成（库里 `quote_side = translation`）→ 列表实时多出两条 → 有想法筛选、搜索「测试」→ 左滑删除有想法的一条（确认框）→ 阅读页点有想法的高亮删除（确认框）→ 译文模式下点无想法的高亮直接删除。
+- **踩的坑**：`.alert(isPresented:presenting:)` 点按钮时系统先把绑定置回 nil 再执行动作，动作里再读 `confirmingDelete` 已经是 nil（第一次实测「删除」没删掉）；改成用 `presenting` 传进来的那条。模拟器面板的「输入文字」走无障碍直接设值，不触发 SwiftUI 绑定，测自动保存要点键盘或候选词。
+- **限制 / 没做**：点正文空白处不会收起高亮的摘录栏（JS 不上报普通点击；再点同一条、滚动、选别处都会收起）；没有删除后的「撤销」（Mac 纯高亮删除有 Toast 撤销，手机设计稿没有）；没有分享为图片、卡片。
+
+- **Gemini 审查修复（M4-06）**：WebView 内容进程被回收后重放正文、译文、外观、留白与高亮；离开阅读页后不再启动或继续翻译，等待 ready 的续体都会被唤醒；想法写库串行、关闭面板不闪白；窄屏摘录栏不溢出；笔记列表占位与重复查库；删除确认区分想法与卡片、防连点；多层阅读页的返回手势代理与 leave；设置页草稿先提交再测连接、测试结果防过期、Key 输入框不触发密码自动填充；外部链接只允许 http(s)；安全区变化异步更新；余额不足从设置返回续翻。iOS 测试 51 条全过。
