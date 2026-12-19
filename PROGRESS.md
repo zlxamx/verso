@@ -1487,3 +1487,10 @@ M1 / M2 / M3+M4（各含 Gemini 审查修复）合并进本地 main，再在 `io
 - **改法**：手动添加（两端）和 OPML 导入都默认打开。导入后的第一轮刷新不给刚导入的源抓历史文章的网页（`refreshAfterImport`，37 个源约 1500 篇），旧文章打开时再抓，之后的新文章在刷新时抓。
 - **手机打开文章自动抓**：判断同 Mac（`FullTextPolicy.shouldAutoFetchOnOpen`），抓完再开始自动翻译，最多等 6 秒，抓不到就按原文翻译、不提示；已有译文的不抓；每篇每次运行只试一次。
 - **手机已有的源**：升级后第一次启动统一打开一次（`enableFullTextOnce`），之后手动关掉的不再动。Mac 已有的源不改。
+
+## 图床拒绝空 Referer 的图片（2026-12-19，Mac + 手机）
+
+- **原因**：少数派图床（`cdnfile.sspai.com`）对不带 Referer 的请求返回 403；阅读页是 `no-referrer`，手机列表的 `AsyncImage` 也不带。
+- **改法**：正文图片加载失败时 `reader-bridge.js` 改走 `verso-reader://app/image-proxy?url=…`（只认 http / https），由 App 先不带、遇到 401 / 403 再补同源 Referer。Mac 复用 `VersoImagePipeline`；手机是 `App/PhoneImages.swift`，列表缩略图和源图标也换成它（`RemoteImage`，解码时缩到 400 像素）。
+- **检查**：模拟器里用真实的少数派图片确认阅读页和缩略图都能加载。正文图片是懒加载的，测试时 WKWebView 要有尺寸、放进窗口，否则既不加载也不报错。
+- **没做**：手机上点图片是用系统浏览器打开原图，少数派的图在那里仍是 403。

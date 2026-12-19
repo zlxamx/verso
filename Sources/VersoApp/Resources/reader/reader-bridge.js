@@ -1821,7 +1821,14 @@
       var linkHref = a ? a.getAttribute('href') : null
       if (img && (!a || isImageLink(linkHref))) {
         e.preventDefault()
-        post({ type: 'openImage', src: img.currentSrc || img.getAttribute('src') || '', srcset: img.getAttribute('srcset') || '', linkHref: linkHref })
+        var origSrc = img.getAttribute('data-verso-orig-src')
+        var origSrcset = img.getAttribute('data-verso-orig-srcset')
+        post({
+          type: 'openImage',
+          src: origSrc || img.currentSrc || img.getAttribute('src') || '',
+          srcset: origSrcset != null ? origSrcset : (img.getAttribute('srcset') || ''),
+          linkHref: linkHref
+        })
         return
       }
       if (a) {
@@ -1999,10 +2006,35 @@
     }
   }
 
+  var IMAGE_PROXY_PREFIX = 'verso-reader://app/image-proxy?url='
+
+  /** 正文图片加载失败（如 CDN 拒绝空 Referer 返回 403）时，回退到本地 scheme 代理，复用原生 403 补 Referer 重试 */
+  function onImageError(e) {
+    var img = e.target
+    if (!img || img.tagName !== 'IMG') return
+    if (img.getAttribute('data-verso-proxied') === '1') return
+    var origSrc = img.getAttribute('data-verso-orig-src') || img.currentSrc || img.getAttribute('src') || ''
+    if (!/^https?:\/\//i.test(origSrc)) return
+    img.setAttribute('data-verso-proxied', '1')
+    img.setAttribute('data-verso-orig-src', origSrc)
+    var origSrcset = img.getAttribute('srcset')
+    if (origSrcset != null) {
+      img.setAttribute('data-verso-orig-srcset', origSrcset)
+      img.removeAttribute('srcset')
+    }
+    var pic = img.parentElement
+    if (pic && pic.tagName === 'PICTURE') {
+      var sources = pic.querySelectorAll('source[srcset]')
+      for (var i = 0; i < sources.length; i++) sources[i].removeAttribute('srcset')
+    }
+    img.setAttribute('src', IMAGE_PROXY_PREFIX + encodeURIComponent(origSrc))
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     page = document.getElementById('verso-page')
     root = document.getElementById('verso-article')
     header = document.getElementById('verso-header')
+    if (root) root.addEventListener('error', onImageError, true)
     setupScrollbar()
     setupToc()
     if (window.matchMedia) {

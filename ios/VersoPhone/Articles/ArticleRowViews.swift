@@ -120,13 +120,7 @@ struct ArticleThumbnail: View {
   let url: URL
 
   var body: some View {
-    AsyncImage(url: url) { phase in
-      if let image = phase.image {
-        image.resizable().scaledToFill()
-      } else {
-        Color.secondary.opacity(0.08)
-      }
-    }
+    RemoteImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.08) }
     .frame(width: 64, height: 64)
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .accessibilityHidden(true)

@@ -7,13 +7,7 @@ struct FeedIcon: View {
   var size: CGFloat = 22
 
   var body: some View {
-    AsyncImage(url: url) { phase in
-      if let image = phase.image {
-        image.resizable().scaledToFit()
-      } else {
-        letter
-      }
-    }
+    RemoteImage(url: url) { $0.resizable().scaledToFit() } placeholder: { letter }
     .frame(width: size, height: size)
     .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
     .accessibilityHidden(true)

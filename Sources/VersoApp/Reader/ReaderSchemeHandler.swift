@@ -1,12 +1,16 @@
-// verso-reader://app/… 从 .app 的 Contents/Resources/reader/ 提供阅读页资源。
+// verso-reader://app/… 从 .app 的 Contents/Resources/reader/ 提供阅读页资源；
+// verso-reader://app/image-proxy?url=… 供正文图片加载失败时回退代理，复用 VersoImagePipeline 的
+// 浏览器请求头、403 自动补同源 Referer 重试与磁盘缓存。
 // 用自定义 scheme 而不是 file://：CSP 的 'self' 能正常匹配，也不用给 WebView 开文件目录读权限。
 
 import Foundation
+import Nuke
 import WebKit
 
 final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
   static let scheme = "verso-reader"
   static let shellURL = URL(string: "\(scheme)://app/reader-shell.html")!
+  static let imageProxyPath = "/image-proxy"
   static let mime = [
     "html": "text/html; charset=utf-8",
     "css": "text/css; charset=utf-8",
@@ -14,7 +18,33 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
     "woff2": "font/woff2",
   ]
 
+  /// 追踪进行中的异步代理任务，防止 stop 后继续向已终止的 WKURLSchemeTask 回调导致 WebKit 异常。
+  private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+  /// 从代理 URL 中解析并校验目标图片地址（仅允许 http / https）。
+  static func proxyTargetURL(from requestURL: URL?) -> URL? {
+    guard let requestURL,
+      requestURL.scheme?.lowercased() == scheme,
+      requestURL.host?.lowercased() == "app",
+      requestURL.path == imageProxyPath,
+      let components = URLComponents(url: requestURL, resolvingAgainstBaseURL: false),
+      let raw = components.queryItems?.first(where: { $0.name == "url" })?.value,
+      let target = URL(string: raw),
+      let targetScheme = target.scheme?.lowercased(),
+      targetScheme == "http" || targetScheme == "https",
+      target.host != nil
+    else {
+      return nil
+    }
+    return target
+  }
+
   func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+    if task.request.url?.path == Self.imageProxyPath {
+      handleImageProxy(task)
+      return
+    }
+
     let rawComponents = (task.request.url?.path ?? "")
       .split(separator: "/")
       .map(String.init)
@@ -43,5 +73,42 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
     task.didFinish()
   }
 
-  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+    let key = ObjectIdentifier(task as AnyObject)
+    activeTasks.removeValue(forKey: key)?.cancel()
+  }
+
+  private func handleImageProxy(_ task: any WKURLSchemeTask) {
+    guard let requestURL = task.request.url,
+      let targetURL = Self.proxyTargetURL(from: requestURL)
+    else {
+      task.didFailWithError(URLError(.badURL))
+      return
+    }
+
+    let key = ObjectIdentifier(task as AnyObject)
+    let work = Task { @MainActor [weak self] in
+      do {
+        let (data, response) = try await ImagePipeline.shared.data(for: ImageRequest(url: targetURL))
+        guard let self, self.activeTasks.removeValue(forKey: key) != nil else { return }
+        let contentType = response?.mimeType ?? "application/octet-stream"
+        let httpResp = HTTPURLResponse(
+          url: requestURL,
+          statusCode: 200,
+          httpVersion: "HTTP/1.1",
+          headerFields: [
+            "Content-Type": contentType,
+            "Content-Length": "\(data.count)",
+          ]
+        )!
+        task.didReceive(httpResp)
+        task.didReceive(data)
+        task.didFinish()
+      } catch {
+        guard let self, self.activeTasks.removeValue(forKey: key) != nil else { return }
+        task.didFailWithError(error)
+      }
+    }
+    activeTasks[key] = work
+  }
 }

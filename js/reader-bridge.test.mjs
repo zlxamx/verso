@@ -1141,6 +1141,38 @@ describe('N6-03 高亮右键菜单', () => {
   })
 })
 
+describe('图片加载失败回退代理', () => {
+  it('正文图片加载失败后回退到 verso-reader 图片代理，且点击大图仍传原始地址', () => {
+    const ctx = setup()
+    const orig = 'https://cdnfile.sspai.com/2026/12/06/demo.jpg?imageView2/2/w/1120'
+    const srcset = orig + ' 1x, https://cdnfile.sspai.com/2026/12/06/demo.jpg 2x'
+    load(ctx, `<picture><source srcset="${srcset}"><img src="${orig}" srcset="${srcset}"></picture><img id="d" src="data:image/png;base64,AAA">`)
+    const imgs = article(ctx).querySelectorAll('img')
+    const img = imgs[0]
+    const dataImg = imgs[1]
+
+    // 首次失败：切换到代理 URL，移除 srcset 与 picture/source 的 srcset
+    img.dispatchEvent(new ctx.window.Event('error'))
+    const expectedProxy = 'verso-reader://app/image-proxy?url=' + encodeURIComponent(orig)
+    expect(img.getAttribute('src')).toBe(expectedProxy)
+    expect(img.hasAttribute('srcset')).toBe(false)
+    expect(article(ctx).querySelector('source').hasAttribute('srcset')).toBe(false)
+
+    // 再次失败：不再重复改写
+    img.dispatchEvent(new ctx.window.Event('error'))
+    expect(img.getAttribute('src')).toBe(expectedProxy)
+
+    // 点击已代理图片：openImage 仍传原始 src 和 srcset
+    ctx.posted.length = 0
+    click(ctx, img)
+    expect(ctx.posted).toContainEqual({ type: 'openImage', src: orig, srcset, linkHref: null })
+
+    // data: 图片失败不走代理
+    dataImg.dispatchEvent(new ctx.window.Event('error'))
+    expect(dataImg.getAttribute('src')).toBe('data:image/png;base64,AAA')
+  })
+})
+
 describe('只看译文：译文沿用原文元素的排版', () => {
   const visible = (ctx, sel) => {
     const el = article(ctx).querySelector(sel).cloneNode(true)
