@@ -155,7 +155,8 @@ private struct ArticleListToolbar: ToolbarContent {
         }
       }
     }
-    ToolbarItemGroup(placement: .topBarTrailing) {
+    // 放底部，单手够得着
+    ToolbarItemGroup(placement: .bottomBar) {
       Button { store.setSkim(!store.skim) } label: {
         Image(systemName: "text.justify")
           .foregroundStyle(store.skim ? ArticleListPalette.accent : Color.primary)
@@ -163,6 +164,7 @@ private struct ArticleListToolbar: ToolbarContent {
           .background(store.skim ? ArticleListPalette.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
       }
       .accessibilityLabel(store.skim ? "退出速览" : "速览")
+      Spacer()
       Button { Task { await store.markAllRead() } } label: { Image(systemName: "checkmark.circle") }
         .accessibilityLabel("全部标为已读")
     }

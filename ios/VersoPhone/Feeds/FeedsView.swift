@@ -36,9 +36,11 @@ struct FeedsView: View {
 
   @ToolbarContentBuilder
   private var toolbar: some ToolbarContent {
-    ToolbarItemGroup(placement: .topBarTrailing) {
+    // 放底部，单手够得着
+    ToolbarItemGroup(placement: .bottomBar) {
       NavigationLink(value: Route.settings) { Image(systemName: "gearshape") }
         .accessibilityLabel("设置")
+      Spacer()
       Menu {
         Button("添加订阅源", systemImage: "plus") { dialogs.addingFeed = true }
         Button("新建文件夹", systemImage: "folder.badge.plus") { dialogs.startNewFolder(feedId: nil) }
