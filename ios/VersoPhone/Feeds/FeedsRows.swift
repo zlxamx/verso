@@ -37,9 +37,9 @@ private struct FeedsTile: View {
           .foregroundStyle(.white)
           .frame(width: 26, height: 26)
           .background(color, in: Circle())
-        Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+        Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Color(.label)).lineLimit(1)
         Spacer(minLength: 4)
-        if let count { Text("\(count)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
+        if let count { Text("\(count)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(Color(.secondaryLabel)).lineLimit(1) }
       }
       .padding(.horizontal, 12)
       .frame(minHeight: 46)

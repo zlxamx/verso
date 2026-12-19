@@ -60,11 +60,13 @@ private struct FeedsList: View {
 
   var body: some View {
     List {
+      // 放在分组标题里：放进行里会被系统按分组的大圆角再裁一次，最外面四个角和其他角不一样
       Section {
+      } header: {
         FeedsTiles(unread: store.counts?.unread, starred: store.counts?.starred, excerpts: store.excerptCount)
+          .textCase(nil)
+          .listRowInsets(EdgeInsets())
       }
-      .listRowInsets(EdgeInsets())
-      .listRowBackground(Color.clear)
       Section {
         ForEach(store.rows) { row in
           FeedsRowView(row: row, store: store, dialogs: dialogs)
