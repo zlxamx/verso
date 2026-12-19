@@ -79,6 +79,7 @@
 
   // ---------- 状态 ----------
 
+  var ORIG_MEDIA = 'img, picture, video, audio, iframe'
   var INSIDE = { LI: 1, TD: 1, TH: 1, DT: 1, DD: 1 }
   var FALLBACK_PALETTE = ['#5b3fd1', '#c2410c', '#0b57b8', '#b4232c', '#374151', '#a16207', '#0f766e', '#7c2d12', '#1f3a5f', '#9d174d']
   var page = null
@@ -541,6 +542,49 @@
     return root.querySelector('[data-block-id="' + CSS.escape(id) + '"]')
   }
 
+  /** 还原 fillWithTranslation 藏起来的原文 */
+  function unwrapOriginal(el) {
+    var spans = el.querySelectorAll('[data-verso-orig]')
+    for (var i = 0; i < spans.length; i++) spans[i].replaceWith.apply(spans[i], Array.from(spans[i].childNodes))
+  }
+
+  /** 只看译文：藏起 el 里的原文文字（图片、音视频留着），译文放到第一段文字的位置，直接用 el 自己的排版 */
+  function fillWithTranslation(el, node) {
+    var first = null
+    function wrap(parent) {
+      var run = null
+      Array.from(parent.childNodes).forEach(function (c) {
+        if (c === node) return
+        if (c.nodeType === 1 && (c.matches(ORIG_MEDIA) || c.querySelector(ORIG_MEDIA))) {
+          run = null
+          if (!c.matches(ORIG_MEDIA)) wrap(c)
+          return
+        }
+        if (!run) {
+          // 开头的空白和 <br> 不藏：有的文章靠它们隔开段落
+          if (c.nodeType === 3 ? !c.nodeValue.trim() : c.nodeName === 'BR') return
+          run = document.createElement('span')
+          run.setAttribute('data-verso-orig', '')
+          parent.insertBefore(run, c)
+          if (!first) first = run
+        }
+        run.appendChild(c)
+      })
+    }
+    wrap(el)
+    // 文字在图片的链接里时，译文放到链接外面
+    while (first && first.parentNode !== el) first = first.parentNode
+    el.insertBefore(node, first)
+  }
+
+  /** 译文节点放哪：只看译文且已译好时住进原文元素里；否则跟在原文后面（列表项、单元格等放在里面末尾） */
+  function place(el, node, done) {
+    unwrapOriginal(el)
+    if (done && currentMode === 'zh') fillWithTranslation(el, node)
+    else if (INSIDE[el.tagName]) el.appendChild(node)
+    else el.insertAdjacentElement('afterend', node)
+  }
+
   function apply(id, b) {
     var el = blockEl(id)
     if (!el) return
@@ -553,6 +597,7 @@
     var touchesDone = key.indexOf('done:') === 0 || (!!prev && prev.key.indexOf('done:') === 0)
     if (key === 'none') {
       if (prev) prev.node.remove()
+      unwrapOriginal(el)
       inserted.delete(id)
       if (prev && touchesDone && zhPlanIds.has(id)) repaintTranslations()
       return
@@ -561,10 +606,8 @@
     node.setAttribute('data-verso-for', id)
     node.lang = 'zh-CN'
     render(node, b, /^H[1-6]$/.test(el.tagName))
-    if (!prev) {
-      if (INSIDE[el.tagName]) el.appendChild(node)
-      else el.insertAdjacentElement('afterend', node)
-    }
+    var done = b.status === 'done'
+    if (!prev || (prev.key.indexOf('done:') === 0) !== done) place(el, node, done)
     inserted.set(id, { node: node, key: key })
     // 译文整段重写（流式、重试、重新翻译）会冲掉译文侧的高亮：涉及的段落补画
     if (touchesDone && zhPlanIds.has(id)) repaintTranslations()
@@ -649,17 +692,7 @@
     var nodes = root.querySelectorAll('h1, h2, h3')
     for (var i = 0; i < nodes.length; i++) {
       var h = nodes[i]
-      var next = h.nextElementSibling
-      var zhHeading =
-        next &&
-        next.classList &&
-        next.classList.contains('verso-zh-heading') &&
-        !next.classList.contains('verso-zh-pending') &&
-        !next.classList.contains('verso-zh-failed')
-          ? next
-          : null
-      var useZh = currentMode === 'zh' && !!zhHeading
-      var target = useZh ? zhHeading : h
+      var target = (currentMode === 'zh' && doneZh(h.getAttribute('data-block-id'))) || h
       var text = (target.textContent || '').replace(/\s+/g, ' ').trim()
       if (!text) continue
       var level = h.tagName === 'H1' ? 'l1' : h.tagName === 'H2' ? 'l2' : 'l3'
@@ -1874,6 +1907,10 @@
     setMode: function (mode) {
       var anchor = topAnchor()
       setModeClass(mode)
+      inserted.forEach(function (rec, id) {
+        var el = blockEl(id)
+        if (el) place(el, rec.node, rec.key.indexOf('done:') === 0)
+      })
       buildToc()
       if (anchor) {
         var rep = representative(anchor.id)

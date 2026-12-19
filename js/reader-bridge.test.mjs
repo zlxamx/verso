@@ -1140,3 +1140,53 @@ describe('N6-03 高亮右键菜单', () => {
     expect(ctx.reader.selectionPayload().rect).toEqual({ x: 100, y: 60, width: 200, height: 24 })
   })
 })
+
+describe('只看译文：译文沿用原文元素的排版', () => {
+  const visible = (ctx, sel) => {
+    const el = article(ctx).querySelector(sel).cloneNode(true)
+    el.querySelectorAll('[data-verso-orig]').forEach((n) => n.remove())
+    return el.textContent.trim()
+  }
+  const HTML =
+    '<h2 data-block-id="b0">Title</h2><ul><li data-block-id="b1">Item <b>one</b></li></ul>' +
+    '<figure><figcaption data-block-id="b2">Caption</figcaption></figure>' +
+    '<p data-block-id="b3"><a href="https://x.example/"><img src="https://x.example/a.png">Photo</a> text</p>'
+  const ids = ['b0', 'b1', 'b2', 'b3']
+
+  it('译文进到原文元素里、原文文字藏起、图片保留；切回对照完全还原', () => {
+    const ctx = setup()
+    load(ctx, HTML)
+    ids.forEach((id) => ctx.reader.applyBlock(id, { status: 'done', html: '译' + id }, false))
+    const before = article(ctx).innerHTML
+    ctx.reader.setMode('zh')
+    for (const id of ids) expect(visible(ctx, `[data-block-id=${id}]`)).toBe('译' + id)
+    expect(article(ctx).querySelector('img').closest('[data-verso-orig]')).toBeNull()
+    ctx.reader.setMode('zh')
+    expect(article(ctx).querySelectorAll('[data-verso-orig] [data-verso-orig]').length).toBe(0)
+    ctx.reader.setMode('bilingual')
+    expect(article(ctx).innerHTML).toBe(before)
+  })
+
+  it('段首的 <br> 不跟着原文藏起来', () => {
+    const ctx = setup()
+    load(ctx, 'A<br><span data-block-id="b0">\n<br>Second</span>')
+    ctx.reader.setMode('zh')
+    ctx.reader.applyBlock('b0', { status: 'done', html: '第二段' }, false)
+    expect(article(ctx).querySelector('span > br + .verso-zh')).not.toBeNull()
+  })
+
+  it('只看译文时重新翻译：等待中、失败时露出原文，译好后再换上译文', () => {
+    const ctx = setup()
+    load(ctx, '<p data-block-id="b0">Hello</p>')
+    ctx.reader.setMode('zh')
+    ctx.reader.applyBlock('b0', { status: 'done', html: '一' }, true)
+    expect(visible(ctx, 'p')).toBe('一')
+    ctx.reader.applyBlock('b0', { status: 'pending' }, true)
+    expect(article(ctx).querySelector('p').innerHTML).toBe('Hello')
+    expect(article(ctx).querySelector('p + .verso-zh-pending')).not.toBeNull()
+    ctx.reader.applyBlock('b0', { status: 'done', html: '二' }, true)
+    expect(visible(ctx, 'p')).toBe('二')
+    ctx.reader.applyBlock('b0', undefined, false)
+    expect(article(ctx).innerHTML).toBe('<p data-block-id="b0">Hello</p>')
+  })
+})

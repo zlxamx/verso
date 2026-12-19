@@ -1130,81 +1130,30 @@ body::-webkit-scrollbar {
   border-left: 0;
 }
 
-/* 只看译文：隐藏已有译文的原文段落，译文按正文样式显示 */
-.verso-only-zh [data-verso-has-zh]:not(li, td, th, dt, dd) {
+/* 只看译文：译文住进原文元素里（reader-bridge.js 的 fillWithTranslation），字号、颜色、间距都用该元素自己的 */
+.verso-only-zh [data-verso-orig] {
   display: none;
 }
 
-.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh] {
-  font-size: 0;
-}
-
-.verso-only-zh :is(li, td, th, dt, dd)[data-verso-has-zh]::marker {
-  font-size: var(--reader-font-size, 16px);
-}
-
 .verso-only-zh .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
-  margin: 0 0 1.45em;
+  display: inline;
+  margin: 0;
   padding: 0;
-  border-left: 0;
-  font-family: var(--reader-font, var(--font-sans));
-  font-size: var(--reader-font-size, 16px);
-  line-height: var(--reader-line-height, 1.72);
+  border: 0;
+  font: inherit;
   letter-spacing: 0.012em;
-  color: var(--color-ink);
+  color: inherit;
+}
+
+/* 箭头按行内文字排，\2060（禁止断行）把它粘在链接文字后：箭头和后面的逗号、句号都不会掉到下一行行首 */
+.verso-only-zh .verso-zh a[href^='http']::after {
+  content: '\2060↗';
+  display: inline;
 }
 
 .verso-only-zh .verso-zh strong,
 .verso-only-zh .verso-zh b {
   color: var(--color-heading);
-}
-
-.verso-only-zh :is(li, td, th, dt, dd) > .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
-  margin-bottom: 0;
-}
-
-.verso-only-zh .verso-zh.verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  color: var(--color-heading);
-  margin: 2.15em 0 0.65em;
-  font-size: 1.14em;
-  font-weight: 700;
-  line-height: 1.32;
-  letter-spacing: -0.01em;
-}
-
-.verso-only-zh :is(h1, h2, h3) + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-family: var(--font-display);
-}
-
-.verso-only-zh h1 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-size: 1.55em;
-  padding-bottom: 0.35em;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.verso-only-zh h2 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-size: 1.32em;
-  padding-bottom: 0.32em;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.verso-only-zh h3 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-size: 1.14em;
-  font-weight: 650;
-  margin-top: 1.85em;
-}
-
-.verso-only-zh h4 + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-size: 1.02em;
-  font-weight: 600;
-  margin-top: 1.55em;
-}
-
-.verso-only-zh :is(h5, h6) + .verso-zh-heading:not(.verso-zh-pending):not(.verso-zh-failed) {
-  font-size: 0.92em;
-  font-weight: 600;
-  color: var(--color-muted);
-  margin-top: 1.4em;
 }
 
 /* ---------- 摘录高亮（N1-02）：4 色，浅色 / 深色分别调，柔和不刺眼 ---------- */

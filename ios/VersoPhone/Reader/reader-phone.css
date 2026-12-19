@@ -61,8 +61,8 @@
   letter-spacing: 0.01em;
 }
 
-/* 正文 17px 时 ≈ 15.5px；标题译文、失败提示保持 reader.css 自己的字号 */
-.verso-phone .verso-article .verso-zh:not(.verso-zh-heading):not(.verso-zh-failed) {
+/* 对照时正文 17px、译文 ≈ 15.5px（只看译文时译文就是正文，不缩小）；标题译文、失败提示保持 reader.css 自己的字号 */
+.verso-phone .verso-article:not(.verso-only-zh) .verso-zh:not(.verso-zh-heading):not(.verso-zh-failed) {
   font-size: 0.912em;
 }
 
