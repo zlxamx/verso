@@ -94,7 +94,7 @@ struct ArticleListGroupingTests {
     #expect(row.titleZh == "笔记")
     #expect(row.skimTitle == "笔记")
     #expect(row.timeText == "2 小时前")
-    #expect(row.feedTitle == "field notes" && row.feedInitial == "F")
+    #expect(row.feedTitle == "field notes")
     #expect(row.feedIconURL?.absoluteString == "https://x.example/icon.png")
     #expect(row.thumbnailURL?.absoluteString == "https://x.example/a.jpg")
     #expect(row.isRead && row.isStarred && row.translated)
@@ -104,7 +104,7 @@ struct ArticleListGroupingTests {
     it.translationState = .partial
     let plain = ArticleRowModel.make(it, feed: nil, now: ms(now))
     #expect(plain.skimTitle == "The Notes" && plain.titleZh == nil && !plain.translated)
-    #expect(plain.feedTitle == "" && plain.feedInitial == "·")
+    #expect(plain.feedTitle == "")
 
     // 无标题：摘要当标题，不显示译文
     let untitled = ArticleRowModel.make(item(8, at: ms(now), title: "  ", zh: "x"), feed: nil, now: ms(now))

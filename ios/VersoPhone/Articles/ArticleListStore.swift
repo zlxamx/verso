@@ -86,7 +86,7 @@ final class ArticleListStore {
     var parts: [String] = []
     if let n = scopeCount { parts.append(n) }
     if let t = lastFetchedAt {
-      let rel = ArticleTimeText.relative(t, now: EpochMillis(now().timeIntervalSince1970 * 1000))
+      let rel = PhoneTime.relative(t, now: EpochMillis(now().timeIntervalSince1970 * 1000))
       parts.append(rel == "刚刚" ? "刚刚更新" : "\(rel)更新")
     }
     return parts.joined(separator: " · ")

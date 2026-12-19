@@ -9,10 +9,6 @@ struct ArticleRowModel: Identifiable, Equatable, Sendable {
   let id: Int64
   let feedTitle: String
   let feedIconURL: URL?
-  /// 源图标加载不出来时显示的首字
-  let feedInitial: String
-  /// 首字底色（ArticleListPalette.feedTints 的下标，按源 id 固定）
-  let feedTint: Int
   /// 原标题；无标题时是摘要前 80 字或「（空内容）」
   let title: String
   /// 译文标题（普通列表第二行）
@@ -33,10 +29,8 @@ struct ArticleRowModel: Identifiable, Equatable, Sendable {
     let feedTitle = feed?.title ?? ""
     return ArticleRowModel(
       id: it.id, feedTitle: feedTitle, feedIconURL: feed?.iconUrl.flatMap(URL.init(string:)),
-      feedInitial: feedTitle.first.map { String($0).uppercased() } ?? "·",
-      feedTint: Int(it.feedId.magnitude % UInt64(ArticleListPalette.feedTintCount)),
       title: title, titleZh: untitled ? nil : it.titleZh, skimTitle: untitled ? title : (it.titleZh ?? it.title),
-      timeText: ArticleTimeText.relative(it.publishedAt, now: now),
+      timeText: PhoneTime.relative(it.publishedAt, now: now),
       isRead: it.isRead, isStarred: it.isStarred, translated: it.translationState == .done,
       thumbnailURL: (it.audio?.coverUrl ?? it.imageUrl).flatMap(URL.init(string:)))
   }
@@ -88,25 +82,4 @@ struct ArticleListToast: Identifiable, Equatable {
   let id = UUID()
   let message: String
   let undo: Undo?
-}
-
-/// 与 Mac 版 Sources/VersoApp/Stores/ViewModels.swift 的 TimeText 相同（App 目标之间不能共享代码，照搬）
-enum ArticleTimeText {
-  static func relative(_ ts: EpochMillis, now: EpochMillis = EpochMillis(Date().timeIntervalSince1970 * 1000)) -> String {
-    let s = max(0, Int(((Double(now - ts)) / 1000).rounded()))
-    if s < 60 { return "刚刚" }
-    let m = Int((Double(s) / 60).rounded())
-    if m < 60 { return "\(m) 分钟前" }
-    let h = Int((Double(m) / 60).rounded())
-    if h < 24 { return "\(h) 小时前" }
-    let d = Int((Double(h) / 24).rounded())
-    if d < 7 { return "\(d) 天前" }
-    if d < 28 { return "\(Int((Double(d) / 7).rounded())) 周前" }
-    return fullDate(ts)
-  }
-
-  static func fullDate(_ ts: EpochMillis) -> String {
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: Double(ts) / 1000))
-    return "\(c.year ?? 0) 年 \(c.month ?? 0) 月 \(c.day ?? 0) 日"
-  }
 }

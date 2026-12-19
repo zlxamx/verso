@@ -34,7 +34,7 @@ final class FeedsStore {
 
   init(
     makeScheduler: @escaping (@escaping @Sendable () async -> Void) -> RefreshScheduler = { RefreshScheduler(refresh: $0) },
-    nowMillis: @escaping () -> EpochMillis = { FeedsTime.nowMillis() }
+    nowMillis: @escaping () -> EpochMillis = { PhoneTime.nowMillis() }
   ) {
     self.makeScheduler = makeScheduler
     self.nowMillis = nowMillis

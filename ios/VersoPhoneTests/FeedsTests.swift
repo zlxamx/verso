@@ -62,7 +62,7 @@ struct FeedsTests {
 
   @Test func lastUpdatedAndTexts() {
     #expect(FeedsMapper.lastUpdated(tree) == 3_000)
-    #expect(FeedsTime.relative(0, now: 5 * 60_000) == "5 分钟前")
+    #expect(PhoneTime.relative(0, now: 5 * 60_000) == "5 分钟前")
     #expect(FeedsMapper.importSummary(OPMLImportResult(feeds: 3, folders: 1, skipped: 2))
       == "导入了 3 个订阅源、1 个文件夹，跳过 2 个（已订阅或网址无效）。正在更新，失败的源会用红字标出。")
     #expect(FeedsMapper.importSummary(OPMLImportResult(feeds: 0, folders: 0, skipped: 1)) == "导入了 0 个订阅源，跳过 1 个（已订阅或网址无效）。")

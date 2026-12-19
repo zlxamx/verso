@@ -162,7 +162,7 @@ private struct AddFeedCandidateInfo: View {
 
   private var meta: String {
     var parts = ["\(candidate.itemCount) 篇文章"]
-    if let t = candidate.lastUpdatedAt { parts.append("最近更新 \(FeedsTime.relative(t))") }
+    if let t = candidate.lastUpdatedAt { parts.append("最近更新 \(PhoneTime.relative(t))") }
     return parts.joined(separator: " · ")
   }
 }

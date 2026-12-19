@@ -280,9 +280,9 @@ struct NotesListStoreTests {
 
   @Test func relativeTimeMatchesMac() {
     let now: EpochMillis = 1_766_000_000_000
-    #expect(NoteTimeText.relative(now - 30_000, now: now) == "刚刚")
-    #expect(NoteTimeText.relative(now - 5 * 60_000, now: now) == "5 分钟前")
-    #expect(NoteTimeText.relative(now - 3 * 86_400_000, now: now) == "3 天前")
+    #expect(PhoneTime.relative(now - 30_000, now: now) == "刚刚")
+    #expect(PhoneTime.relative(now - 5 * 60_000, now: now) == "5 分钟前")
+    #expect(PhoneTime.relative(now - 3 * 86_400_000, now: now) == "3 天前")
   }
 
   @Test func observeSkipsInitialEmissionAndErrorMarksLoaded() async {

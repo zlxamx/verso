@@ -122,27 +122,10 @@ struct NoteRowModel: Identifiable, Equatable {
     thought = e.hasThought ? e.note.trimmingCharacters(in: .whitespacesAndNewlines) : nil
     let title = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
     source = e.feedTitle.isEmpty ? title : "\(e.feedTitle) · \(title)"
-    time = NoteTimeText.relative(e.createdAt, now: now)
+    time = PhoneTime.relative(e.createdAt, now: now)
   }
 
   static func oneLine(_ s: String) -> String {
     s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
-  }
-}
-
-/// 与 Mac 的 TimeText.relative 相同（刚刚 / 5 分钟前 / … / 2026 年 11 月 28 日）
-enum NoteTimeText {
-  static func relative(_ ts: EpochMillis, now: EpochMillis) -> String {
-    let s = max(0, Int(((Double(now - ts)) / 1000).rounded()))
-    if s < 60 { return "刚刚" }
-    let m = Int((Double(s) / 60).rounded())
-    if m < 60 { return "\(m) 分钟前" }
-    let h = Int((Double(m) / 60).rounded())
-    if h < 24 { return "\(h) 小时前" }
-    let d = Int((Double(h) / 24).rounded())
-    if d < 7 { return "\(d) 天前" }
-    if d < 28 { return "\(Int((Double(d) / 7).rounded())) 周前" }
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: Double(ts) / 1000))
-    return "\(c.year ?? 0) 年 \(c.month ?? 0) 月 \(c.day ?? 0) 日"
   }
 }

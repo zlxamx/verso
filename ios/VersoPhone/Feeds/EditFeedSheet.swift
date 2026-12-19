@@ -79,7 +79,7 @@ private struct EditFeedInfoSection: View {
       LabeledContent("订阅地址") {
         Text(feed.feedUrl).lineLimit(2).textSelection(.enabled)
       }
-      LabeledContent("上次更新", value: feed.lastFetchedAt.map { FeedsTime.relative($0) } ?? "尚未抓取")
+      LabeledContent("上次更新", value: feed.lastFetchedAt.map { PhoneTime.relative($0) } ?? "尚未抓取")
       if let e = feed.lastError {
         Text(FeedsMapper.errorText(e)).font(.footnote).foregroundStyle(.red)
       }

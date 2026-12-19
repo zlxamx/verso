@@ -94,7 +94,7 @@ private struct FeedsFooter: View {
   private var text: String {
     if let r = refreshing { return r.total > 1 ? "正在更新 \(r.done)/\(r.total)" : "正在更新…" }
     guard let lastUpdated else { return "还没有更新过" }
-    let rel = FeedsTime.relative(lastUpdated)
+    let rel = PhoneTime.relative(lastUpdated)
     return rel == "刚刚" ? "刚刚更新" : "\(rel)更新"
   }
 }
