@@ -66,6 +66,34 @@
   font-size: 0.912em;
 }
 
+/* 对照时以读译文为主：译文用正文墨色，原文退到原来译文的灰（与 reader.css 正好对调）。
+   文中有译文（含占位）才换：中文文章、还没开始翻译时原文仍是正文墨色 */
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh):has(.verso-zh) {
+  color: var(--color-zh);
+}
+
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh):has(.verso-zh) :is(h1, h2, h3, h4, h5, h6, strong, b) {
+  color: inherit;
+}
+
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh) .verso-zh:not(.verso-zh-failed) {
+  color: var(--color-ink);
+}
+
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh) .verso-zh:not(.verso-zh-failed) :is(strong, b),
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh) .verso-zh-heading:not(.verso-zh-failed) {
+  color: var(--color-heading);
+}
+
+.verso-phone .verso-article:not(.verso-only-zh):not(.verso-hide-zh) .verso-zh :is(em, i) {
+  color: inherit;
+}
+
+/* 大标题仍是全页最重的，只把它下面的译文加深 */
+.verso-phone .verso-header:not(.verso-only-zh) .verso-title-zh {
+  color: var(--color-ink);
+}
+
 .verso-phone .verso-article .verso-zh-pending {
   margin-top: 10px;
 }

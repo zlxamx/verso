@@ -158,6 +158,33 @@ struct ReaderWebTests {
     #expect(abs(zhSize - 15.5) < 0.1)
   }
 
+  /// 对照时译文用正文墨色、原文退成灰；只看原文、没有译文的文章，原文仍是正文墨色
+  @Test func bilingualTranslationIsStrongerThanOriginal() async {
+    let colors = """
+      var probe = document.body.appendChild(document.createElement('i'));
+      var token = n => { probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color; };
+      var zh = document.querySelector('.verso-zh:not(.verso-zh-heading)');
+      var r = [getComputedStyle(document.querySelector('[data-block-id=b1]')).color, zh ? getComputedStyle(zh).color : '',
+        token('--color-ink'), token('--color-zh')];
+      probe.remove();
+      return r;
+      """
+    let b = await loaded()
+    await waitForPhoneStyle(b)
+    let both = await js(b, colors) as? [String] ?? []
+    #expect(both.count == 4 && both[0] == both[3] && both[1] == both[2] && both[0] != both[1])
+
+    let original = await loaded(mode: .original)
+    await waitForPhoneStyle(original)
+    let only = await js(original, colors) as? [String] ?? []
+    #expect(only.count == 4 && only[0] == only[2])
+
+    await b.loadArticle(
+      .init(articleId: 2, segmentedHtml: Self.html, blocks: [:], running: false, mode: ReadMode.bilingual.rawValue, lang: "zh", header: nil))
+    let plain = await js(b, colors) as? [String] ?? []
+    #expect(plain.count == 4 && plain[0] == plain[2])
+  }
+
   @Test func nextCardShowsTitlesByModeAndReportsTap() async {
     let b = await loaded()
     await waitForPhoneStyle(b)
