@@ -48,8 +48,9 @@ private struct Library {
     _ = try ArticleRepository(db).storeRefresh(feedId: feed, siteUrl: nil, iconUrl: nil, etag: nil, lastModified: nil, now: 1, items: items)
   }
 
-  func store(_ scope: Scope, translation: (any TranslationService)? = nil) -> ArticleListStore {
-    ArticleListStore(scope: scope, articles: kit.articles, feeds: kit.feeds, counts: kit.counts, translation: translation, events: events)
+  func store(_ scope: Scope, translation: (any TranslationService)? = nil, settings: (any SettingsService)? = nil) -> ArticleListStore {
+    ArticleListStore(
+      scope: scope, articles: kit.articles, feeds: kit.feeds, counts: kit.counts, translation: translation, events: events, settings: settings)
   }
 }
 
@@ -215,6 +216,24 @@ struct ArticleListStoreTests {
     let rows = store.sections.flatMap(\.rows)
     #expect(rows.filter { $0.skimTitle.hasPrefix("译：") }.count == 3)
     #expect(rows.contains { $0.skimTitle == "中文标题第0篇" })
+  }
+
+  /// 设置「自动翻译列表标题」「列表标题：只看译文」对普通列表生效，改了立刻更新
+  @Test func titleSettingsApplyToPlainList() async throws {
+    let lib = try Library(count: 2, base: base)
+    let settings = LiveSettingsService(lib.db, secrets: InMemorySecretStore())
+    let fake = FakeTitleTranslator()
+    let store = lib.store(.all, translation: fake, settings: settings)
+    await store.start()
+    #expect(fake.requested.isEmpty)
+
+    _ = try await settings.update { $0.autoTranslateTitles = true }
+    try await waitUntil { store.sections.flatMap(\.rows).filter { $0.titleZh != nil }.count == 2 }
+    #expect(fake.requested.map(\.count) == [2])  // 中文标题不送
+
+    _ = try await settings.update { $0.listTitleMode = .translationOnly }
+    try await waitUntil { store.sections.flatMap(\.rows).filter { $0.title.hasPrefix("译：") }.count == 2 }
+    #expect(store.sections.flatMap(\.rows).allSatisfy { $0.titleZh == nil })
   }
 
   @Test func skimWithoutKeyShowsOriginalSilently() async throws {

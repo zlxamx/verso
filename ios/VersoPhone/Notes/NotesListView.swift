@@ -73,7 +73,7 @@ private struct NotesListHeader: View {
         Text("有想法").tag(true)
       }
       .pickerStyle(.segmented)
-      Text(store.summary).font(.footnote).foregroundStyle(.secondary)
+      Text(store.summary).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
     }
     .textCase(nil)
     .padding(.vertical, 6)

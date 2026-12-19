@@ -29,7 +29,7 @@ struct FeedsEmptyView: View {
         .multilineTextAlignment(.center)
         .padding(.top, 8)
       Button { dialogs.importingOPML = true } label: {
-        Text("导入 OPML").font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+        Text("导入 OPML").font(.headline).foregroundStyle(Color(.onAccent)).frame(maxWidth: .infinity, minHeight: 40)
       }
       .buttonStyle(.borderedProminent)
       .padding(.top, 24)

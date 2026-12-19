@@ -16,6 +16,7 @@ final class ArticleListStore {
   @ObservationIgnored private let countsService: (any CountsService)?
   @ObservationIgnored private let translation: (any TranslationService)?
   @ObservationIgnored private let events: (any EventBus)?
+  @ObservationIgnored private let settingsService: (any SettingsService)?
   @ObservationIgnored var now: () -> Date = { Date() }
   @ObservationIgnored var calendar = Calendar.current
   /// 每页条数（2 万篇的库也只按页取）
@@ -36,6 +37,9 @@ final class ArticleListStore {
   private var folders: [Int64: Folder] = [:]
   private var counts: Counts?
   private(set) var nextCursor: String?
+  /// 设置「列表标题：只看译文」「自动翻译列表标题」
+  private var zhTitleOnly = false
+  private var autoTitles = false
 
   @ObservationIgnored private var requestSeq = 0
   @ObservationIgnored private var mutationSeq = 0
@@ -47,11 +51,13 @@ final class ArticleListStore {
   @ObservationIgnored private var titlesBlocked = false
   @ObservationIgnored private var titlesAttempted: Set<Int64> = []
   @ObservationIgnored private var toastTask: Task<Void, Never>?
+  /// 速览总要译文标题；普通列表看设置
+  private var wantsTitles: Bool { skim || autoTitles }
   @ObservationIgnored private let watchers = ArticleTaskBag()
 
   init(
     scope: Scope, articles: (any ArticleService)?, feeds: (any FeedService)?, counts: (any CountsService)?,
-    translation: (any TranslationService)?, events: (any EventBus)?
+    translation: (any TranslationService)?, events: (any EventBus)?, settings: (any SettingsService)? = nil
   ) {
     self.scope = scope
     self.articles = articles
@@ -59,12 +65,13 @@ final class ArticleListStore {
     self.countsService = counts
     self.translation = translation
     self.events = events
+    self.settingsService = settings
   }
 
   convenience init(scope: Scope, env: PhoneEnvironment) {
     self.init(
       scope: scope, articles: env.kit?.articles, feeds: env.kit?.feeds, counts: env.kit?.counts,
-      translation: env.translation, events: env.events)
+      translation: env.translation, events: env.events, settings: env.settings)
   }
 
   var hasMore: Bool { nextCursor != nil }
@@ -121,6 +128,7 @@ final class ArticleListStore {
     watch()
     if let feedService, let tree = try? await feedService.tree() { applyTree(tree) }
     if let countsService { counts = try? await countsService.get() }
+    if let (s, _) = try? await settingsService?.get() { apply(settings: s) }
     await reload()
   }
 
@@ -137,11 +145,33 @@ final class ArticleListStore {
         for await c in stream { self?.counts = c }
       })
     }
+    if let settingsService {
+      let stream = settingsService.observe()
+      watchers.add(Task { [weak self] in
+        for await s in stream { self?.apply(settings: s) }
+      })
+    }
     if let events {
       let stream = events.stream()
       watchers.add(Task { [weak self] in
         for await e in stream { await self?.handle(e) }
       })
+    }
+  }
+
+  private func apply(settings s: VersoModels.Settings) {
+    let zhOnly = s.listTitleMode == .translationOnly
+    if zhOnly != zhTitleOnly {
+      zhTitleOnly = zhOnly
+      rebuild()
+    }
+    guard s.autoTranslateTitles != autoTitles else { return }
+    autoTitles = s.autoTranslateTitles
+    if autoTitles {
+      titlesBlocked = false
+      translateTitles()
+    } else if !skim {
+      cancelTitles()
     }
   }
 
@@ -180,7 +210,7 @@ final class ArticleListStore {
       nextCursor = page.nextCursor
       error = nil
       rebuild()
-      if skim { translateTitles() }
+      if wantsTitles { translateTitles() }
     } catch {
       guard seq == requestSeq else { return }
       self.error = error.message
@@ -203,7 +233,7 @@ final class ArticleListStore {
       items += page.items.filter { !known.contains($0.id) }
       nextCursor = page.nextCursor
       rebuild()
-      if skim { translateTitles() }
+      if wantsTitles { translateTitles() }
     } catch {
       guard !Task.isCancelled, seq == requestSeq else { return }
       loadMoreError = error.message
@@ -259,11 +289,11 @@ final class ArticleListStore {
       error = nil
     }
     rebuild()
-    if skim && !fresh.isEmpty { translateTitles() }
+    if wantsTitles && !fresh.isEmpty { translateTitles() }
   }
 
   private func rebuild() {
-    sections = ArticleSection.group(items, feeds: feeds, now: now(), calendar: calendar)
+    sections = ArticleSection.group(items, feeds: feeds, zhTitleOnly: zhTitleOnly, now: now(), calendar: calendar)
   }
 
   private func update(_ id: Int64, _ change: (inout ArticleListItem) -> Void) {
@@ -432,18 +462,22 @@ final class ArticleListStore {
       titlesBlocked = false
       titlesAttempted = []
       translateTitles()
-    } else {
-      titlesSeq += 1
-      titlesTask?.cancel()
-      titlesTask = nil
-      titlesRunning = false
+    } else if !autoTitles {
+      cancelTitles()
     }
+  }
+
+  private func cancelTitles() {
+    titlesSeq += 1
+    titlesTask?.cancel()
+    titlesTask = nil
+    titlesRunning = false
   }
 
   /// 已加载、还没译文、不是中文、没试过的标题交给 TranslationService.translateTitles（一次流式请求，
   /// 每译出一条发 `.titleTranslated` → handle 就地更新）。没 Key 时静默停下，显示原标题。
   private func translateTitles() {
-    guard skim, !titlesBlocked, titlesTask == nil, let translation else { return }
+    guard wantsTitles, !titlesBlocked, titlesTask == nil, let translation else { return }
     let ids = items
       .filter { $0.titleZh == nil && !titlesAttempted.contains($0.id) && !TitleFilter.isUntitled($0.title) && !TitleFilter.isMostlyChinese($0.title) }
       .map(\.id)
@@ -463,14 +497,14 @@ final class ArticleListStore {
     guard seq == titlesSeq else { return }
     titlesTask = nil
     titlesRunning = false
-    guard skim else { return }
+    guard wantsTitles else { return }
     switch result {
     case .success(let got):
       for (id, zh) in got where item(id)?.titleZh == nil { update(id) { $0.titleZh = zh } }
       translateTitles()  // 翻译期间又加载了新的一页，接着翻
     case .failure(let error):
       titlesBlocked = true
-      VersoLog.info("articles", "速览标题翻译停止：\(error.code) \(error.message)")
+      VersoLog.info("articles", "列表标题翻译停止：\(error.code) \(error.message)")
       if error.code != .noKey && error.code != .cancelled { show("翻译标题失败：\(error.message)") }
     }
   }

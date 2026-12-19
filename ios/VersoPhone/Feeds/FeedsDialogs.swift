@@ -24,7 +24,6 @@ final class FeedsDialogState {
 
   var addingFeed = false
   var importingOPML = false
-  var errorFeed: Int64?
   var editingFeed: Int64?
   var pendingUnsubscribe: Int64?
   var confirmUnsubscribe: Int64?
@@ -90,14 +89,6 @@ struct FeedsDialogs: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .confirmationDialog(errorTitle, isPresented: present(\.errorFeed), titleVisibility: .visible, presenting: dialogs.errorFeed) { id in
-        Button("重试更新") { store.retry(id) }
-        Button("编辑订阅源") { dialogs.editingFeed = id }
-        Button("取消订阅", role: .destructive) { dialogs.confirmUnsubscribe = id }
-        Button("取消", role: .cancel) {}
-      } message: { id in
-        Text(store.feedsById[id]?.lastError.map(FeedsMapper.errorText) ?? "")
-      }
       .modifier(FeedsConfirmations(store: store, dialogs: dialogs))
       .modifier(FeedsNameAlerts(store: store, dialogs: dialogs))
       .sheet(isPresented: $dialogs.addingFeed) {
@@ -109,12 +100,6 @@ struct FeedsDialogs: ViewModifier {
       ) { feed in
         EditFeedSheet(feed: feed, folders: store.tree.folders) { dialogs.pendingUnsubscribe = feed.id }
       }
-  }
-
-  private var errorTitle: String { dialogs.errorFeed.flatMap { store.feedsById[$0]?.title } ?? "" }
-
-  private func present(_ key: ReferenceWritableKeyPath<FeedsDialogState, Int64?>) -> Binding<Bool> {
-    Binding(get: { dialogs[keyPath: key] != nil }, set: { if !$0 { dialogs[keyPath: key] = nil } })
   }
 }
 

@@ -64,7 +64,7 @@ struct FeedsRowView: View {
       FolderRowView(folder: f, showCount: store.settings.sidebarShowUnreadCount) { store.toggle(f.id) }
         .contextMenu { FolderMenu(folder: f, store: store, dialogs: dialogs) }
     case .feed(let f):
-      FeedRowView(feed: f, showCount: store.settings.sidebarShowUnreadCount) { dialogs.errorFeed = f.id }
+      FeedRowView(feed: f, showCount: store.settings.sidebarShowUnreadCount, store: store, dialogs: dialogs)
         .contextMenu { FeedMenu(feed: f, store: store, dialogs: dialogs) }
     }
   }
@@ -107,10 +107,41 @@ struct FolderRowView: View, Equatable {
   }
 }
 
+/// 更新失败的源右侧的红色图标；操作单挂在图标上，弹窗才会从这里弹出
+private struct FeedErrorButton: View {
+  let id: Int64
+  let title: String
+  let message: String
+  let store: FeedsStore
+  let dialogs: FeedsDialogState
+  @State private var showing = false
+
+  var body: some View {
+    Button { showing = true } label: {
+      Image(systemName: "exclamationmark.circle")
+        .font(.system(size: 20))
+        .foregroundStyle(.red)
+        .frame(width: 40, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("处理更新失败")
+    .confirmationDialog(title, isPresented: $showing, titleVisibility: .visible) {
+      Button("重试更新") { store.retry(id) }
+      Button("编辑订阅源") { dialogs.editingFeed = id }
+      Button("取消订阅", role: .destructive) { dialogs.confirmUnsubscribe = id }
+      Button("取消", role: .cancel) {}
+    } message: {
+      Text(message)
+    }
+  }
+}
+
 struct FeedRowView: View, Equatable {
   let feed: FeedsFeedRow
   let showCount: Bool
-  let onError: () -> Void
+  let store: FeedsStore
+  let dialogs: FeedsDialogState
   @Environment(Router.self) private var router
 
   static func == (a: Self, b: Self) -> Bool { a.feed == b.feed && a.showCount == b.showCount }
@@ -119,16 +150,8 @@ struct FeedRowView: View, Equatable {
     HStack(spacing: 4) {
       Button { router.push(.articles(.feed(feed.id))) } label: { label }
         .buttonStyle(.plain)
-      if feed.errorMessage != nil {
-        Button(action: onError) {
-          Image(systemName: "exclamationmark.circle")
-            .font(.system(size: 20))
-            .foregroundStyle(.red)
-            .frame(width: 40, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("处理更新失败")
+      if let message = feed.errorMessage {
+        FeedErrorButton(id: feed.id, title: feed.title, message: message, store: store, dialogs: dialogs)
       }
     }
     .padding(.leading, feed.indented ? 34 : 0)

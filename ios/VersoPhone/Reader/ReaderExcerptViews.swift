@@ -69,7 +69,7 @@ struct ExcerptBar: View {
           .padding(.horizontal, 12)
           .frame(height: 38)
           .background(Capsule().fill(Color.accentColor))
-          .foregroundStyle(.white)
+          .foregroundStyle(Color(.onAccent))
       }
       .buttonStyle(.plain)
       if current != nil {

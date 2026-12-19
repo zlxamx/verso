@@ -23,13 +23,14 @@ struct ArticleRowModel: Identifiable, Equatable, Sendable {
   let translated: Bool
   let thumbnailURL: URL?
 
-  static func make(_ it: ArticleListItem, feed: Feed?, now: EpochMillis) -> ArticleRowModel {
+  static func make(_ it: ArticleListItem, feed: Feed?, zhTitleOnly: Bool = false, now: EpochMillis) -> ArticleRowModel {
     let untitled = TitleFilter.isUntitled(it.title)
     let title = untitled ? (it.snippet.isEmpty ? "（空内容）" : String(it.snippet.prefix(80))) : it.title
     let feedTitle = feed?.title ?? ""
+    let zhOnly = zhTitleOnly && !untitled && it.titleZh != nil
     return ArticleRowModel(
       id: it.id, feedTitle: feedTitle, feedIconURL: feed?.iconUrl.flatMap(URL.init(string:)),
-      title: title, titleZh: untitled ? nil : it.titleZh, skimTitle: untitled ? title : (it.titleZh ?? it.title),
+      title: zhOnly ? it.titleZh ?? title : title, titleZh: untitled || zhOnly ? nil : it.titleZh, skimTitle: untitled ? title : (it.titleZh ?? it.title),
       timeText: PhoneTime.relative(it.publishedAt, now: now),
       isRead: it.isRead, isStarred: it.isStarred, translated: it.translationState == .done,
       thumbnailURL: (it.audio?.coverUrl ?? it.imageUrl).flatMap(URL.init(string:)))
@@ -56,12 +57,14 @@ struct ArticleSection: Identifiable, Equatable, Sendable {
   let rows: [ArticleRowModel]
 
   /// items 已按发布时间倒序；组按「今天、昨天、更早」排，组内保持原顺序
-  static func group(_ items: [ArticleListItem], feeds: [Int64: Feed], now: Date, calendar: Calendar) -> [ArticleSection] {
+  static func group(
+    _ items: [ArticleListItem], feeds: [Int64: Feed], zhTitleOnly: Bool = false, now: Date, calendar: Calendar
+  ) -> [ArticleSection] {
     let nowMs = EpochMillis(now.timeIntervalSince1970 * 1000)
     var buckets: [ArticleDayGroup: [ArticleRowModel]] = [:]
     for it in items {
       buckets[ArticleDayGroup.of(it.publishedAt, now: now, calendar: calendar), default: []]
-        .append(ArticleRowModel.make(it, feed: feeds[it.feedId], now: nowMs))
+        .append(ArticleRowModel.make(it, feed: feeds[it.feedId], zhTitleOnly: zhTitleOnly, now: nowMs))
     }
     return [ArticleDayGroup.today, .yesterday, .earlier].compactMap { g in
       buckets[g].map { ArticleSection(id: g, rows: $0) }

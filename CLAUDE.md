@@ -106,3 +106,7 @@
 47. **`xcodebuild … -quiet test` 不打印测试结果**：`make ios-test` 不加 `-quiet`，只过滤出 ✔/✘ 和结论行（`set -o pipefail` 保住退出码）。
 48. **并行会话共用模拟器会互相覆盖**：同一台模拟器上同一个 Bundle ID 只能装一份，各会话用 `IOS_SIM=<另一台的名字或 UDID>`（`xcrun simctl list devices available`）。
 49. 五个核心模块不改代码就能为 iOS 编译（`Security` 钥匙串、JavaScriptCore、GRDB 在 iOS 上都有）；钥匙串 service 仍是 `local.verso.reader`，iOS 上每个 App 的钥匙串天然隔离，不会读到 Mac 的 Key。
+50. **动态颜色要 `nonisolated`**：App 目标默认主线程隔离，`UIColor { trait in … }` 的闭包会在渲染线程上调用，放它的类型不标 `nonisolated` 会直接崩溃。能用资源目录的颜色（`Color(.onAccent)`）就不用动态闭包。
+51. **开发语言必须是 `zh-Hans`**（`project.yml` 的 `developmentLanguage`）：否则中文 iPhone 上选字菜单、分享面板等系统界面在 App 里显示英文。
+52. **`confirmationDialog` 在新系统上是带箭头的弹窗**，指向它挂着的视图：要挂在触发它的按钮上，挂在整页上箭头会指着空白处。
+53. **模拟器里自动输入文字前先换成英文键盘**（`simctl spawn <设备> defaults write -g AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic"` 后重启设备），拼音键盘会把字母和数字当候选词。
