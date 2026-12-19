@@ -66,6 +66,8 @@ private struct FeedsList: View {
       Section {
         ForEach(store.rows) { row in
           FeedsRowView(row: row, store: store, dialogs: dialogs)
+            // 行自己已有 44pt 高，系统默认的上下边距会把一行撑到 70 多
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         }
       } header: {
         Text("订阅源")
@@ -74,6 +76,8 @@ private struct FeedsList: View {
       }
     }
     .listStyle(.insetGrouped)
+    .listSectionSpacing(.compact)
+    .environment(\.defaultMinListRowHeight, 44)
     .refreshable { await store.refreshAll() }
   }
 }

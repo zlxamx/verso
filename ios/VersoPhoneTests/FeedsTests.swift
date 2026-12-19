@@ -133,6 +133,15 @@ struct FeedsTests {
     #expect(dialogs.confirmUnsubscribe == nil)
   }
 
+  @Test func expandedFoldersSurviveRelaunch() {
+    let id: Int64 = 987_654_321
+    let store = FeedsStore()
+    store.toggle(id)
+    #expect(FeedsStore().expanded.contains(id))
+    store.toggle(id)
+    #expect(!FeedsStore().expanded.contains(id))
+  }
+
   @Test func checkApiKeyWorksBeforeObserve() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "verso-phone-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }

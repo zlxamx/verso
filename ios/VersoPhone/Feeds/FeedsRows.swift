@@ -8,7 +8,7 @@ struct FeedsTiles: View {
   let excerpts: Int
 
   var body: some View {
-    Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
       GridRow {
         FeedsTile(label: "全部", count: nil, symbol: "list.bullet", color: Color(white: 0.45), route: .articles(.all))
         FeedsTile(label: "未读", count: unread, symbol: "circle.fill", color: .accentColor, route: .articles(.unread))
@@ -31,20 +31,18 @@ private struct FeedsTile: View {
 
   var body: some View {
     Button { router.push(route) } label: {
-      VStack(alignment: .leading, spacing: 10) {
-        HStack {
-          Image(systemName: symbol)
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(color, in: Circle())
-          Spacer()
-          if let count { Text("\(count)").font(.title2.bold()).monospacedDigit().foregroundStyle(.primary) }
-        }
-        Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+      HStack(spacing: 9) {
+        Image(systemName: symbol)
+          .font(.system(size: 12, weight: .bold))
+          .foregroundStyle(.white)
+          .frame(width: 26, height: 26)
+          .background(color, in: Circle())
+        Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+        Spacer(minLength: 4)
+        if let count { Text("\(count)").font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
       }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 12)
+      .padding(.horizontal, 12)
+      .frame(minHeight: 46)
       .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
       .contentShape(Rectangle())
     }
@@ -163,14 +161,13 @@ struct FeedRowView: View, Equatable {
       VStack(alignment: .leading, spacing: 1) {
         Text(feed.title).lineLimit(1).foregroundStyle(.primary)
         if let error = feed.errorMessage {
-          Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+          Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
         }
       }
       Spacer(minLength: 4)
       if showCount, feed.unread > 0 { Text("\(feed.unread)").monospacedDigit().foregroundStyle(.secondary) }
     }
     .frame(minHeight: 44)
-    .padding(.vertical, 2)
     .contentShape(Rectangle())
   }
 }

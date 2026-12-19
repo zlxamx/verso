@@ -16,7 +16,9 @@ final class FeedsStore {
   private(set) var apiKeyConfigured = true
   private(set) var refreshing: (done: Int, total: Int)?
   private(set) var readingScores: [Int64: Int] = [:]
-  var expanded: Set<Int64> = []
+  /// 展开的文件夹，重开 App 后保持
+  private(set) var expanded = Set(UserDefaults.standard.array(forKey: FeedsStore.expandedKey) as? [Int64] ?? [])
+  private static let expandedKey = "feeds.expandedFolders"
   /// 底部的短暂提示
   private(set) var toast: String?
 
@@ -241,6 +243,7 @@ final class FeedsStore {
 
   func toggle(_ folderId: Int64) {
     if expanded.contains(folderId) { expanded.remove(folderId) } else { expanded.insert(folderId) }
+    UserDefaults.standard.set(Array(expanded), forKey: Self.expandedKey)
   }
 
   private func run(_ work: @escaping () async throws(VersoError) -> Void) {
