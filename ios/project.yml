@@ -27,6 +27,9 @@ targets:
     platform: iOS
     sources:
       - path: VersoPhone
+      # 分享图的排版与 Mac 版同一份文件（字体类型的差异在 Share/ShareImageSupport.swift 里补）
+      - path: ../Sources/VersoApp/Views/Share/ShareImageViews.swift
+        group: Shared
       # 资源走 Bundle.main（不用 SwiftPM 的 Bundle.module），与 Mac 版同一份文件
       - path: ../Sources/VersoDOM/Resources/dom-worker.js
         buildPhase: resources
@@ -53,6 +56,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Verso
+        # 系统分享面板的「存储图像」要用，缺了会直接崩溃
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 把划线分享图存到相册
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

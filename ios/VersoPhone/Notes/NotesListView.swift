@@ -1,5 +1,5 @@
 // 笔记列表（M4，设计稿 Notes.dc.html）。入口 NotesListView()（订阅源页的「笔记」）；点一条 → Route.reader(articleId:excerptId:)，
-// 阅读页画好高亮后滚到那一句。大标题「笔记」、搜索摘录和想法、筛选「全部 / 有想法」、左滑删除（有想法的先确认）。第一版不做卡片。
+// 阅读页画好高亮后滚到那一句。大标题「笔记」、搜索摘录和想法、筛选「全部 / 有想法」、左滑分享 / 删除（有想法的先确认）。第一版不做卡片。
 import SwiftUI
 import VersoModels
 
@@ -38,6 +38,12 @@ struct NotesListScreen: View {
                 Label("删除", systemImage: "trash")
               }
               .tint(.red)
+              Button {
+                store.sharing = store.excerpt(row.id)
+              } label: {
+                Label("分享", systemImage: "square.and.arrow.up")
+              }
+              .tint(.accentColor)
             }
         }
       } header: {
@@ -54,6 +60,7 @@ struct NotesListScreen: View {
     }
     .task { await store.observe() }
     .modifier(ExcerptDeleteConfirm(target: $store.confirmingDelete) { e in Task { await store.confirmDelete(e) } })
+    .sheet(item: $store.sharing) { ExcerptShareSheet(excerpt: $0) }
     .alert("出错了", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
       Button("好", role: .cancel) {}
     } message: {

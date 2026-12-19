@@ -1,6 +1,6 @@
 // 阅读页的摘录界面（M4，设计稿 Main.dc.html）：
 // ExcerptOverlay —— 底栏位置浮出的摘录栏（+ 想法预览卡片）
-// ExcerptBar —— 选中文字 / 点开已有高亮时替换底栏：四个颜色圆点 +「记想法 / 改想法」（+ 已有高亮的「删除」）
+// ExcerptBar —— 选中文字 / 点开已有高亮时替换底栏：四个颜色圆点 +「记想法 / 改想法」+ 分享（+ 已有高亮的删除）
 // ThoughtPreviewCard —— 点开的高亮有想法时，底栏上方的预览卡片（点了进编辑）
 // ThoughtSheet —— 记想法面板：引用（原文 3 行 / 译文 2 行）+「我的想法 · 自动保存」+ 输入框，右上角只有「完成」
 // ExcerptDialogs —— 删除确认、出错提示
@@ -62,29 +62,49 @@ struct ExcerptBar: View {
       Button {
         Task { await excerpts.openThought() }
       } label: {
-        Label(current?.hasThought == true ? "改想法" : "记想法", systemImage: "pencil")
+        let label = Label(current?.hasThought == true ? "改想法" : "记想法", systemImage: "pencil")
           .font(.system(size: 15, weight: .semibold))
           .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-          .padding(.horizontal, 12)
-          .frame(height: 38)
-          .background(Capsule().fill(Color.accentColor))
-          .foregroundStyle(Color(.onAccent))
+        // 320pt 宽的屏放不下文字时只留图标
+        ViewThatFits(in: .horizontal) {
+          label.fixedSize()
+          label.labelStyle(.iconOnly)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(Capsule().fill(Color.accentColor))
+        .foregroundStyle(Color(.onAccent))
       }
       .buttonStyle(.plain)
+      Spacer(minLength: 0)
+      BarIcon(symbol: "square.and.arrow.up", label: "分享划线", color: .accentColor, action: excerpts.openShare)
       if current != nil {
-        Spacer(minLength: 0)
-        Button("删除", role: .destructive) { Task { await excerpts.requestDelete() } }
-          .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-          .foregroundStyle(.red)
-          .padding(.horizontal, 4)
+        BarIcon(symbol: "trash", label: "删除", color: .red) { Task { await excerpts.requestDelete() } }
       }
     }
     .disabled(excerpts.busy)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("摘录")
+  }
+}
+
+private struct BarIcon: View {
+  let symbol: String
+  let label: String
+  let color: Color
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 17))
+        .foregroundStyle(color)
+        .frame(width: 40, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
   }
 }
 
@@ -251,6 +271,7 @@ struct ExcerptDialogs: ViewModifier {
       ) { e in
         ThoughtSheet(excerpts: excerpts, excerpt: e)
       }
+      .sheet(item: $excerpts.sharing) { ExcerptShareSheet(excerpt: $0) }
       .onChange(of: excerpts.reader.clickedHighlight?.excerptId) { _, _ in
         let click = excerpts.reader.clickedHighlight
         Task { await excerpts.highlightChanged(click) }

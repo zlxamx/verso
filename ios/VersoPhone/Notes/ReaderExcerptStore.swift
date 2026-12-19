@@ -25,6 +25,8 @@ final class ReaderExcerptStore {
   var thought = ""
   /// 等确认删除的摘录（有想法 / 已挂进卡片）
   var confirmingDelete: Excerpt?
+  /// 正在分享的摘录（分享图面板开着）；nil = 面板关着
+  var sharing: Excerpt?
   /// 出错提示（存库失败）
   var errorMessage: String?
   private(set) var busy = false
@@ -106,6 +108,24 @@ final class ReaderExcerptStore {
   /// 想法预览卡片：点了进编辑
   func editHighlightThought() {
     if let h = highlight { beginEditing(h) }
+  }
+
+  /// 「分享」：已有高亮直接分享；有选区时只拿来画图，不存成高亮
+  func openShare() {
+    if let sel = reader.selection {
+      sharing = Self.unsavedExcerpt(
+        Self.newExcerpt(sel, articleId: reader.articleId, hashes: reader.blockHashMap, color: .default),
+        sourceTitle: reader.article?.item.title ?? "", sourceUrl: reader.article?.url, feedTitle: reader.feed?.title ?? "")
+    } else if let h = highlight {
+      sharing = h
+    }
+  }
+
+  /// 没存库的摘录（id = 0），只用来画分享图
+  static func unsavedExcerpt(_ n: NewExcerpt, sourceTitle: String, sourceUrl: String?, feedTitle: String) -> Excerpt {
+    Excerpt(
+      id: 0, articleId: n.articleId, sourceTitle: sourceTitle, sourceUrl: sourceUrl, feedTitle: feedTitle, anchor: n.anchor,
+      quoteTranslated: n.quoteTranslated, note: n.note, color: n.color, status: .inbox, createdAt: 0, updatedAt: 0, cards: [])
   }
 
   private func beginEditing(_ e: Excerpt) {

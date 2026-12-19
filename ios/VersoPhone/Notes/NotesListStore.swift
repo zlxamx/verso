@@ -20,6 +20,8 @@ final class NotesListStore {
   private(set) var rows: [NoteRowModel] = []
   private(set) var loaded = false
   var confirmingDelete: Excerpt?
+  /// 正在分享的摘录（分享图面板开着）
+  var sharing: Excerpt?
   var errorMessage: String?
   @ObservationIgnored private var seq = 0
 
