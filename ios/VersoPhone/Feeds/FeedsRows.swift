@@ -68,6 +68,22 @@ struct FeedsRowView: View {
   }
 }
 
+/// 文件夹行和订阅源行共用的列：箭头 | 图标 | 名字 …… 数字。名字左对齐、数字右对齐，各成一条线
+private enum FeedsColumns {
+  static let arrow: CGFloat = 26
+  static let icon: CGFloat = 22
+  static let gap: CGFloat = 10
+}
+
+/// 右侧的未读数
+private struct UnreadCount: View {
+  let count: Int
+
+  var body: some View {
+    Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+  }
+}
+
 struct FolderRowView: View, Equatable {
   let folder: FeedsFolderRow
   let showCount: Bool
@@ -83,24 +99,25 @@ struct FolderRowView: View, Equatable {
           .font(.system(size: 13, weight: .bold))
           .foregroundStyle(.secondary)
           .rotationEffect(.degrees(folder.expanded ? 90 : 0))
-          .frame(width: 34, height: 44)
+          .frame(width: FeedsColumns.arrow, height: 44)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityLabel(folder.expanded ? "收起\(folder.name)" : "展开\(folder.name)")
       Button { router.push(.articles(.folder(folder.id))) } label: {
-        HStack(spacing: 10) {
-          Image(systemName: "folder").foregroundStyle(.secondary)
-          Text(folder.name).fontWeight(.semibold).foregroundStyle(.primary)
-          Spacer()
-          if showCount, folder.unread > 0 { Text("\(folder.unread)").monospacedDigit().foregroundStyle(.secondary) }
+        HStack(spacing: FeedsColumns.gap) {
+          Image(systemName: "folder").foregroundStyle(.secondary).frame(width: FeedsColumns.icon)
+          Text(folder.name).fontWeight(.semibold).lineLimit(1).foregroundStyle(.primary)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+          Spacer(minLength: 4)
+          if showCount, folder.unread > 0 { UnreadCount(count: folder.unread) }
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
     }
-    .padding(.leading, -8)
+    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
     .animation(.easeOut(duration: 0.15), value: folder.expanded)
   }
 }
@@ -119,7 +136,7 @@ private struct FeedErrorButton: View {
       Image(systemName: "exclamationmark.circle")
         .font(.system(size: 20))
         .foregroundStyle(.red)
-        .frame(width: 40, height: 44)
+        .frame(width: 36, height: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -145,28 +162,39 @@ struct FeedRowView: View, Equatable {
   static func == (a: Self, b: Self) -> Bool { a.feed == b.feed && a.showCount == b.showCount }
 
   var body: some View {
-    HStack(spacing: 4) {
-      Button { router.push(.articles(.feed(feed.id))) } label: { label }
+    HStack(spacing: 0) {
+      Button(action: open) { label }
         .buttonStyle(.plain)
       if let message = feed.errorMessage {
         FeedErrorButton(id: feed.id, title: feed.title, message: message, store: store, dialogs: dialogs)
       }
+      // 数字放在出错图标右边，出错的源也和其他行右对齐
+      if showCount, feed.unread > 0 {
+        Button(action: open) { UnreadCount(count: feed.unread).frame(minHeight: 44).contentShape(Rectangle()) }
+          .buttonStyle(.plain)
+          .accessibilityHidden(true)
+      }
     }
-    .padding(.leading, feed.indented ? 34 : 0)
+    .padding(.leading, FeedsColumns.arrow)
+    .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
   }
 
+  private func open() { router.push(.articles(.feed(feed.id))) }
+
   private var label: some View {
-    HStack(spacing: 10) {
-      FeedIcon(title: feed.title, url: feed.iconURL)
+    HStack(spacing: FeedsColumns.gap) {
+      FeedIcon(title: feed.title, url: feed.iconURL, size: FeedsColumns.icon)
       VStack(alignment: .leading, spacing: 1) {
         Text(feed.title).lineLimit(1).foregroundStyle(.primary)
         if let error = feed.errorMessage {
           Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
         }
       }
+      .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
       Spacer(minLength: 4)
-      if showCount, feed.unread > 0 { Text("\(feed.unread)").monospacedDigit().foregroundStyle(.secondary) }
     }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue(showCount && feed.unread > 0 ? "\(feed.unread) 篇未读" : "")
     .frame(minHeight: 44)
     .contentShape(Rectangle())
   }

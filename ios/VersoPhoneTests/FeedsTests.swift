@@ -33,11 +33,9 @@ struct FeedsTests {
     #expect(tech.unread == 31 && tech.feedCount == 2 && !tech.expanded)
   }
 
-  @Test func expandedFolderListsChildrenIndented() {
+  @Test func expandedFolderListsChildren() {
     let rows = FeedsMapper.rows(tree: tree, counts: nil, expanded: [1], sort: .added)
     #expect(rows.map(\.id) == ["folder-1", "feed-10", "feed-11", "folder-2", "feed-13", "feed-14"])
-    guard case .feed(let child) = rows[1], case .feed(let loose) = rows[4] else { Issue.record("行类型不对"); return }
-    #expect(child.indented && !loose.indented)
   }
 
   @Test func countsOverrideTreeUnread() {

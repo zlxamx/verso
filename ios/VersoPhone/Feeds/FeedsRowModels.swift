@@ -11,8 +11,6 @@ struct FeedsFeedRow: Identifiable, Equatable {
   /// 有值 = 上次更新失败，名字下面写红字（「更新失败：……」）
   let errorMessage: String?
   let folderId: Int64?
-  /// 在展开的文件夹里（缩进）
-  let indented: Bool
 }
 
 struct FeedsFolderRow: Identifiable, Equatable {
@@ -44,10 +42,10 @@ enum FeedsMapper {
     tree: FeedTree, counts: Counts?, expanded: Set<Int64>, sort: FeedSortOrder, scores: [Int64: Int] = [:]
   ) -> [FeedsRow] {
     func unread(_ f: Feed) -> Int { counts?.byFeed[f.id] ?? f.unread }
-    func row(_ f: Feed, indented: Bool) -> FeedsRow {
+    func row(_ f: Feed) -> FeedsRow {
       .feed(FeedsFeedRow(
         id: f.id, title: f.title, iconURL: f.iconUrl.flatMap(URL.init(string:)), unread: unread(f),
-        errorMessage: f.lastError.map(errorText), folderId: f.folderId, indented: indented))
+        errorMessage: f.lastError.map(errorText), folderId: f.folderId))
     }
     var out: [FeedsRow] = []
     for folder in tree.folders {
@@ -56,9 +54,9 @@ enum FeedsMapper {
       out.append(.folder(FeedsFolderRow(
         id: folder.id, name: folder.name, unread: counts?.byFolder[folder.id] ?? folder.unread,
         expanded: isOpen, feedCount: children.count)))
-      if isOpen { out += children.map { row($0, indented: true) } }
+      if isOpen { out += children.map { row($0) } }
     }
-    out += sorted(tree.feeds.filter { $0.folderId == nil }, sort, scores).map { row($0, indented: false) }
+    out += sorted(tree.feeds.filter { $0.folderId == nil }, sort, scores).map { row($0) }
     return out
   }
 
