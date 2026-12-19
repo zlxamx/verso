@@ -39,6 +39,8 @@ struct ReaderScreen: View {
   @State private var showAppearance = false
   @State private var statusBarHeight: CGFloat = 0
   @State private var stackIndex: Int?
+  /// 进来的那个列表；首次出现时取走，之后别的列表打开文章不影响这一层
+  @State private var sequence = WeakSequence()
 
   private var reduceMotion: Bool { systemReduceMotion || store.settings.reduceMotion }
 
@@ -65,11 +67,21 @@ struct ReaderScreen: View {
     .modifier(ExcerptDialogs(excerpts: excerpts))
     .onAppear(perform: appear)
     .onDisappear(perform: disappear)
+    .task(id: store.article?.id) {
+      if let s = sequence.value { await store.showNext(from: s) }
+    }
     .onChange(of: systemReduceMotion, initial: true) { _, on in store.setSystemReduceMotion(on) }
   }
 
   private func appear() {
-    if stackIndex == nil { stackIndex = Self.stackIndex(in: router.path, articleId: store.articleId) }
+    if stackIndex == nil {
+      stackIndex = Self.stackIndex(in: router.path, articleId: store.articleId)
+      sequence.value = store.openedFromExcerpt ? nil : router.sequence
+    }
+    store.openNext = { id in
+      guard let stackIndex, let s = sequence.value else { return }
+      router.replaceReader(at: stackIndex, with: id, from: s)
+    }
     store.openURL = { openURL($0) }
     store.openFeed = { router.push(.articles(.feed($0))) }
     store.start()
@@ -81,6 +93,7 @@ struct ReaderScreen: View {
   private func disappear() {
     if !Self.isStillInStack(path: router.path, stackIndex: stackIndex, articleId: store.articleId) {
       store.leave()
+      if let stackIndex, router.path.count <= stackIndex { sequence.value?.returned() }
     }
   }
 
@@ -101,6 +114,10 @@ struct ReaderScreen: View {
       return false
     }
   }
+}
+
+private final class WeakSequence {
+  weak var value: (any ReadingSequence)?
 }
 
 /// 栏收起后状态栏下面垫一条模糊底，正文不和时间、电量叠在一起

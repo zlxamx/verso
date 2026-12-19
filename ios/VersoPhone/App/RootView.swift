@@ -20,7 +20,8 @@ struct RootView: View {
   static func destination(_ route: Route) -> some View {
     switch route {
     case .articles(let scope): ArticleListView(scope: scope)
-    case .reader(let articleId, let excerptId): ReaderView(articleId: articleId, excerptId: excerptId)
+    // .id：「下一篇」会原地换掉同一层的文章，要当成新页面重建
+    case .reader(let articleId, let excerptId): ReaderView(articleId: articleId, excerptId: excerptId).id(articleId)
     case .notes: NotesListView()
     case .settings: SettingsView()
     }

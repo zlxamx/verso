@@ -87,3 +87,65 @@
 .verso-phone .verso-article:not(.verso-only-zh) mark.verso-hl-zh.verso-hl-solo > .verso-hl-note {
   display: inline-block;
 }
+
+/* ---------- 文末「下一篇」（ReaderBridge.setNext 放进来） ---------- */
+.verso-phone #verso-next {
+  display: block;
+  width: 100%;
+  margin: 48px 0 0;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.verso-phone button#verso-next {
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--color-surface);
+  text-align: left;
+}
+
+.verso-phone button#verso-next:active {
+  background: var(--color-sel);
+}
+
+.verso-phone #verso-next span {
+  display: block;
+}
+
+.verso-phone .verso-next-title,
+.verso-phone .verso-next-zh {
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-heading);
+}
+
+.verso-phone .verso-next-title + .verso-next-zh {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--color-zh);
+}
+
+/* 跟着阅读模式走：只看原文不显示译文标题，只看译文不显示原标题 */
+.verso-phone .verso-article.verso-hide-zh ~ #verso-next .verso-next-zh,
+.verso-phone .verso-article.verso-only-zh ~ #verso-next .verso-next-title:has(+ .verso-next-zh) {
+  display: none;
+}
+
+.verso-phone .verso-article.verso-only-zh ~ #verso-next .verso-next-zh {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-heading);
+}
+
+/* iOS 把「↗」画成 emoji，加 U+FE0E 强制用文字字形 */
+.verso-phone .verso-article a[href^='http']:not(:has(img))::after {
+  content: '↗\FE0E';
+}

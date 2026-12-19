@@ -116,6 +116,8 @@ final class ReaderStore {
   /// 选区变化时额外通知（M4 想在 Store 之外接收时用；界面一般直接读 selection）
   @ObservationIgnored var onSelection: ((ReaderBridge.Selection?) -> Void)?
   @ObservationIgnored private var pendingRevealExcerpt: Int64?
+  /// 从笔记列表跳来的：没有「下一篇」的顺序
+  let openedFromExcerpt: Bool
   @ObservationIgnored private var pendingSelectionClears = 0
   @ObservationIgnored private var highlightSeq = 0
 
@@ -127,6 +129,9 @@ final class ReaderStore {
   /// 外部链接 / 打开订阅源：交给界面（openURL、Router）
   @ObservationIgnored var openURL: ((URL) -> Void)?
   @ObservationIgnored var openFeed: ((Int64) -> Void)?
+  @ObservationIgnored var openNext: ((Int64) -> Void)?
+  /// 外层 nil = 没有顺序（不显示）；内层 nil = 已经是最后一篇
+  @ObservationIgnored private var next: NextArticle??
 
   @ObservationIgnored private var tasks: [Task<Void, Never>] = []
   @ObservationIgnored private var started = false
@@ -142,6 +147,7 @@ final class ReaderStore {
     self.svc = services
     self.bridge = bridge ?? ReaderBridge()
     pendingRevealExcerpt = excerptId
+    openedFromExcerpt = excerptId != nil
     self.bridge.onMessage = { [weak self] in self?.handle($0) }
     self.bridge.onScroll = { [weak self] y, user in self?.scrolled(y: y, userDriven: user) }
     self.bridge.onProcessTerminated = { [weak self] in self?.recoverAfterProcessTermination() }
@@ -256,6 +262,15 @@ final class ReaderStore {
     }
   }
 
+  /// 正文画好后在文末放「下一篇」
+  func showNext(from sequence: any ReadingSequence) async {
+    guard article != nil, next == nil else { return }
+    let n = await sequence.next(after: articleId)
+    guard !Task.isCancelled, !isLeft else { return }
+    next = .some(n)
+    await bridge.setNext(n)
+  }
+
   /// WebContent 进程被回收后重放正文、译文、外观、留白与高亮（不重复标已读）
   private func recoverAfterProcessTermination() {
     guard !isLeft, article != nil, segmentedHtml != nil else { return }
@@ -276,6 +291,7 @@ final class ReaderStore {
     await bridge.loadArticle(payload)
     guard !Task.isCancelled, !isLeft else { return }
     await refreshHighlights()
+    if let next { await bridge.setNext(next) }
   }
 
   private func apply(view v: TranslationView) {
@@ -614,6 +630,8 @@ final class ReaderStore {
       fetchFullText()
     case .openAudio:
       if let s = article?.item.audio?.url, let u = URL(string: s), Self.isAllowedHTTPURL(u) { openURL?(u) }
+    case .openNext:
+      if let n = next ?? nil { openNext?(n.id) }
     case .scrollProgress:
       break
     case .retryBlock(let id):

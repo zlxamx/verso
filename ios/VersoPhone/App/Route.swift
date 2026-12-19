@@ -20,8 +20,24 @@ enum Route: Hashable {
 @Observable
 final class Router {
   var path: [Route] = []
+  /// 最近一次打开文章的列表，阅读页取它的「下一篇」。列表 Store 归列表页所有，这里不持有
+  @ObservationIgnored weak var sequence: (any ReadingSequence)?
 
   func push(_ route: Route) { path.append(route) }
+  func openArticle(_ id: Int64, from sequence: any ReadingSequence) {
+    self.sequence = sequence
+    sequence.opened(id)
+    push(.reader(articleId: id))
+  }
+
+  /// 阅读页原地换成下一篇：替换而不是压栈，返回仍然直接回列表
+  func replaceReader(at index: Int, with id: Int64, from sequence: any ReadingSequence) {
+    guard path.indices.contains(index), case .reader = path[index] else { return }
+    self.sequence = sequence
+    sequence.opened(id)
+    path[index] = .reader(articleId: id)
+  }
+
   func pop() { if !path.isEmpty { path.removeLast() } }
   func popToRoot() { path.removeAll() }
 }

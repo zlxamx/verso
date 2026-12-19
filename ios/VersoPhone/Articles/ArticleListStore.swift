@@ -9,7 +9,7 @@ import VersoTranslation
 
 @MainActor
 @Observable
-final class ArticleListStore {
+final class ArticleListStore: ReadingSequence {
   let scope: Scope
   @ObservationIgnored private let articles: (any ArticleService)?
   @ObservationIgnored private let feedService: (any FeedService)?
@@ -43,7 +43,8 @@ final class ArticleListStore {
 
   @ObservationIgnored private var requestSeq = 0
   @ObservationIgnored private var mutationSeq = 0
-  @ObservationIgnored private var lastOpenedId: Int64?
+  /// 上次核对之后打开过的文章（连着看「下一篇」时有多篇）
+  @ObservationIgnored private var openedIds: Set<Int64> = []
   @ObservationIgnored private var visibleIds: Set<Int64> = []
   @ObservationIgnored private var titlesSeq = 0
   @ObservationIgnored private var titlesTask: Task<Void, Never>?
@@ -315,9 +316,27 @@ final class ArticleListStore {
   /// 点开一篇：阅读页负责写库（打开即标已读），这里先把行变成已读；返回列表时再按 id 核对库里的最新状态
   func opened(_ id: Int64) {
     mutationSeq += 1
-    lastOpenedId = id
+    openedIds.insert(id)
     update(id) { $0.isRead = true }
   }
+
+  /// 「未读」里跳过已读的，其余范围按列表顺序；翻到已加载的末尾就再取一页
+  func next(after id: Int64) async -> NextArticle? {
+    var from = id
+    while let i = items.firstIndex(where: { $0.id == from }) {
+      if let it = items[(i + 1)...].first(where: { scope != .unread || !$0.isRead }) {
+        let row = ArticleRowModel.make(it, feed: feeds[it.feedId], now: 0)
+        return NextArticle(id: it.id, title: row.title, titleZh: row.titleZh, feedTitle: row.feedTitle)
+      }
+      guard hasMore, let last = items.last?.id else { return nil }
+      await loadMore()
+      guard items.last?.id != last else { return nil }
+      from = last
+    }
+    return nil
+  }
+
+  func returned() { Task { await syncReturned() } }
 
   func rowAppeared(_ id: Int64) { visibleIds.insert(id) }
   func rowDisappeared(_ id: Int64) { visibleIds.remove(id) }
@@ -327,14 +346,10 @@ final class ArticleListStore {
     guard let articles, loadedOnce else { return }
     let seq = requestSeq
     let mut = mutationSeq
-    let opened = lastOpenedId
-    var ordered: [Int64] = []
-    if let opened { ordered.append(opened) }
-    for id in visibleIds where id != opened { ordered.append(id) }
-    let known = Set(items.map(\.id))
-    let ids = ordered.filter { known.contains($0) }
+    let opened = openedIds
+    let ids = opened.union(visibleIds).intersection(items.map(\.id))
     guard !ids.isEmpty else {
-      if lastOpenedId == opened { lastOpenedId = nil }
+      openedIds.subtract(opened)
       return
     }
 
@@ -346,7 +361,7 @@ final class ArticleListStore {
       }
     }
     guard !Task.isCancelled, seq == requestSeq, mut == mutationSeq else { return }
-    if lastOpenedId == opened { lastOpenedId = nil }
+    openedIds.subtract(opened)
 
     var changed = false
     for i in items.indices {

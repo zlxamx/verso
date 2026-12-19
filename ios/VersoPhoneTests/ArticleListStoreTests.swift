@@ -196,6 +196,31 @@ struct ArticleListStoreTests {
     #expect(store.toast?.undo == nil)
   }
 
+  /// 「下一篇」：按列表顺序、跳过已读（未读范围），翻到页尾再取一页，最后一篇之后为 nil
+  @Test func nextFollowsListSkipsReadAndLoadsMore() async throws {
+    let lib = try Library(count: 5, base: base)
+    let store = lib.store(.unread)
+    store.pageSize = 3
+    await store.start()
+    let all = try await lib.kit.articles.list(ListQuery(scope: .unread, unreadOnly: true, limit: 50)).items.map(\.id)
+    #expect(all.count == 7 && store.items.count == 3)
+
+    store.opened(all[0])
+    await store.toggleRead(all[1])
+    #expect(await store.next(after: all[0])?.id == all[2])
+
+    // 连着看到底：每篇恰好出现一次，包括没加载的页
+    var seen: [Int64] = []
+    var cur = all[0]
+    while let n = await store.next(after: cur) {
+      store.opened(n.id)
+      seen.append(n.id)
+      cur = n.id
+    }
+    #expect(seen == Array(all[2...]))
+    #expect(await store.next(after: -1) == nil)
+  }
+
   @Test func emptyScope() async throws {
     let lib = try Library(count: 0, base: base)
     let store = lib.store(.starred)

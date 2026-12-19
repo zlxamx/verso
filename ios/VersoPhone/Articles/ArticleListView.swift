@@ -22,12 +22,7 @@ struct ArticleListView: View {
     .navigationBarTitleDisplayMode(store?.skim == true ? .inline : .large)
     .task {
       if store == nil { store = ArticleListStore(scope: scope, env: env) }
-      guard let store else { return }
-      if store.loadedOnce {
-        await store.syncReturned()
-      } else {
-        await store.start()
-      }
+      await store?.start()
     }
   }
 }
@@ -61,8 +56,7 @@ private struct ArticleListContent: View {
 
   private func rowView(_ row: ArticleRowModel) -> some View {
     Button {
-      store.opened(row.id)
-      router.push(.reader(articleId: row.id))
+      router.openArticle(row.id, from: store)
     } label: {
       if store.skim { ArticleSkimRowView(row: row) } else { ArticleRowView(row: row) }
     }

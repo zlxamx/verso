@@ -158,6 +158,29 @@ struct ReaderWebTests {
     #expect(abs(zhSize - 15.5) < 0.1)
   }
 
+  @Test func nextCardShowsTitlesByModeAndReportsTap() async {
+    let b = await loaded()
+    await waitForPhoneStyle(b)
+    var got: [ReaderBridge.Message] = []
+    b.onMessage = { got.append($0) }
+    await b.setNext(NextArticle(id: 2, title: "A <b>Next</b>", titleZh: "下一个", feedTitle: "Field Notes"))
+    await b.setNext(NextArticle(id: 2, title: "A <b>Next</b>", titleZh: "下一个", feedTitle: "Field Notes"))
+    #expect(await js(b, "return document.querySelectorAll('#verso-next').length") as? Int == 1)
+    let shown = "return [...document.querySelectorAll('#verso-next span')].filter(e => getComputedStyle(e).display !== 'none').map(e => e.textContent)"
+    #expect(await js(b, shown) as? [String] == ["下一篇 · Field Notes", "A <b>Next</b>", "下一个"])
+    await b.setMode(ReadMode.zh.rawValue)
+    #expect(await js(b, shown) as? [String] == ["下一篇 · Field Notes", "下一个"])
+    await b.setMode(ReadMode.original.rawValue)
+    #expect(await js(b, shown) as? [String] == ["下一篇 · Field Notes", "A <b>Next</b>"])
+
+    _ = await js(b, "document.getElementById('verso-next').click()")
+    for _ in 0..<40 where !got.contains(.openNext) { try? await Task.sleep(for: .milliseconds(25)) }
+    #expect(got.contains(.openNext))
+
+    await b.setNext(nil)
+    #expect(await js(b, "return document.getElementById('verso-next').textContent") as? String == "已经是最后一篇")
+  }
+
   @Test func modeSwitchTogglesClassesAndReturnsAnchor() async {
     let b = await loaded()
     _ = await b.setMode(ReadMode.zh.rawValue)
@@ -373,6 +396,26 @@ struct ReaderStoreTests {
     for _ in 0..<100 where s.notice == nil { await Task.yield() }
     #expect(s.settings.readerFont == originalFont)
     #expect(s.notice == "设置写入失败")
+  }
+
+  /// 「下一篇」替换当前这层，不压栈；替换后旧的一层算已离开
+  @Test func replaceReaderKeepsStackDepth() {
+    final class Seq: ReadingSequence {
+      var openedIds: [Int64] = []
+      func next(after id: Int64) async -> NextArticle? { nil }
+      func opened(_ id: Int64) { openedIds.append(id) }
+      func returned() {}
+    }
+    let router = Router()
+    let seq = Seq()
+    router.push(.articles(.unread))
+    router.openArticle(1, from: seq)
+    router.replaceReader(at: 1, with: 2, from: seq)
+    #expect(router.path == [.articles(.unread), .reader(articleId: 2)])
+    #expect(seq.openedIds == [1, 2] && router.sequence === seq)
+    #expect(!ReaderScreen.isStillInStack(path: router.path, stackIndex: 1, articleId: 1))
+    router.replaceReader(at: 0, with: 3, from: seq)  // 那一层不是阅读页：不动
+    #expect(router.path.count == 2 && seq.openedIds == [1, 2])
   }
 
   @Test func stackIndexDistinguishesDuplicateReaderRoutes() {

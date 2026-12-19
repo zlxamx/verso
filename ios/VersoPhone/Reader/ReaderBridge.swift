@@ -35,6 +35,8 @@ final class ReaderBridge: NSObject {
     case openFeed(Int64)
     case fetchFullText
     case openAudio
+    /// 点了文末的「下一篇」
+    case openNext
     case scrollProgress(sticky: Bool, percent: Int)
     /// 选区稳定（JS 防抖约 150ms）或滚动停下后上报。负载里是完整锚点（哪一段、哪一侧、文字范围），M4 存摘录直接用这份
     case selectionChanged(Selection)
@@ -236,6 +238,35 @@ final class ReaderBridge: NSObject {
     await call("return VersoReader.loadArticle(JSON.parse(p))", ["p": Self.json(p)])
   }
 
+  /// 文末的「下一篇」（只有手机有，样式在 reader-phone.css）；nil = 已经是最后一篇。重复调用会替换
+  func setNext(_ next: NextArticle?) async {
+    await call(
+      """
+      var n = JSON.parse(p)
+      var old = document.getElementById('verso-next')
+      if (old) old.remove()
+      function line(cls, text) {
+        var el = document.createElement('span')
+        el.className = cls
+        el.textContent = text
+        return el
+      }
+      var box = document.createElement(n ? 'button' : 'p')
+      box.id = 'verso-next'
+      if (n) {
+        box.appendChild(line('verso-next-label', n.feedTitle ? '下一篇 · ' + n.feedTitle : '下一篇'))
+        box.appendChild(line('verso-next-title', n.title))
+        if (n.titleZh) box.appendChild(line('verso-next-zh', n.titleZh))
+        box.addEventListener('click', function () {
+          window.webkit.messageHandlers.verso.postMessage({ type: 'openNext' })
+        })
+      } else {
+        box.textContent = '已经是最后一篇'
+      }
+      document.getElementById('verso-page').appendChild(box)
+      """, ["p": Self.json(next)])
+  }
+
   func applyBlock(_ id: String, _ block: BlockView, running: Bool) async {
     await call("VersoReader.applyBlock(id, JSON.parse(b), r)", ["id": id, "b": Self.json(block), "r": running])
   }
@@ -315,6 +346,8 @@ final class ReaderBridge: NSObject {
       return .fetchFullText
     case "openAudio":
       return .openAudio
+    case "openNext":
+      return .openNext
     case "scrollProgress":
       return .scrollProgress(sticky: (msg["sticky"] as? Bool) ?? false, percent: (msg["percent"] as? NSNumber)?.intValue ?? 0)
     case "selectionChanged":
