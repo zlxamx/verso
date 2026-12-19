@@ -66,6 +66,14 @@ struct OPMLTests {
     #expect(tree.folders.map(\.name) == ["Tech", "AI", "Podcasts"])
     #expect(tree.feeds.count == 5)
     #expect(tree.feeds.allSatisfy { $0.lastError == nil })
+    // 导入的源默认打开「总是抓取全文」（alpha 是事先以关闭状态添加的，不动）；导入这一轮不去抓历史文章的网页
+    #expect(tree.feeds.filter { !$0.alwaysFullText }.map(\.title) == ["Feed Alpha"])
+    var urls: [String] = []
+    for item in try await env.list(.all) {
+      if let url = try await env.kit.articles.get(item.id).url { urls.append(url) }
+    }
+    #expect(!urls.isEmpty)
+    #expect(urls.allSatisfy { env.server.requestCount($0) == 0 })
   }
 
   @Test("OPML 导入支持取消对话框返回全 0，也支持 opml.cancel() 中途停止")

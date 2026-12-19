@@ -92,6 +92,13 @@ public struct LiveFeedService: FeedService {
     }
     return await coordinator.refresh(rows)
   }
+
+  /// 导入后的全量刷新：刚导入的源这一轮不自动抓全文（历史文章可能上千篇），旧文章在打开时再抓
+  func refreshAfterImport(newIds: Set<Int64>) async {
+    var rows = (try? repo.allRows()) ?? []
+    for i in rows.indices where newIds.contains(rows[i].id) { rows[i].alwaysFullText = false }
+    _ = await coordinator.refresh(rows)
+  }
 }
 
 public actor LiveArticleService: ArticleService {
@@ -176,6 +183,7 @@ public struct LiveOPMLService: OPMLService {
     var result = OPMLImportResult(feeds: 0, folders: 0, skipped: 0)
     var done = 0
     var cancelled = false
+    var newIds = Set<Int64>()
     let tree = try repo.tree()
     var folderCache = Dictionary(tree.folders.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
 
@@ -190,9 +198,10 @@ public struct LiveOPMLService: OPMLService {
         } else {
           let folderId = try ensureFolder(entry.folderName, &folderCache, &result)
           let title = entry.title.jsTrimmed
-          _ = try repo.insert(
+          let id = try repo.insert(
             folderId: folderId, title: title.isEmpty ? normalized : title, feedUrl: normalized, siteUrl: entry.siteUrl,
-            alwaysFullText: false, now: clock.now())
+            alwaysFullText: true, now: clock.now())
+          newIds.insert(id)
           result.feeds += 1
         }
       } else {
@@ -205,7 +214,7 @@ public struct LiveOPMLService: OPMLService {
 
     if result.feeds > 0 {
       let feeds = self.feeds
-      Task.detached { _ = await feeds.refresh(.all) }
+      Task.detached { [newIds] in await feeds.refreshAfterImport(newIds: newIds) }
     }
     if cancelled { throw VersoError(.cancelled, "已取消导入。", detail: "imported \(result.feeds) feeds before cancel") }
     return result

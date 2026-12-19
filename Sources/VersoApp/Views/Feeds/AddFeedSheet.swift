@@ -455,7 +455,7 @@ struct AddFeedSheet: View {
       feedUrl: candidate.feedUrl,
       title: trimmedTitle.isEmpty ? candidate.title : trimmedTitle,
       folderId: folderId,
-      alwaysFullText: false
+      alwaysFullText: true
     )
 
     do {

@@ -19,7 +19,7 @@ struct AddFeedSheet: View {
   @State private var selected = 0
   @State private var title = ""
   @State private var folderId: Int64?
-  @State private var alwaysFullText = false
+  @State private var alwaysFullText = true
 
   private var trimmedURL: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -99,8 +99,6 @@ struct AddFeedSheet: View {
       } footer: {
         if trimmedTitle.isEmpty {
           Text("订阅名称不能为空。").foregroundStyle(.red)
-        } else if candidate?.summaryOnly == true {
-          Text("这个源只提供摘要，已默认打开「总是抓取全文」。")
         }
       }
     }
@@ -129,7 +127,6 @@ struct AddFeedSheet: View {
   private func applyCandidate() {
     guard let c = candidate else { return }
     title = c.title
-    alwaysFullText = c.summaryOnly
   }
 
   private func add() async {

@@ -63,6 +63,7 @@ final class ReaderStore {
     var notes: (any NoteService)?
     var settings: (any SettingsService)?
     var events: (any EventBus)?
+    var autoFullTextAttempts = AutoFullTextAttempts()
   }
 
   let articleId: Int64
@@ -162,7 +163,8 @@ final class ReaderStore {
         articles: env.kit?.articles, translation: coordinator,
         blockHashes: { id in try? await coordinator?.blockHashes(id) },
         feed: { id in db.flatMap { try? FeedRepository($0).feed(id) } },
-        notes: env.notes, settings: env.settings, events: env.events))
+        notes: env.notes, settings: env.settings, events: env.events,
+        autoFullTextAttempts: env.autoFullTextAttempts))
   }
 
   // MARK: - 生命周期
@@ -217,7 +219,7 @@ final class ReaderStore {
 
   // MARK: - 打开
 
-  func load(markRead: Bool) async {
+  func load(markRead: Bool, allowAutoFullText: Bool = true) async {
     guard !Task.isCancelled, !isLeft else { return }
     guard let articles = svc.articles, let translation = svc.translation else {
       error = "服务没有准备好"
@@ -251,6 +253,11 @@ final class ReaderStore {
       article = a
       await refreshHighlights()
       guard !Task.isCancelled, !isLeft else { return }
+      // 要自动抓全文时，定位摘录和自动翻译都等抓完（原句可能只在全文里，也避免先翻一遍摘要）
+      if allowAutoFullText, autoFetchFullText(a, feed: f) {
+        await refreshEstimate()
+        return
+      }
       await revealPending()
       guard !Task.isCancelled, !isLeft else { return }
       await refreshEstimate()
@@ -351,7 +358,7 @@ final class ReaderStore {
 
   /// 打开后 / 切到对照或译文后：没译完就开始翻（超长文先确认；已经失败过、有横幅时不自动重来）
   func autoTranslateIfNeeded() {
-    guard !isLeft, article != nil, translatable, mode.wantsTranslation, banner == nil else { return }
+    guard !isLeft, article != nil, translatable, mode.wantsTranslation, banner == nil, !autoFetchingFullText else { return }
     guard status == .none || status == .partial else { return }
     translate()
   }
@@ -654,6 +661,42 @@ final class ReaderStore {
   }
 
   private(set) var fetchingFullText = false
+  /// 打开文章时的自动抓取正在进行：自动翻译先等着
+  @ObservationIgnored private var autoFetchingFullText = false
+  /// 自动抓取最多等多久，超过就按现有正文翻译
+  static let autoFullTextTimeout: Duration = .seconds(6)
+
+  /// 打开疑似摘要的文章，或源开了「总是抓取全文」时自动抓（判断同 Mac）；失败静默，保留 RSS 原文。
+  /// 已有译文的不抓，免得已译好的文章降为部分已译、再花一次钱。返回是否开始抓
+  private func autoFetchFullText(_ a: Article, feed f: Feed?) -> Bool {
+    guard let articles = svc.articles, counts.done == 0, status != .running, !fetchingFullText,
+      FullTextPolicy.shouldAutoFetchOnOpen(article: a, feedAlwaysFullText: f?.alwaysFullText ?? false),
+      svc.autoFullTextAttempts.ids.insert(a.id).inserted
+    else { return false }
+    fetchingFullText = true
+    autoFetchingFullText = true
+    let id = articleId
+    let fetch = Task { try await articles.fetchFullText(id) }
+    let timeout = Task {
+      try? await Task.sleep(for: Self.autoFullTextTimeout)
+      fetch.cancel()
+    }
+    tasks.append(Task { [weak self] in
+      let ok = (try? await fetch.value) != nil
+      timeout.cancel()
+      guard let self else { return }
+      self.fetchingFullText = false
+      self.autoFetchingFullText = false
+      guard !Task.isCancelled, !self.isLeft else { return }
+      if ok, self.status != .running, !self.translationRequested {
+        await self.load(markRead: false, allowAutoFullText: false)
+      } else {
+        await self.revealPending()
+        self.autoTranslateIfNeeded()
+      }
+    })
+    return true
+  }
 
   func fetchFullText() {
     guard !isLeft, let articles = svc.articles, article?.url != nil, !fetchingFullText else { return }
@@ -664,11 +707,16 @@ final class ReaderStore {
       do throws(VersoError) {
         _ = try await articles.fetchFullText(id)
         guard let self, !Task.isCancelled, !self.isLeft else { return }
-        await self.load(markRead: false)
+        await self.load(markRead: false, allowAutoFullText: false)
       } catch {
         guard let self, !Task.isCancelled, !self.isLeft else { return }
         self.notice = error.message
       }
     })
   }
+}
+
+/// 本次运行里已经自动抓过全文的文章 id；每次打开都新建 ReaderStore，所以放在 PhoneEnvironment 里共用
+final class AutoFullTextAttempts {
+  var ids = Set<Int64>()
 }

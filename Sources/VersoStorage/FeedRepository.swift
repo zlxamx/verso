@@ -227,6 +227,11 @@ public struct FeedRepository: Sendable {
     }
   }
 
+  /// 所有源都打开「总是抓取全文」
+  public func enableFullTextForAll() throws(VersoError) {
+    try wrap("修改订阅源") { try db.writer.write { try $0.execute(sql: "UPDATE feeds SET always_full_text = 1") } }
+  }
+
   /// 连同文章、正文、译文一起删（外键 ON DELETE CASCADE）
   public func delete(_ id: Int64) throws(VersoError) {
     try wrap("删除订阅源") { try db.writer.write { try $0.execute(sql: "DELETE FROM feeds WHERE id = ?", arguments: [id]) } }

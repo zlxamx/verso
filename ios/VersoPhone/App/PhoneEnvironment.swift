@@ -17,6 +17,8 @@ final class PhoneEnvironment {
   @ObservationIgnored let usage: LiveUsageService?
   @ObservationIgnored let notes: LiveNoteService?
   @ObservationIgnored let events = LocalEventBus()
+  /// 本次运行里已经自动抓过全文的文章（抓不到的不反复请求）
+  @ObservationIgnored let autoFullTextAttempts = AutoFullTextAttempts()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，与 Mac 版相同）
   @ObservationIgnored let readerWorker: DOMWorker?
   @ObservationIgnored let db: LibraryDatabase?
@@ -29,7 +31,21 @@ final class PhoneEnvironment {
   static func live() -> PhoneEnvironment {
     let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
       ?? URL(filePath: NSTemporaryDirectory())
-    return PhoneEnvironment(dataDir: base.appending(path: "Verso"), secrets: KeychainSecretStore())
+    let env = PhoneEnvironment(dataDir: base.appending(path: "Verso"), secrets: KeychainSecretStore())
+    env.enableFullTextOnce()
+    return env
+  }
+
+  /// 旧版导入 OPML 时一律关掉了「总是抓取全文」：升级后把已有的源打开一次，之后手动关掉的不再动
+  func enableFullTextOnce(_ defaults: UserDefaults = .standard) {
+    let key = "fullTextDefaultOnApplied"
+    guard let db, !defaults.bool(forKey: key) else { return }
+    do throws(VersoError) {
+      try FeedRepository(db).enableFullTextForAll()
+      defaults.set(true, forKey: key)
+    } catch {
+      VersoLog.error("app", "打开总是抓取全文失败：\(error.detail ?? error.message)")
+    }
   }
 
   /// - Parameters:

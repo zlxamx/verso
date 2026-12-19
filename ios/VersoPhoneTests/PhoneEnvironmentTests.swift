@@ -24,6 +24,25 @@ struct PhoneEnvironmentTests {
     #expect(FileManager.default.fileExists(atPath: dir.appending(path: "rss.db").path))
   }
 
+  @Test func enablesFullTextForExistingFeedsOnlyOnce() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "verso-phone-\(UUID().uuidString)")
+    let suite = "verso-test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+      try? FileManager.default.removeItem(at: dir)
+      defaults.removePersistentDomain(forName: suite)
+    }
+    let env = PhoneEnvironment(dataDir: dir, secrets: InMemorySecretStore())
+    let repo = FeedRepository(try #require(env.db))
+    let id = try repo.insert(folderId: nil, title: "A", feedUrl: "https://a.example.com/rss", alwaysFullText: false, now: 0)
+    env.enableFullTextOnce(defaults)
+    #expect(try repo.feed(id).alwaysFullText)
+    // 之后手动关掉的，重开 App 不再打开
+    try repo.update(id, title: "A", folderId: nil, alwaysFullText: false)
+    env.enableFullTextOnce(defaults)
+    #expect(try !repo.feed(id).alwaysFullText)
+  }
+
   @Test func routerPushPop() {
     let router = Router()
     router.push(.articles(.unread))

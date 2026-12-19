@@ -309,6 +309,36 @@ struct ReaderStoreTests {
     #expect(await t.starts == [.continue])
   }
 
+  @Test func summaryArticleFetchesFullTextBeforeTranslating() async {
+    let t = FakeTranslation()
+    let a = FakeArticles(summary: true)
+    await a.setHoldFetch(true)
+    let s = store(t, articles: a)
+    await s.load(markRead: false)
+    try? await Task.sleep(for: .milliseconds(200))
+    #expect(await a.fetchCount == 1)
+    #expect(await t.starts.isEmpty)
+    await a.releaseFetch()
+    try? await Task.sleep(for: .milliseconds(500))
+    #expect(s.article?.isFullText == true)
+    #expect(await t.starts == [.continue])
+  }
+
+  @Test func failedAutoFullTextStaysSilentTranslatesAndIsNotRetried() async {
+    let t = FakeTranslation()
+    let a = FakeArticles(summary: true, fetchFails: true)
+    let attempts = AutoFullTextAttempts()
+    for _ in 0..<2 {
+      let s = ReaderStore(articleId: 1, services: .init(articles: a, translation: t, autoFullTextAttempts: attempts))
+      await s.load(markRead: false)
+      try? await Task.sleep(for: .milliseconds(400))
+      #expect(s.notice == nil)
+      #expect(s.article?.isFullText == false)
+    }
+    #expect(await a.fetchCount == 1)
+    #expect(await t.starts.count == 2)
+  }
+
   @Test func originalModeDoesNotTranslateButSwitchingBackDoes() async {
     let t = FakeTranslation()
     let s = store(t)
@@ -529,6 +559,23 @@ actor FakeArticles: ArticleService {
   private var holdGet = false
   private var getWaiter: CheckedContinuation<Void, Never>?
 
+  private var summary: Bool
+  private let fetchFails: Bool
+  private(set) var fetchCount = 0
+  private var holdFetch = false
+  private var fetchWaiter: CheckedContinuation<Void, Never>?
+
+  init(summary: Bool = false, fetchFails: Bool = false) {
+    self.summary = summary
+    self.fetchFails = fetchFails
+  }
+  func setHoldFetch(_ on: Bool) { holdFetch = on }
+  func releaseFetch() {
+    holdFetch = false
+    fetchWaiter?.resume()
+    fetchWaiter = nil
+  }
+
   var hasGetWaiter: Bool { getWaiter != nil }
   func setHoldGet(_ on: Bool) { holdGet = on }
   func releaseGet() {
@@ -537,12 +584,12 @@ actor FakeArticles: ArticleService {
     getWaiter = nil
   }
 
-  static func article(words: Int = 500) -> Article {
+  static func article(words: Int = 500, isFullText: Bool = true) -> Article {
     Article(
       item: ArticleListItem(
         id: 1, feedId: 1, title: "The Notes We Never Return To", titleZh: nil, snippet: "", publishedAt: 1_765_000_000_000,
         isRead: false, isStarred: false, translationState: .none, imageUrl: nil, audio: nil),
-      url: "https://example.com/notes", author: nil, contentHtml: sampleHTML, isFullText: true, wordCount: words)
+      url: "https://example.com/notes", author: nil, contentHtml: sampleHTML, isFullText: isFullText, wordCount: words)
   }
 
   func list(_ query: ListQuery) async throws(VersoError) -> Page<ArticleListItem> { Page(items: [], nextCursor: nil) }
@@ -550,13 +597,19 @@ actor FakeArticles: ArticleService {
     if holdGet {
       await withCheckedContinuation { getWaiter = $0 }
     }
-    return Self.article()
+    return summary ? Self.article(words: 30, isFullText: false) : Self.article()
   }
   func markRead(_ ids: [Int64], _ read: Bool) async throws(VersoError) { readCalls.append(ids) }
   func markAllRead(_ scope: Scope) async throws(VersoError) -> (count: Int, undoToken: String) { (0, "") }
   func undo(_ token: String) async throws(VersoError) {}
   func star(_ id: Int64, _ starred: Bool) async throws(VersoError) {}
-  func fetchFullText(_ id: Int64) async throws(VersoError) -> Article { Self.article() }
+  func fetchFullText(_ id: Int64) async throws(VersoError) -> Article {
+    fetchCount += 1
+    if holdFetch { await withCheckedContinuation { fetchWaiter = $0 } }
+    if fetchFails { throw VersoError(.fulltextFailed, "没能抓取到全文") }
+    summary = false
+    return Self.article()
+  }
   func recordOpen(_ id: Int64) async throws(VersoError) {}
   func readingScores(days: Int) async throws(VersoError) -> [Int64: Int] { [:] }
 }
