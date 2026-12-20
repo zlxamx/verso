@@ -68,9 +68,8 @@ struct FeedsRowView: View {
   }
 }
 
-/// 文件夹行和订阅源行共用的列：箭头 | 图标 | 名字 …… 数字。名字左对齐、数字右对齐，各成一条线
+/// 文件夹行和订阅源行共用的列：图标 | 名字 …… 数字，各成一条线。文件夹的箭头跟在名字后面，不单独占一列
 private enum FeedsColumns {
-  static let arrow: CGFloat = 26
   static let icon: CGFloat = 22
   static let gap: CGFloat = 10
 }
@@ -94,31 +93,47 @@ struct FolderRowView: View, Equatable {
 
   var body: some View {
     HStack(spacing: 0) {
+      Button(action: open) { label }
+        .buttonStyle(.plain)
+        .layoutPriority(1)
+        .accessibilityValue(showCount && folder.unread > 0 ? "\(folder.unread) 篇未读" : "")
       Button(action: onToggle) {
         Image(systemName: "chevron.right")
-          .font(.system(size: 13, weight: .bold))
+          .font(.system(size: 12, weight: .bold))
           .foregroundStyle(.secondary)
           .rotationEffect(.degrees(folder.expanded ? 90 : 0))
-          .frame(width: FeedsColumns.arrow, height: 44)
+          .padding(.leading, 8)
+          .frame(width: 44, height: 44, alignment: .leading)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityLabel(folder.expanded ? "收起\(folder.name)" : "展开\(folder.name)")
-      Button { router.push(.articles(.folder(folder.id))) } label: {
-        HStack(spacing: FeedsColumns.gap) {
-          Image(systemName: "folder").foregroundStyle(.secondary).frame(width: FeedsColumns.icon)
-          Text(folder.name).fontWeight(.semibold).lineLimit(1).foregroundStyle(.primary)
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-          Spacer(minLength: 4)
-          if showCount, folder.unread > 0 { UnreadCount(count: folder.unread) }
+      // 箭头右边的空白和数字也是进文件夹
+      Button(action: open) {
+        HStack(spacing: 0) {
+          Spacer(minLength: 0)
+          if showCount, folder.unread > 0 { UnreadCount(count: folder.unread).fixedSize() }
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .accessibilityHidden(true)
     }
     .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
     .animation(.easeOut(duration: 0.15), value: folder.expanded)
+  }
+
+  private func open() { router.push(.articles(.folder(folder.id))) }
+
+  private var label: some View {
+    HStack(spacing: FeedsColumns.gap) {
+      Image(systemName: "folder").foregroundStyle(.secondary).frame(width: FeedsColumns.icon)
+      Text(folder.name).fontWeight(.semibold).lineLimit(1).foregroundStyle(.primary)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+    .frame(minHeight: 44)
+    .contentShape(Rectangle())
   }
 }
 
@@ -175,7 +190,6 @@ struct FeedRowView: View, Equatable {
           .accessibilityHidden(true)
       }
     }
-    .padding(.leading, FeedsColumns.arrow)
     .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
   }
 
