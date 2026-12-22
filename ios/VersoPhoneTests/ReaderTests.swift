@@ -288,6 +288,37 @@ struct ReaderWebTests {
     #expect(recovered)
     #expect(await articles.readCalls == [[1]])
   }
+
+  /// 翻译途中正文换成了全文：旧译文事件只落在旧正文上，停稳后换成新正文、译文按新段落显示，再接着翻
+  @Test func fullTextDuringTranslationReloadsInsteadOfShiftingBlocks() async {
+    let articles = FakeArticles()
+    let t = FakeTranslation()
+    let store = ReaderStore(articleId: 1, services: .init(articles: articles, translation: t))
+    await store.load(markRead: false)
+    for _ in 0..<80 where await t.starts.isEmpty { try? await Task.sleep(for: .milliseconds(25)) }
+    store.receive(.translationStatus(articleId: 1, status: .running, counts: .init(total: 3, done: 0, failed: 0)))
+
+    // 全文在前面多出一段：原来的 b1 变成 b2
+    await t.setView(
+      html: "<p data-block-id=\"b0\">New first paragraph.</p><h2 data-block-id=\"b1\">A heading</h2><p data-block-id=\"b2\">Most of what we highlight is never read again.</p>",
+      blocks: ["b2": BlockView(status: .done, html: "译：划过的句子")], status: .partial)
+    store.handle(.fetchFullText)
+    for _ in 0..<80 where await t.stops == 0 { try? await Task.sleep(for: .milliseconds(25)) }
+    #expect(await t.stops == 1)
+    let text = "return document.getElementById('verso-article').textContent"
+    #expect((await js(store.bridge, text) as? String)?.contains("New first") == false)  // 停稳前不换正文
+
+    // 停下前最后一段译文（旧编号 b1）和结束事件
+    store.receive(.translationBlock(articleId: 1, blockId: "b1", block: BlockView(status: .done, html: "译：划过的句子")))
+    store.receive(.translationStatus(articleId: 1, status: .partial, counts: .init(total: 3, done: 1, failed: 0)))
+    for _ in 0..<80 where await t.starts.count < 2 { try? await Task.sleep(for: .milliseconds(25)) }
+    #expect(await t.starts == [.continue, .continue])
+    let zh = await js(store.bridge, """
+      return [...document.querySelectorAll('[data-verso-for]')].filter(e => e.textContent.includes('译：')).map(e => e.getAttribute('data-verso-for'))
+      """) as? [String]
+    #expect(zh == ["b2"])
+    #expect((await js(store.bridge, text) as? String)?.contains("New first") == true)
+  }
 }
 
 // MARK: - ReaderStore（假服务）
@@ -529,15 +560,23 @@ struct ReaderStoreTests {
 
 actor FakeTranslation: TranslationService {
   private(set) var starts: [TranslateMode] = []
+  private(set) var stops = 0
   private var startError: VersoError?
+  private var html = sampleHTML
+  private var blocks: [String: BlockView] = [:]
+  private var status = TranslationStatus.none
+
+  func setView(html: String, blocks: [String: BlockView], status: TranslationStatus) {
+    (self.html, self.blocks, self.status) = (html, blocks, status)
+  }
 
   init(startError: VersoError? = nil) { self.startError = startError }
   func setStartError(_ e: VersoError?) { startError = e }
 
   func view(_ articleId: Int64) async throws(VersoError) -> TranslationView {
     TranslationView(
-      articleId: articleId, segmentedHtml: sampleHTML, titleZh: nil, blocks: [:], status: .none,
-      counts: .init(total: 3, done: 0, failed: 0))
+      articleId: articleId, segmentedHtml: html, titleZh: nil, blocks: blocks, status: status,
+      counts: .init(total: 3, done: blocks.count, failed: 0))
   }
   func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate {
     Estimate(remainingBlocks: 3, inputTokens: 100, outputTokens: 100, needsConfirm: false)
@@ -547,7 +586,7 @@ actor FakeTranslation: TranslationService {
     if let startError { throw startError }
   }
   func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {}
-  func stop(_ articleId: Int64) async {}
+  func stop(_ articleId: Int64) async { stops += 1 }
   func clear(_ articleId: Int64) async throws(VersoError) {}
   func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String] { [:] }
   func testConnection() async throws(VersoError) -> ConnectionTest { ConnectionTest(latencyMs: 1, model: "m") }

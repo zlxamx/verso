@@ -140,6 +140,8 @@ final class ReaderStore {
   @ObservationIgnored private var isLeft = false
   /// 已向翻译服务发起过 start，尚未收到结束状态前离开时也要补发 stop
   @ObservationIgnored private var translationRequested = false
+  /// 用户点了停止：之后因为换正文重新加载时不自动接着翻
+  @ObservationIgnored private var stoppedByUser = false
   /// 被用户标为未读后，这次打开期间不再自动标已读
   @ObservationIgnored private var keptUnread = false
 
@@ -262,7 +264,7 @@ final class ReaderStore {
       guard !Task.isCancelled, !isLeft else { return }
       await refreshEstimate()
       guard !Task.isCancelled, !isLeft else { return }
-      autoTranslateIfNeeded()
+      if !stoppedByUser { autoTranslateIfNeeded() }
     } catch {
       guard !Task.isCancelled, !isLeft else { return }
       self.error = error.message
@@ -299,6 +301,17 @@ final class ReaderStore {
     guard !Task.isCancelled, !isLeft else { return }
     await refreshHighlights()
     if let next { await bridge.setNext(next) }
+  }
+
+  /// 正文在库里换了（抓到全文）：重新加载。翻译还在进行时先停下，等它的结束事件到了由 syncTranslation 换正文，
+  /// 免得旧正文的译文事件落到新正文的段落上（段落 id 按位置编号）
+  private func reloadBody() async {
+    guard !isLeft else { return }
+    if status == .running {
+      await svc.translation?.stop(articleId)
+    } else {
+      await load(markRead: false, allowAutoFullText: false)
+    }
   }
 
   private func apply(view v: TranslationView) {
@@ -376,6 +389,7 @@ final class ReaderStore {
     guard !isLeft, article != nil, let t = svc.translation else { return }
     banner = nil
     notice = nil
+    stoppedByUser = false
     firstDoneBlockId = nil
     let id = articleId
     tasks.append(Task { [weak self] in
@@ -396,6 +410,7 @@ final class ReaderStore {
 
   func stopTranslation() {
     guard let t = svc.translation else { return }
+    stoppedByUser = true
     translationRequested = false
     let id = articleId
     Task { await t.stop(id) }
@@ -463,10 +478,17 @@ final class ReaderStore {
     }
   }
 
-  /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）
+  /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）；正文已经换了的话整篇重新加载
   private func syncTranslation() async {
     guard !isLeft, let t = svc.translation, let v = try? await t.view(articleId) else { return }
     guard !isLeft else { return }
+    // 正文已经换了：段落对不上，整篇重新加载（又开始翻了就等那一次结束）
+    if let segmentedHtml, v.segmentedHtml != segmentedHtml {
+      guard v.status != .running else { return }
+      status = v.status
+      await load(markRead: false, allowAutoFullText: false)
+      return
+    }
     let old = blocks
     apply(view: v)
     let running = v.status == .running
@@ -688,8 +710,8 @@ final class ReaderStore {
       self.fetchingFullText = false
       self.autoFetchingFullText = false
       guard !Task.isCancelled, !self.isLeft else { return }
-      if ok, self.status != .running, !self.translationRequested {
-        await self.load(markRead: false, allowAutoFullText: false)
+      if ok {
+        await self.reloadBody()
       } else {
         await self.revealPending()
         self.autoTranslateIfNeeded()
@@ -706,8 +728,8 @@ final class ReaderStore {
       defer { self?.fetchingFullText = false }
       do throws(VersoError) {
         _ = try await articles.fetchFullText(id)
-        guard let self, !Task.isCancelled, !self.isLeft else { return }
-        await self.load(markRead: false, allowAutoFullText: false)
+        guard let self, !Task.isCancelled else { return }
+        await self.reloadBody()
       } catch {
         guard let self, !Task.isCancelled, !self.isLeft else { return }
         self.notice = error.message

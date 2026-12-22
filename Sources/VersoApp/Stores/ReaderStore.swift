@@ -43,6 +43,7 @@ final class ReaderStore {
     if let madeBridge { return madeBridge }
     let b = ReaderBridge()
     b.onMessage = { [weak self] msg in self?.handle(msg) }
+    b.onProcessTerminated = { [weak self] in self?.recoverAfterProcessTermination() }
     madeBridge = b
     bridgeCreated = true
     if let a = pendingAppearance { Task { await b.setAppearance(a) } }
@@ -84,6 +85,12 @@ final class ReaderStore {
   var confirmRetranslate = false
   var confirmClear = false
   @ObservationIgnored private var blocks: [String: BlockView] = [:]
+  /// 网页上现在这份正文（切段后）。段落 id 按位置编号，正文换了就不能再按 id 逐段对齐
+  @ObservationIgnored private var shownHtml: String?
+  /// 翻译途中抓到了全文：先停下翻译，停稳后换上新正文再接着翻
+  @ObservationIgnored private var continueAfterReload = false
+  /// 上次因网页进程退出而重画的文章和时间：同一篇马上又退出时不再重画，避免无限循环
+  @ObservationIgnored private var lastCrash: (id: Int64, at: ContinuousClock.Instant)?
   /// 第一段译文上屏的段落 id（make smoke-translate 核对「视口优先」用）
   @ObservationIgnored private(set) var firstDoneBlockId: String?
 
@@ -149,6 +156,7 @@ final class ReaderStore {
     autoFullTextTask?.cancel()
     autoFullTextTask = nil
     error = nil
+    continueAfterReload = false
     headerSticky = false
     scrollPercent = 0
     beginNewContent()
@@ -203,6 +211,7 @@ final class ReaderStore {
       // 网页内容要换了：先作废旧的高亮、选区、点高亮状态，并换上新正文的段落 hash
       beginNewContent()
       blockHashMap = BlockHashMap(hashes)
+      shownHtml = v.segmentedHtml
       await bridge.loadArticle(payload)
       guard !Task.isCancelled else { return }
       article = a
@@ -224,6 +233,32 @@ final class ReaderStore {
       article = nil
       self.error = error.message
     }
+  }
+
+  /// 正文在库里换了（抓到全文等）：重新加载当前这篇。翻译还在进行时先停下，
+  /// 等它的结束事件到了由 syncTranslation 换正文，免得旧正文的译文事件落到新正文的段落上
+  private func reloadBody(_ id: Int64) async {
+    guard article?.id == id, loadingId == nil || loadingId == id else { return }
+    if status == .running {
+      continueAfterReload = true
+      await translation?.stop(id)
+      return
+    }
+    openTask?.cancel()
+    let task = Task { await load(id, markRead: false, allowAutoFullText: false) }
+    openTask = task
+    await task.value
+  }
+
+  /// 网页进程退出（内存不足、崩溃）后网页是空的：重新画当前文章
+  private func recoverAfterProcessTermination() {
+    guard let id = article?.id, loadingId == nil else { return }
+    if let last = lastCrash, last.id == id, last.at.duration(to: .now) < .seconds(10) {
+      Log.error("阅读页内容进程短时间内又退出，不再自动重画 article=\(id)")
+      return
+    }
+    lastCrash = (id, .now)
+    openTask = Task { await load(id, markRead: false, allowAutoFullText: false) }
   }
 
   private func apply(view v: TranslationView) {
@@ -326,9 +361,20 @@ final class ReaderStore {
     banner = e
   }
 
-  /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）
+  /// 按最新视图逐段对齐网页（不重新加载、不动滚动位置）；正文已经换了的话整篇重新加载
   private func syncTranslation(_ id: Int64) async {
     guard let translation, let v = try? await translation.view(id), article?.id == id else { return }
+    if v.segmentedHtml != shownHtml {
+      // 正在打开别的文章，或又开始翻了（等那一次结束）：不动
+      guard loadingId == nil || loadingId == id, v.status != .running else { return }
+      status = v.status
+      let goOn = continueAfterReload
+      continueAfterReload = false
+      await reloadBody(id)
+      app?.list.patchTranslation(id, titleZh: v.titleZh, counts: v.counts)
+      if goOn, article?.id == id, loadingId == nil, status != .running, translatable, remaining > 0 { translate() }
+      return
+    }
     let old = blocks
     apply(view: v)
     let running = v.status == .running
@@ -359,6 +405,9 @@ final class ReaderStore {
     firstDoneBlockId = nil
     app?.noteRead(a.id)
     Task {
+      // 库里的正文已经换了（后台刷新、抓全文）：先换上新正文，再按它的段落翻译
+      if let v = try? await translation.view(a.id), v.status != .running, v.segmentedHtml != shownHtml { await reloadBody(a.id) }
+      guard article?.id == a.id else { return }
       let ids = await bridge.visibleBlockIds()
       do throws(VersoError) {
         try await translation.start(a.id, mode: mode, priorityBlockIds: ids)
@@ -369,6 +418,7 @@ final class ReaderStore {
   }
 
   func stop() {
+    continueAfterReload = false
     guard let a = article, let translation else { return }
     Task { await translation.stop(a.id) }
   }
@@ -432,7 +482,7 @@ final class ReaderStore {
         _ = try await articles.fetchFullText(articleId)
         app?.show("已抓取全文")
         app?.list.fullTextSaved(articleId)
-        if article?.id == articleId { await load(articleId, markRead: false, allowAutoFullText: false) }
+        await reloadBody(articleId)
       } catch {
         Log.error("抓取全文失败 article=\(articleId)：\(error.detail ?? error.message)", "fulltext")
         app?.show(error.message, action: "在浏览器中打开", duration: .seconds(8)) { self.app?.openExternal(a.url) }
@@ -456,7 +506,7 @@ final class ReaderStore {
     Task {
       guard let latest = try? await articles.get(id), self.article?.id == id, self.status != .running else { return }
       if latest.contentHtml != oldHtml {
-        await self.load(id, markRead: false, allowAutoFullText: false)
+        await self.reloadBody(id)
       }
     }
   }
@@ -493,11 +543,7 @@ final class ReaderStore {
         _ = try await articles.fetchFullText(articleId)
         guard !Task.isCancelled else { return }
         self.app?.list.fullTextSaved(articleId)
-        if self.article?.id == articleId, self.status != .running {
-          await self.load(articleId, markRead: false, allowAutoFullText: false)
-        } else {
-          await self.revealIfPending(articleId, final: true)
-        }
+        await self.reloadBody(articleId)
       } catch {
         if error.code != .cancelled {
           Log.info("自动抓取全文未命中 article=\(articleId)：\(error.detail ?? error.message)")

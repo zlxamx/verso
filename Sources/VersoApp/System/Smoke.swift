@@ -8,6 +8,7 @@
 // VERSO_SMOKE_P3=1（make smoke-p3）：笔记 Phase 3（本文笔记抽屉、双语摘录、Markdown 导出），见 SmokeP3。
 // VERSO_SMOKE_CHAIN=1（make smoke-chain）：笔记改版与思维链连读（卡片阅读 / 连读 / 待整理，浅色和深色截图），见 SmokeChain。
 // VERSO_SMOKE_SHARE=<目录>（make smoke-share）：分享为图片，各种组合直接写成 PNG、截两种面板，见 SmokeShare。
+// VERSO_SMOKE_FULLTEXT=1（make smoke-fulltext）：翻译途中换成全文、网页进程退出后恢复，见 SmokeFullText。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -36,6 +37,9 @@ enum Smoke {
     await app.reader.bridge.waitUntilReady()
     await waitUntil { app.reader.article != nil || app.reader.error != nil }
     if env["VERSO_SMOKE_SKIM"] != nil { app.skimMode = true }
+    #if DEBUG
+      if env["VERSO_SMOKE_FULLTEXT"] != nil { await fullText(app) }
+    #endif
     if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
     if let pdf = env["VERSO_SMOKE_PDF"] { await exportPDF(app, to: URL(filePath: pdf)) }
     if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }

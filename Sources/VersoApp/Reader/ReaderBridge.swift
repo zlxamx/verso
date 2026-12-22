@@ -12,6 +12,9 @@ final class ReaderBridge: NSObject {
   private var readyWaiters: [CheckedContinuation<Void, Never>] = []
   private var lastAppearance: Appearance?
   var onMessage: ((Message) -> Void)?
+  /// 网页进程退出、外壳重新加载好以后调用：网页是空的，由调用方重新画文章
+  var onProcessTerminated: (() -> Void)?
+  private var needsTerminationRecovery = false
 
   /// JS → Swift（§4.2）
   enum Message {
@@ -215,6 +218,10 @@ final class ReaderBridge: NSObject {
       }
       readyWaiters.forEach { $0.resume() }
       readyWaiters.removeAll()
+      if needsTerminationRecovery {
+        needsTerminationRecovery = false
+        onProcessTerminated?()
+      }
     case "openLink":
       if let s = msg["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased()) {
         NSWorkspace.shared.open(u)
@@ -268,6 +275,7 @@ extension ReaderBridge: WKNavigationDelegate {
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     Log.error("阅读页内容进程退出，重新加载")
     isReady = false
+    needsTerminationRecovery = true
     webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
   }
 

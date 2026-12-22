@@ -11,6 +11,7 @@
 | `make dev [DEV_DB=…]` | 组装 `build/debug/Verso.app`、签名、启动，日志打到终端；默认读 `.local/work.db`，给用户点测时用 `DEV_DB=.local/s2.db` 之类的真实库副本 |
 | `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
 | `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
+| `make smoke-fulltext` | 翻译途中自动抓到全文时译文不错位、网页进程被杀后正文自动恢复（临时库 + 本地模拟网页，不联网） |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
 | `make reconcile` | 真实库副本上的译文缓存对账 |
 | `make dom-worker` | 重新打包 `dom-worker.js`（需要 Node，改 `js/dom-worker/` 或升级 `linkedom` / `readability` 时用） |

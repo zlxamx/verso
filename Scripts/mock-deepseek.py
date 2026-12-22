@@ -1,11 +1,25 @@
 #!/usr/bin/env python3
 """本地模拟 DeepSeek 的 /chat/completions（正文 SSE 流式；stream=false 时回普通 JSON），只给 make smoke-translate 用，不访问真实接口。
+GET /post 是一篇网页文章（给 make smoke-fulltext）：等 1.5 秒返回，比 RSS 正文前面多两段。
 每段译文 = 「〔译〕」+ 原文去掉标签后的前 40 个字符；按小块分片推送，块之间停 20ms，模拟逐字生成。"""
 import json, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+FILLER = 'The quick brown fox jumps over the lazy dog, again and again, while the reader keeps scrolling. ' * 3
+def rss_paras(): return [f'Paragraph {i} of the feed body tells its own story. ' + FILLER for i in range(40)]
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    def do_GET(self):
+        time.sleep(1.5)
+        paras = [f'Extra opening paragraph number {i}, only on the web page. ' + FILLER for i in range(2)] + rss_paras()
+        page = '<html><head><title>Smoke</title></head><body><article><h1>Smoke</h1>' + ''.join(f'<p>{p}</p>' for p in paras) + '</article></body></html>'
+        data = page.encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         user = body['messages'][-1]['content']
@@ -35,4 +49,7 @@ class H(BaseHTTPRequestHandler):
             time.sleep(0.02)
         self.wfile.write(b'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":200}}\n\ndata: [DONE]\n\n')
 
+if __name__ == '__main__' and sys.argv[1:2] == ['--rss-body']:
+    print(''.join(f'<p>{p}</p>' for p in rss_paras()))
+    sys.exit()
 ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1]) if len(sys.argv) > 1 else 8765), H).serve_forever()
