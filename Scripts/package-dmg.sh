@@ -4,13 +4,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset VERSO_DEV_ID
+# 公开的安装包用自建证书「Verso Local Dev」：Apple Development 证书的名字里有邮箱，会随安装包发出去。没有这张证书（别人从源码构建）时用 ad-hoc
+IDENTITY="${VERSO_SIGN_IDENTITY:-}"
+if [ -z "$IDENTITY" ]; then
+  security find-identity -v -p codesigning | grep -q '"Verso Local Dev"' && IDENTITY="Verso Local Dev" || IDENTITY="-"
+fi
+export VERSO_SIGN_IDENTITY="$IDENTITY"
 Scripts/assemble-app.sh release >/dev/null
 APP=build/release/Verso.app
 strip -x "$APP/Contents/MacOS/Verso" 2>/dev/null || true
-# strip 会破坏签名，重新签一次（与 assemble-app.sh 相同的证书选择）
-IDENTITY="${VERSO_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep '"Apple Development:' | head -1 | awk '{print $2}')}"
-codesign --force --sign "${IDENTITY:--}" --entitlements Config/Verso.entitlements --timestamp=none "$APP"
+# strip 会破坏签名，重新签一次
+codesign --force --sign "$IDENTITY" --entitlements Config/Verso.entitlements --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
+if codesign -dvv "$APP" 2>&1 | grep '^Authority=' | grep -q '@'; then echo "✗ 签名证书名里有邮箱，不能用来发布" >&2; exit 1; fi
 echo "架构：$(lipo -archs "$APP/Contents/MacOS/Verso")；Bundle ID：$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")；版本：$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")（$(plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist")）"
 STAGE=build/dmg
 rm -rf "$STAGE" && mkdir -p "$STAGE" dist
