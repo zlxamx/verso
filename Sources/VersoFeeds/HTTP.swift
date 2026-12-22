@@ -61,7 +61,7 @@ public struct HTTPResponse: Sendable {
   public var url: String
   /// 键都是小写
   public var headers: [String: String]
-  /// 按 UTF-8 解码（与 fetch 的 Response.text() 相同：去掉开头的 BOM，坏字节换成 U+FFFD）；304 时为空
+  /// 解码后的文字（UTF-8 优先，其他编码见 BodyDecoder；去掉开头的 BOM，坏字节换成 U+FFFD）；304 时为空
   public var body: String
   public init(status: Int, url: String, headers: [String: String], body: String) {
     self.status = status
@@ -148,7 +148,7 @@ public struct URLSessionHTTPClient: HTTPFetching {
         if let k = k as? String, let v = v as? String { headers[k.lowercased()] = v }
       }
       let status = http?.statusCode ?? 0
-      var body = status == 304 ? "" : String(decoding: data, as: UTF8.self)
+      var body = status == 304 ? "" : BodyDecoder.decode(data, contentType: headers["content-type"])
       if body.unicodeScalars.first == "\u{FEFF}" { body.unicodeScalars.removeFirst() }
       return HTTPResponse(status: status, url: response.url?.absoluteString ?? urlString, headers: headers, body: body)
     }

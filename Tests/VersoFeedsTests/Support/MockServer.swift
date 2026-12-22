@@ -10,6 +10,8 @@ struct MockResponse: Sendable {
   var status = 200
   var headers: [String: String] = [:]
   var body = ""
+  /// 非 UTF-8 的响应体：给了就代替 body
+  var data: Data?
   /// 跟随跳转后的最终地址（默认 = 请求地址）
   var url: String?
   init(_ body: String = "", status: Int = 200, headers: [String: String] = [:], url: String? = nil) {
@@ -110,7 +112,7 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
       let url = URL(string: r.url ?? request.url!.absoluteString)!
       let resp = HTTPURLResponse(url: url, statusCode: r.status, httpVersion: "HTTP/1.1", headerFields: r.headers)!
       client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
-      client?.urlProtocol(self, didLoad: Data(r.body.utf8))
+      client?.urlProtocol(self, didLoad: r.data ?? Data(r.body.utf8))
       client?.urlProtocolDidFinishLoading(self)
     } catch {
       client?.urlProtocol(self, didFailWithError: (error as? URLError) ?? URLError(.networkConnectionLost))
