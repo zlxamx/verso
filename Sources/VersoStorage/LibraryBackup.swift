@@ -1,0 +1,67 @@
+// 自动备份：升级表结构之前一份（保留最近 3 份），平时每天一份（保留最近 7 份），都放在数据目录的 backups/ 里。
+// 首次从 Electron 版切换的那份（rss.db.pre-swift.bak）和手工放进去的文件不归这里管，不会被清理。
+
+public import Foundation
+public import VersoModels
+import GRDB
+
+extension LibraryDatabase {
+  static let dailyPrefix = "rss.db.daily-"
+  static let migratePrefix = "rss.db.migrate-"
+
+  /// 今天还没有备份就做一份；返回新备份的路径，已有时返回 nil。读的是快照，不挡正在进行的写入
+  @discardableResult
+  public func backupDaily(to dir: String, now: Date = Date(), keep: Int = 7) throws(VersoError) -> String? {
+    let path = "\(dir)/\(Self.dailyPrefix)\(Self.stamp(now, "yyyy-MM-dd")).bak"
+    if FileManager.default.fileExists(atPath: path) { return nil }
+    try Self.backup(writer, to: path)
+    Self.prune(dir, prefix: Self.dailyPrefix, keep: keep)
+    return path
+  }
+
+  /// 升级表结构之前的备份；失败就抛出，由调用方停止升级
+  static func backupBeforeMigration(_ db: any DatabaseReader, from version: Int, to dir: String, now: Date = Date()) throws(VersoError) {
+    try backup(db, to: "\(dir)/\(migratePrefix)\(stamp(now, "yyyy-MM-dd-HHmmss"))-v\(version).bak")
+    prune(dir, prefix: migratePrefix, keep: 3)
+  }
+
+  /// 先写 .partial，检查完整再改名：中途失败或库已损坏时，不会留下坏备份，也不会挤掉旧的好备份
+  private static func backup(_ source: any DatabaseReader, to path: String) throws(VersoError) {
+    let fm = FileManager.default
+    let tmp = path + ".partial"
+    func removeTemp() { for s in ["", "-wal", "-shm", "-journal"] { try? fm.removeItem(atPath: tmp + s) } }
+    removeTemp()
+    defer { removeTemp() }
+    do {
+      try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+      let dest = try DatabaseQueue(path: tmp)
+      try source.backup(to: dest)
+      let check = try dest.writeWithoutTransaction { db in
+        // 改回单文件模式：备份不依赖 -wal / -shm，拷走就能用
+        try db.execute(sql: "PRAGMA journal_mode = DELETE")
+        return try String.fetchOne(db, sql: "PRAGMA quick_check(1)")
+      }
+      try dest.close()
+      guard check == "ok" else { throw VersoError.internal("备份没有通过完整性检查：\(check ?? "-")") }
+      try fm.moveItem(atPath: tmp, toPath: path)
+    } catch let e as VersoError {
+      throw e
+    } catch {
+      throw .internal("备份数据库失败：\(error)")
+    }
+  }
+
+  /// 文件名里是日期，按名字排序就是按时间；只清理自己这一类
+  private static func prune(_ dir: String, prefix: String, keep: Int) {
+    let fm = FileManager.default
+    let mine = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasPrefix(prefix) && $0.hasSuffix(".bak") }.sorted()
+    for name in mine.dropLast(keep) { try? fm.removeItem(atPath: "\(dir)/\(name)") }
+  }
+
+  private static func stamp(_ date: Date, _ format: String) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = format
+    return f.string(from: date)
+  }
+}

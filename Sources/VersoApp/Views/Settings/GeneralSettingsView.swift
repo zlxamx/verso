@@ -110,7 +110,7 @@ struct GeneralSettingsView: View {
         Button("打开数据目录", action: app.openDataDir)
       } label: {
         VStack(alignment: .leading, spacing: 2) {
-          settingLabel("数据目录", description: "订阅、文章和译文缓存都保存在数据目录的 rss.db 文件中，直接备份该文件即可。")
+          settingLabel("数据目录", description: "订阅、文章、笔记和译文都保存在数据目录的 rss.db 文件中。每天自动备份到 backups 文件夹，保留最近 7 份。")
           if let path = app.env.dataDir?.path {
             Text(path)
               .font(.caption.monospaced())

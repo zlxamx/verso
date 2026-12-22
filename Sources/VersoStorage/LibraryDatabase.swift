@@ -10,9 +10,15 @@ public struct LibraryDatabase: Sendable {
   public let writer: any DatabaseWriter
 
   /// 读写打开（不存在则新建），并迁移到最新版本。只能指向副本或新库；拒绝正在使用的真实库由 App 层负责。
-  public static func open(path: String) throws(VersoError) -> LibraryDatabase {
+  /// backupDir 非空时，已有的库需要升级表结构就先备份到那里；备份失败则不升级、不打开。
+  public static func open(path: String, backupDir: String? = nil) throws(VersoError) -> LibraryDatabase {
+    let existed = FileManager.default.fileExists(atPath: path)
     do {
       let pool = try DatabasePool(path: path, configuration: configuration(label: "verso"))
+      if let backupDir, existed {
+        let v = try pool.read { try Int.fetchOne($0, sql: "PRAGMA user_version") ?? 0 }
+        if v < Migrations.all.count { try backupBeforeMigration(pool, from: v, to: backupDir) }
+      }
       let from = try migrate(pool)
       // 与 client.ts 相同：迁移起点 < 2（含新建库）时紧凑重排一次；空间不足等失败不影响正确性
       if let from, from < 2 { try? pool.vacuum() }

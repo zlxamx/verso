@@ -121,6 +121,23 @@ final class AppStore {
       group.addTask { for await s in settingsService.observe() { await self.apply(settings: s) } }
       group.addTask { for await e in self.env.events.stream() { await self.handle(e) } }
       group.addTask { await self.observeNotes() }
+      group.addTask { await self.backupLoop() }
+    }
+  }
+
+  /// 每天自动备份：启动 10 秒后（避开启动时的读写）查一次，之后每小时看一眼今天备份了没有。失败只提示一次
+  private func backupLoop() async {
+    try? await Task.sleep(for: .seconds(10))
+    var warned = false
+    while !Task.isCancelled {
+      do throws(VersoError) {
+        try await env.backupDaily()
+      } catch {
+        Log.error("每日备份失败：\(error.detail ?? error.message)")
+        if !warned { show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8)) }
+        warned = true
+      }
+      try? await Task.sleep(for: .seconds(3600))
     }
   }
 

@@ -22,6 +22,8 @@ final class AppEnvironment {
   let smokePath: String?
   /// 数据目录：库文件所在目录（正式版是 ~/Library/Application Support/Verso；开发时是 VERSO_DB 所在目录），logs/ 在它下面
   let dataDir: URL?
+  /// 每天备份用；VERSO_DB 指向的开发副本不备份（nil）
+  private let backup: (db: LibraryDatabase, dir: String)?
 
   init() {
     var problems: [String] = []
@@ -41,6 +43,7 @@ final class AppEnvironment {
     }
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
+    backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
       // make smoke-translate：指向本地模拟 DeepSeek，用假 Key，不读钥匙串
@@ -77,10 +80,19 @@ final class AppEnvironment {
     Log.info(String(format: "启动：进程启动后 %.0f ms 装配完成", msSinceProcessStart()))
   }
 
+  /// 今天还没备份过就备份一份（后台执行）；失败时抛出，由界面提示
+  func backupDaily() async throws(VersoError) {
+    guard let backup else { return }
+    let r = await Task.detached(priority: .utility) { () -> Result<String?, VersoError> in
+      do throws(VersoError) { return .success(try backup.db.backupDaily(to: backup.dir)) } catch { return .failure(error) }
+    }.value
+    if let path = try r.get() { Log.info("每日备份：\(path)") }
+  }
+
   private static func openDatabase(_ loc: DataLocation, _ problems: inout [String]) -> LibraryDatabase? {
-    if loc.backupFirst {
+    if let dir = loc.backupDir {
       do throws(VersoError) {
-        let backup = URL(filePath: loc.dbPath).deletingLastPathComponent().appending(path: "backups/rss.db.pre-swift.bak").path
+        let backup = "\(dir)/rss.db.pre-swift.bak"
         if try LibraryDatabase.backupBeforeFirstOpen(dbPath: loc.dbPath, backupPath: backup) { Log.info("首次启动：已备份到 \(backup)") }
       } catch {
         // 备份失败就不打开（不能在没有备份的情况下迁移真实库）
@@ -88,7 +100,7 @@ final class AppEnvironment {
         return nil
       }
     }
-    do { return try LibraryDatabase.open(path: loc.dbPath) } catch {
+    do { return try LibraryDatabase.open(path: loc.dbPath, backupDir: loc.backupDir) } catch {
       problems.append("数据库：\(error.detail ?? error.message)")
       return nil
     }
@@ -102,6 +114,10 @@ final class AppEnvironment {
 struct DataLocation {
   let dbPath: String
   let backupFirst: Bool
+  /// 自动备份放哪（首次切换、升级表结构前、每天）；开发副本不备份
+  var backupDir: String? {
+    backupFirst ? URL(filePath: dbPath).deletingLastPathComponent().appending(path: "backups").path : nil
+  }
 
   static let realDir = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso")
   static var isRelease: Bool { Bundle.main.bundleIdentifier == "local.verso.reader" }

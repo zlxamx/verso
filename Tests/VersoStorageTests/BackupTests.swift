@@ -3,6 +3,7 @@
 import Foundation
 import GRDB
 import Testing
+import VersoModels
 @testable import VersoStorage
 
 @Suite("首次启动备份")
@@ -75,5 +76,85 @@ struct BackupTests {
     let dir = FileManager.default.temporaryDirectory.appending(path: "verso-backup-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
     #expect(try LibraryDatabase.backupBeforeFirstOpen(dbPath: dir.appending(path: "rss.db").path, backupPath: dir.appending(path: "b.bak").path) == false)
+  }
+
+  private func tempDir() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "verso-backup-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+  }
+
+  private func names(_ dir: String) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).sorted() }
+
+  @Test("升级表结构前先备份旧版本；新建库、已是最新时不备份")
+  func beforeMigration() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let path = dir.appending(path: "rss.db").path
+    let backups = dir.appending(path: "backups").path
+
+    // 造一个停在 v5 的库
+    let old = try DatabaseQueue(path: path)
+    try old.write { db in
+      for sql in Migrations.all.prefix(5) { try db.execute(sql: sql) }
+      try db.execute(sql: "INSERT INTO folders (name, sort_order) VALUES ('升级前', 0)")
+      try db.execute(sql: "PRAGMA user_version = 5")
+    }
+    try old.close()
+
+    let db = try LibraryDatabase.open(path: path, backupDir: backups)
+    #expect(try db.userVersion() == Migrations.all.count)
+    let made = names(backups)
+    #expect(made.count == 1 && made[0].hasPrefix("rss.db.migrate-") && made[0].hasSuffix("-v5.bak"))
+    // 单个文件拷走就能只读打开
+    var ro = Configuration()
+    ro.readonly = true
+    let copy = try DatabaseQueue(path: "\(backups)/\(made[0])", configuration: ro)
+    #expect(try copy.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 5)
+    #expect(try copy.read { try String.fetchOne($0, sql: "SELECT name FROM folders") } == "升级前")
+
+    _ = try LibraryDatabase.open(path: path, backupDir: backups)
+    _ = try LibraryDatabase.open(path: dir.appending(path: "new.db").path, backupDir: backups)
+    #expect(names(backups) == made)
+  }
+
+  @Test("备份失败就不升级，库保持原版本")
+  func migrationStopsWhenBackupFails() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let path = dir.appending(path: "rss.db").path
+    let old = try DatabaseQueue(path: path)
+    try old.write { db in
+      for sql in Migrations.all.prefix(5) { try db.execute(sql: sql) }
+      try db.execute(sql: "PRAGMA user_version = 5")
+    }
+    // backups 的位置被一个普通文件占住，建不了目录
+    let blocked = dir.appending(path: "backups")
+    try Data().write(to: blocked)
+    #expect(throws: VersoError.self) { try LibraryDatabase.open(path: path, backupDir: blocked.path) }
+    #expect(try old.read { try Int.fetchOne($0, sql: "PRAGMA user_version") } == 5)
+  }
+
+  @Test("每天一份，同一天不重复，只留最近 7 份；别的备份文件不动；新写入的数据在备份里")
+  func daily() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let backups = dir.appending(path: "backups").path
+    let db = try LibraryDatabase.open(path: dir.appending(path: "rss.db").path)
+    try FileManager.default.createDirectory(atPath: backups, withIntermediateDirectories: true)
+    try Data("keep".utf8).write(to: URL(filePath: "\(backups)/rss.db.pre-swift.bak"))
+    let start = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12)))
+
+    for day in 0..<9 {
+      let now = try #require(Calendar.current.date(byAdding: .day, value: day, to: start))
+      try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name, sort_order) VALUES (?, 0)", arguments: ["第 \(day) 天"]) }
+      #expect(try db.backupDaily(to: backups, now: now) != nil)
+      #expect(try db.backupDaily(to: backups, now: now) == nil)
+    }
+    let all = names(backups)
+    #expect(all.count == 8 && all.contains("rss.db.pre-swift.bak"))
+    #expect(all.first == "rss.db.daily-2026-12-30.bak" && all.contains("rss.db.daily-2027-01-05.bak"))
+    let copy = try DatabaseQueue(path: "\(backups)/rss.db.daily-2027-01-05.bak")
+    #expect(try copy.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM folders") } == 9)
   }
 }
