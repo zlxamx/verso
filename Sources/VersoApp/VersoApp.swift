@@ -6,6 +6,9 @@ enum Main {
   static func main() {
     if CommandLine.arguments.contains("--self-check") { exit(SelfCheck.run()) }
     if CommandLine.arguments.contains("--keychain-check") { exit(SelfCheck.keychain()) }
+    // 不用系统的窗口状态恢复：换过签名证书后，系统读不出旧签名存下的状态，会一个窗口都不开（崩溃后还会弹「是否重新打开窗口」卡住启动）。
+    // 窗口大小和位置另存在「NSWindow Frame」里，不受影响
+    UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
     VersoApp.main()
   }
 }

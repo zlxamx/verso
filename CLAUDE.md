@@ -100,6 +100,11 @@
 43. **SwiftPM 把二进制里的 SDK 版本写成和最低系统版本相同**（`vtool -show-build` 显示 `minos 14.0 / sdk 14.0`）。新系统按 SDK 版本决定兼容行为，sdk 14 的 App 在 macOS 26+ 上会按旧 SDK 模式运行（例如不用新外观）。`assemble-app.sh` 用 `vtool -set-build-version` 把 sdk 改回 `xcrun --show-sdk-version`，minos 取自 `Info.plist` 的 `LSMinimumSystemVersion`。改最低系统时 `Package.swift` 和 `Info.plist` 两处要一起改。
 44. **最低系统是 macOS 14**：编译器只检查 API 可用性，**不检查 SF Symbol 名字和阅读页的 CSS/JS**。新加图标时用 `/System/Library/CoreServices/CoreGlyphs.bundle/Contents/Resources/name_availability.plist` 查它从哪个系统开始有；阅读页要能在 Safari 17 的 WebKit 上跑（`scrollbar-width` 这类要留 `::-webkit-scrollbar` 回退）。
 
+## 踩过的坑（换签名）
+
+- **换签名证书后，同一个 Bundle ID 的 App 会一个窗口都不开**：系统读不出旧签名存下的窗口状态。`Main.main` 里注册了 `ApplePersistenceIgnoreState`，别删。换证书后要用正式 Bundle ID 跑 `s5-migrate-check.sh` / `s5-install-check.sh`，开发版 Bundle ID 测不出来。
+- **`xcrun --show-sdk-version` 必须带 `--sdk macosx`**：否则命令行工具的 SDK 链接失效时返回空，打出来的包是 `sdk n/a`。发版前用 `vtool -show-build` 看一眼。
+
 ## 踩过的坑（iOS）
 
 45. **XcodeGen 按目标名找测试宿主**：`TEST_HOST` 是 `<目标名>.app/<目标名>`，所以 `PRODUCT_NAME` 必须和目标名一样（`VersoPhone`），桌面上显示的名字用 `INFOPLIST_KEY_CFBundleDisplayName: Verso`。改了 `PRODUCT_NAME` 会报「Could not find test host」。

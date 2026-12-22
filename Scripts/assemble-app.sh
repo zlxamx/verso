@@ -13,7 +13,9 @@ cp Config/Info.plist "$APP/Contents/Info.plist"
 # SwiftPM 链接时把 LC_BUILD_VERSION 的 sdk 写成和 minos 相同（目标 14 时就是「sdk 14.0」），
 # 新系统会按旧 SDK 的兼容模式运行（例如不用 macOS 26 起的新外观）。这里改回实际编译用的 SDK 版本，minos 不变。
 MINOS="$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")"
-vtool -set-build-version macos "$MINOS" "$(xcrun --show-sdk-version)" -replace -output "$APP/Contents/MacOS/Verso" "$BIN"
+# 要写 --sdk macosx：命令行工具的 MacOSX.sdk 链接失效时，不带 --sdk 会返回空，打出来的包变成「sdk n/a」。单独赋值，取不到就中止。
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+vtool -set-build-version macos "$MINOS" "$SDK" -replace -output "$APP/Contents/MacOS/Verso" "$BIN"
 # 开发构建用单独的 Bundle ID：Electron 版（local.verso.reader）开着时，同 ID 的新进程完不成启动登记，一个窗口都不出（S0 实测）。
 # 正式包（make dmg，S5）仍用 local.verso.reader。Keychain 条目的 service 写死在代码里，不受 Bundle ID 影响。
 if [ "$CONFIG" = "debug" ] || [ -n "${VERSO_DEV_ID:-}" ]; then
