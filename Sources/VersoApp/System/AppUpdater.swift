@@ -420,13 +420,7 @@ nonisolated enum UpdateCache {
   }
 
   static func storeAndVerify(tempFile: URL, release: AppReleaseInfo) throws -> URL {
-    let expectedHash = try resolveExpectedSHA256(for: release)
-    if let expectedHash {
-      let actual = try sha256Hex(of: tempFile)
-      guard actual == expectedHash else {
-        throw UpdaterError.integrity("安装包 SHA-256 校验不一致，请重新下载")
-      }
-    }
+    try verify(tempFile, release: release)
     let dir = versionDir(for: release.tagName)
     let fm = FileManager.default
     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -434,6 +428,16 @@ nonisolated enum UpdateCache {
     if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
     try fm.moveItem(at: tempFile, to: dest)
     return dest
+  }
+
+  /// 拿不到校验值也算不通过：不能让没校验过的包显示「可以安装」
+  static func verify(_ file: URL, release: AppReleaseInfo) throws {
+    guard let expected = resolveExpectedSHA256(for: release) else {
+      throw UpdaterError.integrity("下载不到校验文件，无法确认安装包是否完整，请稍后重试")
+    }
+    guard try sha256Hex(of: file) == expected else {
+      throw UpdaterError.integrity("安装包 SHA-256 校验不一致，请重新下载")
+    }
   }
 
   static func removeVersion(_ tagName: String) {
@@ -465,7 +469,7 @@ nonisolated enum UpdateCache {
     }
   }
 
-  private static func resolveExpectedSHA256(for release: AppReleaseInfo) throws -> String? {
+  private static func resolveExpectedSHA256(for release: AppReleaseInfo) -> String? {
     if let digest = release.asset.sha256 { return digest }
     guard let url = release.checksumAssetURL else { return nil }
     // 同步读取几百字节的 SHA256SUMS.txt（已在后台线程执行）
