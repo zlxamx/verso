@@ -453,12 +453,12 @@ final class ReaderStore {
   func receive(_ e: VersoEvent) {
     guard !isLeft else { return }
     switch e {
-    case .translationBlock(let aid, let bid, let block) where aid == articleId:
+    case .translationBlock(.article(let aid), let bid, let block) where aid == articleId:
       blocks[bid] = block
       if block.status == .done, firstDoneBlockId == nil { firstDoneBlockId = bid }
       let running = status == .running
       Task { [weak self] in await self?.bridge.applyBlock(bid, block, running: running) }
-    case .translationStatus(let aid, let s, let c) where aid == articleId:
+    case .translationStatus(.article(let aid), let s, let c) where aid == articleId:
       let was = status
       status = s
       counts = c
@@ -471,7 +471,7 @@ final class ReaderStore {
       article?.item.titleZh = zh
       titleZh = zh
       if !Self.isUntitled(article?.item.title ?? "") { Task { [weak self] in await self?.bridge.setTitleZh(zh) } }
-    case .translationFatal(let aid, let err) where aid == articleId:
+    case .translationFatal(.article(let aid), let err) where aid == articleId:
       banner = err
     default:
       break

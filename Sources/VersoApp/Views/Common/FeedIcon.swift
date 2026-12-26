@@ -71,7 +71,8 @@ struct FeedIcon: View, Equatable {
     Self.rgb(0x9D174D),
   ]
 
-  private static func color(for seed: String) -> Color {
+  /// 没有封面的书也用它（BookCover）
+  static func color(for seed: String) -> Color {
     var h: UInt32 = 0
     for scalar in seed.unicodeScalars {
       let firstCodeUnit = scalar.utf16[scalar.utf16.startIndex]

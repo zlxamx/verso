@@ -43,7 +43,25 @@ public struct LiveNoteService: NoteService {
 
   public func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt] {
     try wrap("读取本文摘录") {
-      try db.writer.read { try NoteRepository.excerpts($0, from: "excerpts e WHERE e.article_id = ?", [articleId], order: "e.created_at, e.id") }
+      try db.writer.read { try NoteRepository.excerpts($0, from: "\(NoteRepository.excerptJoin) WHERE e.article_id = ?", [articleId], order: "e.created_at, e.id") }
+    }
+  }
+
+  public func excerpts(forChapter chapterId: Int64) async throws(VersoError) -> [Excerpt] {
+    try wrap("读取本章摘录") {
+      try db.writer.read {
+        try NoteRepository.excerpts(
+          $0, from: "\(NoteRepository.excerptJoin) WHERE be.chapter_id = ?", [chapterId], order: NoteRepository.chapterOrder)
+      }
+    }
+  }
+
+  public func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt] {
+    try wrap("读取全书摘录") {
+      try db.writer.read {
+        try NoteRepository.excerpts(
+          $0, from: "\(NoteRepository.excerptJoin) WHERE be.book_uid = ?", [uid], order: "be.chapter_index, \(NoteRepository.chapterOrder)")
+      }
     }
   }
 
@@ -186,7 +204,7 @@ public struct LiveNoteService: NoteService {
   /// 不去重：改想法、改正文不改变总数，界面也要收到通知去重读列表
   public func observe() -> AsyncStream<NoteTotals> {
     let observation = ValueObservation.tracking(
-      regions: [Table("excerpts"), Table("cards"), Table("card_excerpts"), Table("card_links")], fetch: NoteRepository.totals)
+      regions: [Table("excerpts"), Table("cards"), Table("card_excerpts"), Table("card_links"), Table("book_excerpts")], fetch: NoteRepository.totals)
     let writer = db.writer
     // GRDB 要求 .async(onQueue:) 用串行队列：并发队列上回调会乱序，旧总数可能晚于新总数推出去
     let queue = DispatchQueue(label: "verso.notes.observe", qos: .userInitiated)

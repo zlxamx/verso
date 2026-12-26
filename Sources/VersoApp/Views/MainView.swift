@@ -16,7 +16,7 @@ struct MainView: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      if !app.sidebarCollapsed && !app.focus.isActive {
+      if !app.sidebarCollapsed && !app.focus.isActive && app.showsSidebar {
         SidebarView(app: app)
           .frame(width: sidebarWidth)
         ColumnResizer(
@@ -29,6 +29,7 @@ struct MainView: View {
     .ignoresSafeArea(.all, edges: .top)
     .background(VersoPalette.bg(isDark))
     .frame(minWidth: 1000, minHeight: 600)
+    .modifier(ShelfSheets(app: app, shelf: app.shelf))
     .overlay(alignment: .bottom) { toast }
     .onChange(of: app.image) { _, item in
       if let item {
@@ -60,9 +61,13 @@ struct MainView: View {
     })
   }
 
-  /// 侧栏右边的栏：笔记页 / 速览 / 列表 + 正文
+  /// 侧栏右边的栏：首次打开 / 书架 / 笔记页 / 速览 / 列表 + 正文
   @ViewBuilder private var contentColumns: some View {
-    if app.selection == .notes {
+    if app.showsWelcome {
+      WelcomeView(app: app)
+    } else if app.selection == .shelf {
+      ShelfPage(app: app)
+    } else if app.selection == .notes {
       // 连读是沉浸式长文：收起中栏，把宽度留给路线和正文
       if !(app.notes.segment == .cards && app.notes.chain != nil) {
         NotesListColumn(app: app)

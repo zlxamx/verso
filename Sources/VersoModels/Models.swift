@@ -279,7 +279,7 @@ public struct TranslationCounts: Equatable, Sendable {
 }
 
 public struct TranslationView: Sendable {
-  public var articleId: Int64
+  public var content: ContentID
   /// 可翻译的块带 data-block-id="b0"…
   public var segmentedHtml: String
   public var titleZh: String?
@@ -289,10 +289,10 @@ public struct TranslationView: Sendable {
   /// 全文以中文为主（汉字不少于拉丁字母）：界面禁用「翻译」。切段器只逐段跳过中文段，中文文章里夹的英文小标题仍算可译段
   public var sourceIsChinese: Bool
   public init(
-    articleId: Int64, segmentedHtml: String, titleZh: String?, blocks: [String: BlockView], status: TranslationStatus,
+    content: ContentID, segmentedHtml: String, titleZh: String?, blocks: [String: BlockView], status: TranslationStatus,
     counts: TranslationCounts, sourceIsChinese: Bool = false
   ) {
-    self.articleId = articleId
+    self.content = content
     self.segmentedHtml = segmentedHtml
     self.titleZh = titleZh
     self.blocks = blocks
@@ -480,11 +480,11 @@ public struct ApiKeyStatus: Equatable, Sendable {
 public enum VersoEvent: Sendable {
   case refreshProgress(done: Int, total: Int)
   case refreshDone(RefreshSummary)
-  case translationBlock(articleId: Int64, blockId: String, block: BlockView)
-  case translationStatus(articleId: Int64, status: TranslationStatus, counts: TranslationCounts)
-  /// 标题译文存进库之后发（列表批量翻译、正文翻译顺带的标题都发）：界面只认这个事件更新标题，存库即显示
+  case translationBlock(ContentID, blockId: String, block: BlockView)
+  case translationStatus(ContentID, status: TranslationStatus, counts: TranslationCounts)
+  /// 只有文章翻标题。标题译文存进库之后发（列表批量翻译、正文翻译顺带的标题都发）：界面只认这个事件更新标题，存库即显示
   case titleTranslated(articleId: Int64, titleZh: String)
   /// 只用于 NO_KEY / AUTH / BALANCE
-  case translationFatal(articleId: Int64, error: VersoError)
+  case translationFatal(ContentID, error: VersoError)
   case opmlProgress(done: Int, total: Int)
 }

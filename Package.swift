@@ -12,11 +12,12 @@ let package = Package(
   name: "Verso",
   platforms: [.macOS(.v14), .iOS(.v17)],
   products: [
-    // 手机端（ios/）引用这五个核心模块；VersoApp / verso-tool 只在 macOS 上编译
+    // 手机端（ios/）引用这六个核心模块；VersoApp / verso-tool 只在 macOS 上编译
     .library(name: "VersoModels", targets: ["VersoModels"]),
     .library(name: "VersoStorage", targets: ["VersoStorage"]),
     .library(name: "VersoDOM", targets: ["VersoDOM"]),
     .library(name: "VersoFeeds", targets: ["VersoFeeds"]),
+    .library(name: "VersoBooks", targets: ["VersoBooks"]),
     .library(name: "VersoTranslation", targets: ["VersoTranslation"]),
     .executable(name: "VersoApp", targets: ["VersoApp"]),
     .executable(name: "verso-tool", targets: ["VersoTool"])
@@ -36,10 +37,12 @@ let package = Package(
     .target(name: "VersoDOM", dependencies: ["VersoModels"], exclude: ["Resources"], swiftSettings: strict),
     .target(name: "VersoFeeds", dependencies: ["VersoModels", "VersoStorage", "VersoDOM"], swiftSettings: strict),
     .target(name: "VersoTranslation", dependencies: ["VersoModels", "VersoStorage", "VersoDOM"], swiftSettings: strict),
+    // 电子书：解析 EPUB / TXT、导入、取章节正文。只用系统框架，不加第三方依赖
+    .target(name: "VersoBooks", dependencies: ["VersoModels", "VersoStorage"], swiftSettings: strict),
     .executableTarget(
       name: "VersoApp",
       dependencies: [
-        "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation",
+        "VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoTranslation", "VersoBooks",
         .product(name: "Nuke", package: "Nuke"), .product(name: "NukeUI", package: "Nuke")
       ],
       exclude: ["Resources"],
@@ -48,9 +51,12 @@ let package = Package(
     // 命令行工具：缓存对账、灌测试数据等开发脚本（可以 swift run，它没有界面）
     .executableTarget(
       name: "VersoTool",
-      dependencies: ["VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", .product(name: "GRDB", package: "GRDB.swift")],
+      dependencies: ["VersoModels", "VersoStorage", "VersoDOM", "VersoFeeds", "VersoBooks", .product(name: "GRDB", package: "GRDB.swift")],
       swiftSettings: strict
     ),
+    .testTarget(
+      name: "VersoBooksTests",
+      dependencies: ["VersoBooks", "VersoTranslation", "VersoDOM", "VersoStorage", .product(name: "GRDB", package: "GRDB.swift")], swiftSettings: strict),
     .testTarget(name: "VersoDOMTests", dependencies: ["VersoDOM"], swiftSettings: strict),
     // 界面层 Store 的流转（NotesStore 等），用假的服务，不起窗口
     .testTarget(name: "VersoAppTests", dependencies: ["VersoApp", "VersoModels"], swiftSettings: strict + [.defaultIsolation(MainActor.self)]),

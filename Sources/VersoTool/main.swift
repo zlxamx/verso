@@ -8,6 +8,8 @@
 //   verso-tool refresh <.local/副本>               S1-07：在副本上真实刷新全部订阅，统计新增的重复文章
 //   verso-tool s4-fulltext <.local/副本>           S4-03/04：selfh.st 默认抓全文、Nature 付费失败、抓全文后降为 partial
 //   verso-tool s4-opml <.local/副本> <.local/空库>  S4-01：导出 → 导入空库结构一致、进度事件、中途取消
+//   verso-tool book <epub/txt/目录>… [--quiet]     解析书：章目录、字数、耗时、警告；目录会找里面全部的 EPUB / TXT。只读，不入库
+//   verso-tool book-perf <epub/txt>               在临时库里导入一本书，量导入和打开各章的时间
 import Foundation
 import VersoDOM
 import VersoFeeds
@@ -69,8 +71,14 @@ do {
   case "parse-corpus":
     guard args.count == 3, let now = Int64(args[args.startIndex + 2]) else { fail("用法：verso-tool parse-corpus <目录> <now 毫秒>") }
     try await ParseCorpus.parse(args[args.startIndex + 1], now: now)
+  case "book":
+    guard args.count >= 2 else { fail("用法：verso-tool book <epub/txt/目录>… [--quiet]") }
+    BookChecks.inspect(args.dropFirst().filter { $0 != "--quiet" }, quiet: args.contains("--quiet"))
+  case "book-perf":
+    guard args.count == 2 else { fail("用法：verso-tool book-perf <epub/txt>") }
+    try await BookChecks.perf(args[args.startIndex + 1])
   default:
-    fail("命令：fetch-corpus | parse-corpus | reconcile | compare-db | fill | fulltext | readability-file | open-db | refresh")
+    fail("命令：book | book-perf | fetch-corpus | parse-corpus | reconcile | compare-db | fill | fulltext | readability-file | open-db | refresh")
   }
 } catch {
   fail("失败：\(error)")

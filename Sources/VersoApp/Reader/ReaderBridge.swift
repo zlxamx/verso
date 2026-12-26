@@ -1,5 +1,6 @@
 // 阅读页桥接（契约 §4）：整个生命周期只有一个 WKWebView，只加载一次本地 reader-shell.html，
 // 换文章时调用 VersoReader.loadArticle，不重新加载页面。
+// 读书用另一个 ReaderBridge(book:)：外壳是 book-shell.html（CSP 更严），图片只从那本书里取。
 
 import AppKit
 import VersoModels
@@ -16,6 +17,10 @@ final class ReaderBridge: NSObject {
   var onProcessTerminated: (() -> Void)?
   private var needsTerminationRecovery = false
   private var focusOn = false
+  private let schemeHandler: ReaderSchemeHandler
+  private let shellURL: URL
+  /// 读的是哪本书；nil = 读文章
+  let bookId: Int64?
 
   /// JS → Swift（§4.2）
   enum Message {
@@ -39,6 +44,8 @@ final class ReaderBridge: NSObject {
     case openNeighbor(articleId: Int64, targetId: Int64)
     /// 专注时读到最后一篇，点了「回到列表」
     case backToList
+    /// 书：点了书内链接（含注释号，看 link.isNote）；rect 是链接的位置，注释浮层贴着它放
+    case openBookLink(BookLink, rect: Rect)
   }
 
   // MARK: - 文末的上一篇 / 下一篇
@@ -129,9 +136,13 @@ final class ReaderBridge: NSObject {
     var side: String = QuoteSide.original.rawValue
   }
 
-  override init() {
+  /// book 不为空 = 用来读这一本书：页面只能显示它的图片，远程资源都不加载
+  init(book: (id: Int64, images: any BookImageProviding)? = nil) {
+    bookId = book?.id
+    schemeHandler = ReaderSchemeHandler(book: book)
+    shellURL = book == nil ? ReaderSchemeHandler.shellURL : ReaderSchemeHandler.bookShellURL
     let config = WKWebViewConfiguration()
-    config.setURLSchemeHandler(ReaderSchemeHandler(), forURLScheme: ReaderSchemeHandler.scheme)
+    config.setURLSchemeHandler(schemeHandler, forURLScheme: ReaderSchemeHandler.scheme)
     config.websiteDataStore = .nonPersistent()
     let controller = WKUserContentController()
     config.userContentController = controller
@@ -144,7 +155,7 @@ final class ReaderBridge: NSObject {
     #if DEBUG
       webView.isInspectable = true
     #endif
-    webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
+    webView.load(URLRequest(url: shellURL))
   }
 
   func waitUntilReady() async {
@@ -188,6 +199,7 @@ final class ReaderBridge: NSObject {
   }
 
   struct LoadPayload: Encodable {
+    /// 读书时是章的 id：上报的位置（Position.articleId）、文末导航里的 id 也都是章的
     var articleId: Int64
     var segmentedHtml: String
     var blocks: [String: BlockView]
@@ -203,6 +215,8 @@ final class ReaderBridge: NSObject {
     var restore: Restore?
     /// 同一篇换了正文，停在原来读到的地方
     var reload: Bool
+    /// 读书时填 ReaderBridge.bookId
+    var book: Int64? = nil
   }
 
   struct Appearance: Encodable, Equatable {
@@ -274,6 +288,11 @@ final class ReaderBridge: NSObject {
     (await call("return VersoReader.scrollToHighlight(i)", ["i": NSNumber(value: excerptId)]) as? Bool) ?? false
   }
 
+  /// 书：滚到章内的一处（目录条目、书内链接的 anchor）
+  func scrollToAnchor(_ anchor: String) async -> Bool {
+    (await call("return VersoReader.scrollToAnchor(a)", ["a": anchor]) as? Bool) ?? false
+  }
+
   /// 保存摘录后清掉网页里的选区
   func clearSelection() async { await call("VersoReader.clearSelection()") }
 
@@ -329,6 +348,12 @@ final class ReaderBridge: NSObject {
       }
     case "backToList":
       onMessage?(.backToList)
+    case "bookLink":
+      struct Click: Decodable {
+        var url: String
+        var rect: Rect
+      }
+      if let c = Self.decodeMessage(msg, as: Click.self), let link = BookLink(url: c.url) { onMessage?(.openBookLink(link, rect: c.rect)) }
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":
@@ -361,13 +386,13 @@ extension ReaderBridge: WKNavigationDelegate {
     Log.error("阅读页内容进程退出，重新加载")
     isReady = false
     needsTerminationRecovery = true
-    webView.load(URLRequest(url: ReaderSchemeHandler.shellURL))
+    webView.load(URLRequest(url: shellURL))
   }
 
   /// §4.3：除了 reader-shell.html 本身，所有导航一律取消；http(s) 链接交给系统浏览器
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
     guard let url = action.request.url else { return .cancel }
-    if url == ReaderSchemeHandler.shellURL, action.targetFrame?.isMainFrame == true, action.navigationType == .other { return .allow }
+    if url == shellURL, action.targetFrame?.isMainFrame == true, action.navigationType == .other { return .allow }
     if ["http", "https"].contains(url.scheme?.lowercased()), action.navigationType == .linkActivated {
       NSWorkspace.shared.open(url)
     }

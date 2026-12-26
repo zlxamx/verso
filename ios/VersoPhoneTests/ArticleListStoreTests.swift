@@ -442,12 +442,12 @@ private final class FakeTitleTranslator: TranslationService, @unchecked Sendable
     return Dictionary(uniqueKeysWithValues: ids.map { ($0, "译：\($0)") })
   }
 
-  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView { throw .internal("unused") }
-  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate { throw .internal("unused") }
-  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {}
-  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {}
-  func stop(_ articleId: Int64) async {}
-  func clear(_ articleId: Int64) async throws(VersoError) {}
+  func view(_ content: ContentID) async throws(VersoError) -> TranslationView { throw .internal("unused") }
+  func estimate(_ content: ContentID) async throws(VersoError) -> Estimate { throw .internal("unused") }
+  func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {}
+  func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError) {}
+  func stop(_ content: ContentID) async {}
+  func clear(_ content: ContentID) async throws(VersoError) {}
   func testConnection() async throws(VersoError) -> ConnectionTest { throw .internal("unused") }
   func listModels() async throws(VersoError) -> [String] { [] }
 }
@@ -476,12 +476,12 @@ private final class ControllableTitleTranslator: TranslationService, @unchecked 
     }
   }
 
-  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView { throw .internal("unused") }
-  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate { throw .internal("unused") }
-  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {}
-  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {}
-  func stop(_ articleId: Int64) async {}
-  func clear(_ articleId: Int64) async throws(VersoError) {}
+  func view(_ content: ContentID) async throws(VersoError) -> TranslationView { throw .internal("unused") }
+  func estimate(_ content: ContentID) async throws(VersoError) -> Estimate { throw .internal("unused") }
+  func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {}
+  func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError) {}
+  func stop(_ content: ContentID) async {}
+  func clear(_ content: ContentID) async throws(VersoError) {}
   func testConnection() async throws(VersoError) -> ConnectionTest { throw .internal("unused") }
   func listModels() async throws(VersoError) -> [String] { [] }
 }

@@ -40,6 +40,8 @@ public actor TranslationCoordinator: TranslationService {
   static let titlesPerRequest = 100
 
   let repo: TranslationRepository
+  /// 书里各章的正文从这里取；nil = 不翻书（手机端）
+  let chapters: (any ChapterProviding)?
   let worker: DOMWorker
   let client: DeepSeekClient
   let secrets: any SecretStoring
@@ -50,14 +52,14 @@ public actor TranslationCoordinator: TranslationService {
 
   /// 一次翻译任务（只在 actor 里访问）
   private final class Job {
-    let articleId: Int64
+    let content: ContentID
     let token = UUID()
     var task: Task<Void, Never>?
     var queue: [[TranslationItem]] = []
     var fatal: VersoError?
     /// 有视口优先段时，其余批次等视口那批先出一段（或结束）再发，保证屏幕上的段落最先上屏（S3-07）
     var holdOthers = false
-    init(articleId: Int64) { self.articleId = articleId }
+    init(_ content: ContentID) { self.content = content }
   }
 
   /// 一次任务里不变的上下文
@@ -73,16 +75,17 @@ public actor TranslationCoordinator: TranslationService {
 
   private var current: Job?
   private var jobs: [UUID: Job] = [:]
-  private var failures: [Int64: [String: VersoError]] = [:]
-  private var segCache: [(id: Int64, html: String, seg: Segmented)] = []
+  private var failures: [ContentID: [String: VersoError]] = [:]
+  private var segCache: [(id: ContentID, html: String, seg: Segmented)] = []
   private var titlesInFlight: Set<Int64> = []
 
   public init(
     db: LibraryDatabase, worker: DOMWorker, client: DeepSeekClient, secrets: any SecretStoring,
     settings: @escaping @Sendable () throws(VersoError) -> Settings, events: any EventBus, clock: any VersoClock = SystemClock(),
-    options: TranslatorOptions = .init()
+    options: TranslatorOptions = .init(), chapters: (any ChapterProviding)? = nil
   ) {
     self.repo = TranslationRepository(db)
+    self.chapters = chapters
     self.worker = worker
     self.client = client
     self.secrets = secrets
@@ -101,6 +104,17 @@ public actor TranslationCoordinator: TranslationService {
 
   private static let noKey = VersoError(.noKey, "还没有设置 API Key。")
 
+  private func source(_ content: ContentID) async throws(VersoError) -> TranslationSource {
+    switch content {
+    case .article(let id): return try repo.article(id)
+    case .chapter(let id):
+      guard let chapters else { throw VersoError(.validation, "这里不能翻译书。") }
+      let c = try await chapters.chapter(id)
+      // 提示词里的标题带上书名，译名前后才容易一致。章名在正文里，不单独翻
+      return TranslationSource(id: content, title: "\(c.bookTitle) · \(c.chapter.title)", contentHtml: c.html, titleZh: nil)
+    }
+  }
+
   /// 切段结果只缓存最近 3 篇（按正文缓存，正文变了自动失效）
   private func seg(_ a: TranslationSource) async throws(VersoError) -> Segmented {
     if let hit = segCache.first(where: { $0.id == a.id && $0.html == a.contentHtml }) { return hit.seg }
@@ -118,19 +132,19 @@ public actor TranslationCoordinator: TranslationService {
       failed: live.filter { !done($0.hash) && failed[$0.id] != nil }.count)
   }
 
-  private func statusOf(_ articleId: Int64, _ c: TranslationCounts) -> TranslationStatus {
-    if current?.articleId == articleId { return .running }
+  private func statusOf(_ content: ContentID, _ c: TranslationCounts) -> TranslationStatus {
+    if current?.content == content { return .running }
     if c.done == 0 && c.failed == 0 { return .none }
     if c.done == c.total { return .done }
     if c.failed > 0 && c.done + c.failed == c.total { return .doneWithFailures }
     return .partial
   }
 
-  public func view(_ articleId: Int64) async throws(VersoError) -> TranslationView {
-    let a = try repo.article(articleId)
+  public func view(_ content: ContentID) async throws(VersoError) -> TranslationView {
+    let a = try await source(content)
     let seg = try await seg(a)
-    let done = try repo.doneMap(articleId)
-    let failed = failures[articleId] ?? [:]
+    let done = try repo.doneMap(content)
+    let failed = failures[content] ?? [:]
     var blocks: [String: BlockView] = [:]
     for b in seg.blocks {
       if b.skipped {
@@ -145,21 +159,24 @@ public actor TranslationCoordinator: TranslationService {
     }
     let counts = tally(seg, done: { done[$0] != nil }, failed: failed)
     return TranslationView(
-      articleId: articleId, segmentedHtml: seg.segmentedHtml, titleZh: a.titleZh, blocks: blocks, status: statusOf(articleId, counts),
+      content: content, segmentedHtml: seg.segmentedHtml, titleZh: a.titleZh, blocks: blocks, status: statusOf(content, counts),
       counts: counts, sourceIsChinese: TitleFilter.isMostlyChinese(seg.blocks.map(\.text).joined(separator: " ")))
   }
 
   /// N1-02：本文每段的 data-block-id → para_hash（复用切段缓存）。摘录锚点按 hash 存段落，阅读页按当前 id 找段落
-  public func blockHashes(_ articleId: Int64) async throws(VersoError) -> [String: String] {
-    let a = try repo.article(articleId)
+  public func blockHashes(_ content: ContentID) async throws(VersoError) -> [String: String] {
+    let a = try await source(content)
     let seg = try await seg(a)
     return Dictionary(seg.blocks.map { ($0.id, $0.hash) }, uniquingKeysWith: { first, _ in first })
   }
 
-  public func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate {
-    let a = try repo.article(articleId)
+  /// 文章的简写
+  public func blockHashes(_ articleId: Int64) async throws(VersoError) -> [String: String] { try await blockHashes(.article(articleId)) }
+
+  public func estimate(_ content: ContentID) async throws(VersoError) -> Estimate {
+    let a = try await source(content)
     let seg = try await seg(a)
-    let done = try repo.doneHashes(articleId)
+    let done = try repo.doneHashes(content)
     let remaining = seg.blocks.filter { !$0.skipped && !done.contains($0.hash) }
     let batches = BatchPlanner.batches(remaining.map { .block($0) }, fastFirst: false, maxChars: opts.batchChars, maxItems: opts.batchMaxItems)
     let textTokens = remaining.reduce(0) { $0 + Prompt.estimateTokens($1.source) }
@@ -173,14 +190,14 @@ public actor TranslationCoordinator: TranslationService {
 
   // MARK: - 操作
 
-  public func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
+  public func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
     guard let key = try apiKey() else { throw Self.noKey }
-    if current?.articleId == articleId { return }
-    var a = try repo.article(articleId)
-    if mode == .retranslate { try await clear(articleId) }
+    if current?.content == content { return }
+    var a = try await source(content)
+    if mode == .retranslate { try await clear(content) }
     let seg = try await seg(a)
-    let done = try repo.doneHashes(articleId)
-    var failed = failures[articleId] ?? [:]
+    let done = try repo.doneHashes(content)
+    var failed = failures[content] ?? [:]
 
     var targets = seg.blocks.filter { !$0.skipped && !done.contains($0.hash) }
     if mode == .retryFailed {
@@ -188,7 +205,7 @@ public actor TranslationCoordinator: TranslationService {
       if !only.isEmpty { targets = only }
     }
     for b in targets { failed[b.id] = nil }
-    failures[articleId] = failed
+    failures[content] = failed
 
     let hasPriority = !priorityBlockIds.isEmpty
     if hasPriority {
@@ -199,31 +216,31 @@ public actor TranslationCoordinator: TranslationService {
     }
 
     var items = targets.map { TranslationItem.block($0) }
-    a = try repo.article(articleId)
-    if a.titleZh == nil { items.insert(.title(a.title), at: 0) }
+    a = try await source(content)
+    if case .article = content, a.titleZh == nil { items.insert(.title(a.title), at: 0) }
     launch(a, seg, items, fastFirst: hasPriority, key: key)
   }
 
-  public func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {
+  public func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError) {
     guard let key = try apiKey() else { throw Self.noKey }
-    if current?.articleId == articleId { throw VersoError(.validation, "正在翻译这篇文章，请稍后再试。") }
-    let a = try repo.article(articleId)
+    if current?.content == content { throw VersoError(.validation, "正在翻译这篇文章，请稍后再试。") }
+    let a = try await source(content)
     let seg = try await seg(a)
     guard let block = seg.blocks.first(where: { $0.id == blockId && !$0.skipped }) else {
       throw VersoError(.validation, "找不到这一段。")
     }
-    failures[articleId]?[blockId] = nil
+    failures[content]?[blockId] = nil
     launch(a, seg, [.block(block)], fastFirst: false, key: key)
   }
 
-  public func stop(_ articleId: Int64) {
-    if current?.articleId == articleId { current?.task?.cancel() }
+  public func stop(_ content: ContentID) {
+    if current?.content == content { current?.task?.cancel() }
   }
 
-  public func clear(_ articleId: Int64) async throws(VersoError) {
-    stop(articleId)
-    try repo.clear(articleId: articleId)
-    failures[articleId] = nil
+  public func clear(_ content: ContentID) async throws(VersoError) {
+    stop(content)
+    try repo.clear(content)
+    failures[content] = nil
   }
 
   /// 测试用：等当前任务结束
@@ -236,7 +253,7 @@ public actor TranslationCoordinator: TranslationService {
   private func launch(_ a: TranslationSource, _ seg: Segmented, _ items: [TranslationItem], fastFirst: Bool, key: String) {
     current?.task?.cancel()
     let s = (try? settings()) ?? Settings()
-    let job = Job(articleId: a.id)
+    let job = Job(a.id)
     job.queue = BatchPlanner.batches(items, fastFirst: fastFirst, maxChars: opts.batchChars, maxItems: opts.batchMaxItems)
     job.holdOthers = fastFirst
     current = job
@@ -262,7 +279,7 @@ public actor TranslationCoordinator: TranslationService {
     await withTaskGroup(of: Void.self) { group in
       for i in 0..<n { group.addTask { await self.workerLoop(ctx, index: i) } }
     }
-    if let fatal = job.fatal { events.emit(.translationFatal(articleId: ctx.article.id, error: fatal)) }
+    if let fatal = job.fatal { events.emit(.translationFatal(ctx.article.id, error: fatal)) }
   }
 
   private func workerLoop(_ ctx: Context, index: Int) async {
@@ -328,7 +345,7 @@ public actor TranslationCoordinator: TranslationService {
         }
         guard let response else { return }  // 迭代被取消
         try repo.logUsage(
-          articleId: ctx.article.id, model: ctx.model, promptTokens: response.usage.promptTokens,
+          articleId: ctx.article.id.articleId, model: ctx.model, promptTokens: response.usage.promptTokens,
           completionTokens: response.usage.completionTokens, at: clock.now())
         result = try parseTranslations(response.content)
         break
@@ -367,35 +384,43 @@ public actor TranslationCoordinator: TranslationService {
     switch it {
     case .title(let title):
       let html = try await worker.restore(text, source: title, links: []).html
-      try repo.saveTitleZh(articleId: ctx.article.id, html: html)
-      events.emit(.titleTranslated(articleId: ctx.article.id, titleZh: html))
+      guard let articleId = ctx.article.id.articleId else { return true }
+      try repo.saveTitleZh(articleId: articleId, html: html)
+      events.emit(.titleTranslated(articleId: articleId, titleZh: html))
     case .block(let b):
       let html = try await worker.restore(text, source: b.source, links: b.links).html
-      try repo.saveBlock(articleId: ctx.article.id, hash: b.hash, html: html, model: ctx.model, at: clock.now())
+      do throws(VersoError) {
+        try repo.saveBlock(ctx.article.id, hash: b.hash, html: html, model: ctx.model, at: clock.now())
+      } catch {
+        // 书翻到一半被删了：停下，别再接着发请求花钱
+        if error.code == .validation { jobs[ctx.token]?.task?.cancel() }
+        throw error
+      }
       jobs[ctx.token]?.holdOthers = false
       failures[ctx.article.id]?[b.id] = nil
-      events.emit(.translationBlock(articleId: ctx.article.id, blockId: b.id, block: BlockView(status: .done, html: html)))
+      events.emit(.translationBlock(ctx.article.id, blockId: b.id, block: BlockView(status: .done, html: html)))
     }
     return true
   }
 
-  private func failBlock(_ articleId: Int64, _ b: SegBlock, _ error: VersoError) {
+  private func failBlock(_ content: ContentID, _ b: SegBlock, _ error: VersoError) {
     var shown = error
     if error.code == .timeout { shown.message = "请求超时" }
-    failures[articleId, default: [:]][b.id] = shown
-    events.emit(.translationBlock(articleId: articleId, blockId: b.id, block: BlockView(status: .failed, error: shown)))
+    failures[content, default: [:]][b.id] = shown
+    events.emit(.translationBlock(content, blockId: b.id, block: BlockView(status: .failed, error: shown)))
   }
 
-  private func updateState(_ articleId: Int64, _ seg: Segmented) {
-    guard let done = try? repo.doneHashes(articleId) else { return }
+  private func updateState(_ content: ContentID, _ seg: Segmented) {
+    // 书的译文状态不存库，view 时现算
+    guard let articleId = content.articleId, let done = try? repo.doneHashes(content) else { return }
     let c = tally(seg, done: done.contains, failed: [:])
     try? repo.setState(articleId: articleId, c.done == 0 ? .none : c.done == c.total ? .done : .partial)
   }
 
-  private func emitStatus(_ articleId: Int64, _ seg: Segmented) {
-    guard let done = try? repo.doneHashes(articleId) else { return }
-    let c = tally(seg, done: done.contains, failed: failures[articleId] ?? [:])
-    events.emit(.translationStatus(articleId: articleId, status: statusOf(articleId, c), counts: c))
+  private func emitStatus(_ content: ContentID, _ seg: Segmented) {
+    guard let done = try? repo.doneHashes(content) else { return }
+    let c = tally(seg, done: done.contains, failed: failures[content] ?? [:])
+    events.emit(.translationStatus(content, status: statusOf(content, c), counts: c))
   }
 
   // MARK: - 列表标题

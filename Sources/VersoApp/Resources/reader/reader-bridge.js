@@ -46,7 +46,21 @@
     }
   })
 
+  /**
+   * 正在读书时是这本书的图片地址开头（verso-reader://app/book/<id>/），读文章时为空。
+   * 书的内容不可信：图片只能取自这本书，其他会去取东西的属性一律去掉。Swift 解析时已经去过一遍，这里不靠它
+   */
+  var bookImages = ''
+  function isBookImage(src) {
+    // 路径里有 .. 的会被浏览器折算到别的地址去
+    return src.indexOf(bookImages) === 0 && !/[?#\\]|\/(?:\.|%2e){1,2}(?:\/|$)/i.test(src)
+  }
+
   DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+    if (bookImages) {
+      ;['srcset', 'poster', 'background', 'xlink:href'].forEach(function (name) { node.removeAttribute(name) })
+      if (node.hasAttribute('src') && !(node.tagName === 'IMG' && isBookImage(node.getAttribute('src')))) node.removeAttribute('src')
+    }
     if (node.tagName === 'A') {
       var href = node.getAttribute('href') || ''
       if (!/^https?:\/\//i.test(href)) node.removeAttribute('href')
@@ -63,6 +77,15 @@
   })
 
   function sanitizeArticle(html) {
+    if (bookImages) {
+      return DOMPurify.sanitize(html, {
+        ADD_ATTR: ['data-block-id', 'data-verso-lead', 'data-verso-anchor', 'referrerpolicy', 'loading', 'target'],
+        FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button', 'label', 'object', 'embed', 'svg', 'video', 'audio', 'source', 'picture', 'link', 'base', 'meta'],
+        ADD_FORBID_CONTENTS: ['button'],
+        FORBID_ATTR: ['style', 'class', 'id'],
+        ALLOWED_URI_REGEXP: /^(?:https?:\/\/|verso-reader:\/\/app\/book\/)/i
+      })
+    }
     return DOMPurify.sanitize(html, {
       ADD_ATTR: ['data-block-id', 'data-verso-lead', 'data-verso-mermaid', 'referrerpolicy', 'loading', 'target'],
       // label：点它里面的文字，浏览器会替用户去点里面的第一个按钮（译文的「重试」）
@@ -2161,6 +2184,11 @@
       if (a) {
         e.preventDefault()
         var href = a.getAttribute('href') || ''
+        // 书内链接（BookLink）：跳到哪、是不是注释由 Swift 判断
+        if (bookImages && href.indexOf('https://verso-book.invalid/') === 0) {
+          post({ type: 'bookLink', url: href, rect: rectOf(a.getBoundingClientRect()) })
+          return
+        }
         if (/^https?:\/\//i.test(href)) post({ type: 'openLink', url: href })
       }
     },
@@ -2173,7 +2201,8 @@
     /**
      * 可选字段（不带 = 关闭，手机端不带）：
      * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash）；restore 上次的位置；
-     * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方
+     * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方；
+     * book = 书的 id：读的是书里的一章，这时 articleId 是章的 id
      */
     loadArticle: function (a) {
       // 换文章前先把上一篇还没报的位置报掉
@@ -2208,6 +2237,7 @@
         selReported = false
         post({ type: 'selectionCleared' })
       }
+      bookImages = a.book != null ? 'verso-reader://app/book/' + Number(a.book) + '/' : ''
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
@@ -2360,6 +2390,22 @@
     /** 滚到某条摘录（居中）并短暂脉冲提示；只有段落锚点时滚到该段。找不到返回 false */
     scrollToHighlight: function (excerptId) {
       return scrollToHighlight(excerptId)
+    },
+
+    /** 书：滚到章内的一处（BookTocEntry.anchor / BookLinkTarget.anchor）。是程序滚动，不算读到这儿。找不到返回 false */
+    scrollToAnchor: function (anchor) {
+      var target = null
+      var all = root.querySelectorAll('[data-verso-anchor]')
+      for (var i = 0; i < all.length && !target; i++) if (all[i].getAttribute('data-verso-anchor') === anchor) target = all[i]
+      if (!target) return false
+      endRestore()
+      // 只看译文时原文藏着：改看它所在的那一段
+      var block = target.closest('[data-block-id]')
+      var rep = (block && representative(block.getAttribute('data-block-id'))) || target
+      var y = Math.max(0, Math.round(rep.getBoundingClientRect().top + scrollTop() - viewTop() - 24))
+      window.scrollTo(0, y)
+      ignorePositionAt(scrollTop())
+      return true
     },
 
     /** 保存摘录后清掉选区（Swift 已自行收起浮层，不再发 selectionCleared） */

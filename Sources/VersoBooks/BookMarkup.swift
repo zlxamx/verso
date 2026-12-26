@@ -1,0 +1,338 @@
+// 书里的一个正文文件（XHTML）：切成记号，去掉不要的部分，算好每处的字数和可以切开的位置；再按白名单写回 HTML。
+
+import Foundation
+import VersoModels
+
+struct BookMarkup: Sendable {
+  let tokens: [MarkupToken]
+  /// 元素 id → 记号下标
+  let ids: [String: Int]
+  /// h1–h3 的记号下标
+  let headings: [Int]
+  /// 最外层块的记号下标（没有目录、没有标题时按长度切用）
+  let blocks: [Int]
+  /// 有 id 的元素和标题：从这里分章时，实际该从哪个记号切开（连着它外面那些还没有内容的壳一起）
+  private let cuts: [Int: Int]
+  /// counts[i] = 前 i 个记号的字数
+  private let counts: [TextCount]
+  private let images: [Int]
+  let title: String
+
+  /// 连内容一起丢掉
+  private static let dropped: Set<String> = [
+    "script", "style", "head", "template", "iframe", "frame", "frameset", "object", "embed", "applet", "noscript", "form", "button", "select",
+    "textarea", "audio", "video", "canvas", "svg", "case", "dialog",
+  ]
+  static let void: Set<String> = ["br", "hr", "img", "wbr", "col", "input", "link", "meta", "area", "base", "source", "track", "param"]
+  private static let blockTags: Set<String> = [
+    "p", "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "aside", "blockquote", "ul", "ol", "dl", "table", "figure", "pre", "li",
+    "dd", "dt", "td", "th", "header", "footer", "main", "nav", "address", "hr",
+  ]
+
+  init(_ data: Data) {
+    let raw = MarkupScanner.scan(TextDecoding.markup(data))
+    var title = "", inTitle = false
+    var kept: [MarkupToken] = []
+    // 丢掉的子树：名字和还没关上的层数
+    var skip: (name: String, depth: Int)?
+    let hasBody = raw.contains { $0.kind == .open && $0.local == "body" }
+    var inBody = !hasBody
+    for t in raw {
+      let name = t.local
+      if t.kind == .open, name == "title" { inTitle = !t.selfClosing } else if t.kind == .close, name == "title" { inTitle = false }
+      if inTitle, t.kind == .text { title += t.text }
+      if name == "body", t.kind != .text {
+        // 不靠 </body> 收尾：有的书后面还有内容
+        inBody = true
+        inTitle = false
+        skip = nil
+        if t.kind == .open, let id = t.attrs["id"] {
+          kept.append(MarkupToken(kind: .open, name: "a", attrs: ["id": id]))
+          kept.append(MarkupToken(kind: .close, name: "a"))
+        }
+        continue
+      }
+      guard inBody, !inTitle, name != "title", name != "html" else { continue }
+      if let s = skip {
+        if name == s.name, !t.selfClosing {
+          let depth = s.depth + (t.kind == .open ? 1 : t.kind == .close ? -1 : 0)
+          skip = depth == 0 ? nil : (s.name, depth)
+        }
+        // 封面和插图常写成 <svg><image xlink:href="…"/></svg>
+        if s.name == "svg", t.kind == .open, name == "image", let src = t.attrs["xlink:href"] ?? t.attrs["href"] {
+          kept.append(MarkupToken(kind: .open, name: "img", attrs: ["src": src], selfClosing: true))
+        }
+        continue
+      }
+      if t.kind == .open, Self.dropped.contains(name) {
+        if !t.selfClosing { skip = (name, 1) }
+        continue
+      }
+      var t = t
+      t.name = name
+      kept.append(t)
+    }
+
+    var ids: [String: Int] = [:], headings: [Int] = [], blocks: [Int] = [], cuts: [Int: Int] = [:]
+    var counts: [TextCount] = [TextCount()], images = [0]
+    counts.reserveCapacity(kept.count + 1)
+    images.reserveCapacity(kept.count + 1)
+    // 开着的元素和它里面有没有内容；有内容的一定在外层，没有的都在顶上
+    var stack: [(at: Int, name: String, filled: Bool)] = []
+    func fill() {
+      var k = stack.count - 1
+      while k >= 0, !stack[k].filled {
+        stack[k].filled = true
+        k -= 1
+      }
+    }
+    for (i, t) in kept.enumerated() {
+      var c = counts[i], im = images[i]
+      switch t.kind {
+      case .text:
+        let add = TextCount(t.text)
+        if add.chars > 0 {
+          c = c + add
+          fill()
+        }
+      case .open:
+        if t.name == "p", stack.last?.name == "p" { stack.removeLast() }
+        let id = Self.id(t)
+        let heading = ["h1", "h2", "h3"].contains(t.name)
+        if id != nil || heading {
+          var k = stack.count
+          while k > 0, !stack[k - 1].filled { k -= 1 }
+          cuts[i] = k < stack.count ? stack[k].at : i
+        }
+        if let id, ids[id] == nil { ids[id] = i }
+        if heading { headings.append(i) }
+        if Self.blockTags.contains(t.name), !stack.contains(where: { $0.name != "div" && $0.name != "section" && $0.name != "article" }) {
+          blocks.append(i)
+        }
+        if t.name == "img" {
+          im += 1
+          fill()
+        }
+        // 层数有上限：故意套几万层的文件不拖慢上面几处往回找
+        if !t.selfClosing, !Self.void.contains(t.name), stack.count < 256 { stack.append((i, t.name, false)) }
+      case .close:
+        if let k = stack.lastIndex(where: { $0.name == t.name }) { stack.removeSubrange(k...) }
+      }
+      counts.append(c)
+      images.append(im)
+    }
+    tokens = kept
+    self.ids = ids
+    self.headings = headings
+    self.blocks = blocks
+    self.cuts = cuts
+    self.counts = counts
+    self.images = images
+    self.title = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  }
+
+  static func id(_ t: MarkupToken) -> String? {
+    let id = t.attrs["id"] ?? t.attrs["xml:id"] ?? (t.name == "a" ? t.attrs["name"] : nil)
+    return id?.isEmpty == true ? nil : id
+  }
+
+  func cut(_ token: Int) -> Int { cuts[token] ?? token }
+
+  func count(_ r: Range<Int>) -> TextCount { counts[r.upperBound] - counts[r.lowerBound] }
+  func hasContent(_ r: Range<Int>) -> Bool {
+    counts[r.upperBound].chars > counts[r.lowerBound].chars || images[r.upperBound] > images[r.lowerBound]
+  }
+
+  /// 元素从开始到结束的记号范围（含两端）
+  func element(_ open: Int) -> Range<Int> {
+    let t = tokens[open]
+    if t.selfClosing || Self.void.contains(t.name) { return open..<open + 1 }
+    var depth = 0
+    for i in open..<tokens.count where tokens[i].name == t.name && !tokens[i].selfClosing {
+      if tokens[i].kind == .open { depth += 1 } else if tokens[i].kind == .close { depth -= 1 }
+      if depth == 0 { return open..<i + 1 }
+    }
+    return open..<tokens.count
+  }
+
+  /// 标题的文字。标题没关上的书也只看后面一小段
+  func heading(_ open: Int) -> String {
+    let end = tokens[open...].prefix(60).firstIndex { $0.kind == .close && $0.name == tokens[open].name } ?? min(tokens.count, open + 2)
+    return text(open..<end)
+  }
+
+  /// 范围里开头的文字，最多 limit 个字符，空白折叠
+  func text(_ r: Range<Int>, limit: Int = 200) -> String {
+    var out = ""
+    for t in tokens[r] {
+      if t.kind == .text { out += t.text } else if Self.blockTags.contains(t.name) || t.name == "br" { out += " " }
+      if out.count > limit * 2 { break }
+    }
+    return String(out.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(limit))
+  }
+
+  /// 注释所在的那一块：目标是行内元素（回跳用的 <a id>）时，往外找到段落或列表项
+  func noteBlock(_ target: Int) -> Range<Int> {
+    let inline: Set<String> = ["a", "span", "sup", "sub", "em", "i", "b", "strong", "small", "img", "br", "dt"]
+    var open = target
+    if inline.contains(tokens[target].name) {
+      var stack: [Int] = []
+      for (i, t) in tokens[..<target].enumerated() {
+        if t.kind == .open, !t.selfClosing, !Self.void.contains(t.name) {
+          stack.append(i)
+        } else if t.kind == .close, let k = stack.suffix(256).lastIndex(where: { tokens[$0].name == t.name }) {
+          stack.removeSubrange(k...)
+        }
+      }
+      if let block = stack.last(where: { Self.blockTags.contains(tokens[$0].name) }) { open = block }
+    }
+    var r = element(open)
+    // 只有「[1]」、内容在下一段的写法：带上下一块
+    if count(r).chars <= 4, let next = tokens[r.upperBound...].firstIndex(where: { $0.kind == .open && Self.blockTags.contains($0.name) }) {
+      r = r.lowerBound..<element(next).upperBound
+    }
+    return r
+  }
+
+  // MARK: - 写回 HTML
+
+  struct Context {
+    /// 这个文件是 spine 里的第几个
+    var file: Int
+    var path: String
+    /// 包里的路径 → 图片地址；不是书里的图片返回 nil
+    var image: (String) -> String?
+    /// 包里的路径 → spine 序号
+    var spine: (String) -> Int?
+  }
+
+  private static let allowed: Set<String> = [
+    "p", "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "aside", "header", "footer", "main", "nav", "figure", "figcaption",
+    "blockquote", "pre", "code", "em", "strong", "b", "i", "u", "s", "del", "ins", "sub", "sup", "small", "mark", "br", "hr", "wbr", "ul", "ol",
+    "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "a", "img", "ruby", "rt", "rp", "rb", "cite", "q",
+    "abbr", "dfn", "kbd", "samp", "var", "time", "address",
+    // 公式
+    "math", "mrow", "mi", "mo", "mn", "ms", "mtext", "mspace", "msup", "msub", "msubsup", "mfrac", "msqrt", "mroot", "mover", "munder",
+    "munderover", "mtable", "mtr", "mtd", "mfenced", "mstyle", "mpadded", "mphantom", "menclose", "mmultiscripts", "mprescripts",
+  ]
+  private static let implicitEnd: Set<String> = ["p", "li", "dt", "dd", "tr", "td", "th"]
+  /// 输出最多套这么多层，免得后面的 DOM 解析递归到栈溢出
+  private static let maxDepth = 100
+
+  /// 写出 [range] 这一段，外面还开着的元素补上，结尾关好
+  func html(_ range: Range<Int>, _ ctx: Context) -> String {
+    var out = ""
+    // out 里开着的元素；name 为空 = 没写出去（不认识的标签、太深）
+    var stack: [(source: String, name: String)] = []
+    var depth = 0
+    var i = 0
+    var started = range.lowerBound == 0
+    while i < range.upperBound {
+      let t = tokens[i]
+      if !started, i == range.lowerBound {
+        started = true
+        // 上一章留下来还开着的壳
+        for e in stack where !e.name.isEmpty { out += "<\(e.name)>" }
+      }
+      switch t.kind {
+      case .text:
+        if started { out += MarkupScanner.escape(t.text) }
+      case .open:
+        if Self.implicitEnd.contains(t.name), let last = stack.last, last.source == t.name { close(&out, &stack, &depth, started) }
+        let isVoid = Self.void.contains(t.name)
+        if isVoid {
+          if started { out += voidTag(t, ctx) }
+          break
+        }
+        let written = depth < Self.maxDepth ? tag(t, i, ctx) : nil
+        if started, let written { out += written.open }
+        if t.selfClosing {
+          if started, let written { out += "</\(written.name)>" }
+        } else {
+          stack.append((t.name, written?.name ?? ""))
+          if written != nil { depth += 1 }
+        }
+      case .close:
+        if stack.suffix(256).contains(where: { $0.source == t.name }) {
+          while let last = stack.last {
+            close(&out, &stack, &depth, started)
+            if last.source == t.name { break }
+          }
+        }
+      }
+      i += 1
+    }
+    while !stack.isEmpty { close(&out, &stack, &depth, started) }
+    return out
+  }
+
+  private func close(_ out: inout String, _ stack: inout [(source: String, name: String)], _ depth: inout Int, _ started: Bool) {
+    let e = stack.removeLast()
+    guard !e.name.isEmpty else { return }
+    depth -= 1
+    if started { out += "</\(e.name)>" }
+  }
+
+  private func anchor(_ t: MarkupToken, _ ctx: Context) -> String {
+    Self.id(t).map { " data-verso-anchor=\"\(MarkupScanner.escape(BookLink.anchor(file: ctx.file, $0), attribute: true))\"" } ?? ""
+  }
+
+  private func voidTag(_ t: MarkupToken, _ ctx: Context) -> String {
+    switch t.name {
+    case "br", "hr", "wbr": return "<\(t.name)\(anchor(t, ctx))>"
+    case "img":
+      guard let src = t.attrs["src"], let (path, _) = BookPath.resolve(src, from: ctx.path), let url = ctx.image(path) else { return "" }
+      var out = "<img src=\"\(MarkupScanner.escape(url, attribute: true))\"\(anchor(t, ctx))"
+      for k in ["alt", "title"] { if let v = t.attrs[k], !v.isEmpty { out += " \(k)=\"\(MarkupScanner.escape(v, attribute: true))\"" } }
+      return out + ">"
+    default: return ""
+    }
+  }
+
+  /// nil = 这个标签不写，里面的内容照写
+  private func tag(_ t: MarkupToken, _ at: Int, _ ctx: Context) -> (name: String, open: String)? {
+    let id = anchor(t, ctx)
+    guard Self.allowed.contains(t.name) else { return id.isEmpty ? nil : ("span", "<span\(id)>") }
+    var attrs = id
+    if t.name == "a", let href = t.attrs["href"], let url = link(href, t, at, ctx) {
+      attrs += " href=\"\(MarkupScanner.escape(url, attribute: true))\""
+    }
+    let numbers: [String] = t.name == "td" || t.name == "th" ? ["colspan", "rowspan"] : t.name == "ol" ? ["start"] : t.name == "li" ? ["value"] : []
+    for k in numbers { if let v = t.attrs[k].flatMap({ Int($0) }), (0...10_000).contains(v) { attrs += " \(k)=\"\(v)\"" } }
+    if let lang = t.attrs["xml:lang"] ?? t.attrs["lang"], lang.count < 36, lang.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }), !lang.isEmpty {
+      attrs += " lang=\"\(lang)\""
+    }
+    return (t.name, "<\(t.name)\(attrs)>")
+  }
+
+  private func link(_ href: String, _ t: MarkupToken, _ at: Int, _ ctx: Context) -> String? {
+    if let (path, fragment) = BookPath.resolve(href, from: ctx.path) {
+      guard let file = ctx.spine(path) else { return nil }
+      return BookLink(file: file, fragment: fragment, isNote: fragment != nil && isNoteRef(t, at)).url
+    }
+    let lower = href.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    // 书里自己写的 verso-book.invalid 不能冒充书内链接
+    guard lower.hasPrefix("http://") || lower.hasPrefix("https://"), BookLink(url: lower) == nil else { return nil }
+    return href.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// 注释号：书里标明的，或者长得像（[1]、①、*），并且不在一段的开头（开头的是注释里的回跳链接）
+  private func isNoteRef(_ t: MarkupToken, _ at: Int) -> Bool {
+    let type = (t.attrs["epub:type"] ?? "") + " " + (t.attrs["role"] ?? "")
+    if type.contains("noteref") { return true }
+    if type.contains("backlink") { return false }
+    var k = at - 1
+    var leads = true
+    while k >= 0, k > at - 50, leads {
+      let p = tokens[k]
+      if p.kind == .text { leads = !p.text.contains { !$0.isWhitespace } } else if Self.blockTags.contains(p.name) { break }
+      k -= 1
+    }
+    guard !leads else { return false }
+    let cls = (t.attrs["class"] ?? "").lowercased()
+    if cls.contains("footnote") || cls.contains("noteref") { return true }
+    let end = tokens[at..<min(tokens.count, at + 12)].firstIndex { $0.kind == .close && $0.name == "a" } ?? at
+    let inner = text(at..<end, limit: 12)
+    return inner.wholeMatch(of: /[\[(（【〔]?(注|註)?\s?([0-9]{1,4}|[①-⑳㉑-㉟㊱-㊿]|[*＊†‡]{1,3})[\])）】〕]?/) != nil
+  }
+}

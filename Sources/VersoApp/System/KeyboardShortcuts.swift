@@ -33,7 +33,7 @@ final class KeyboardShortcuts {
   /// 返回 true = 已处理（吞掉这个按键）
   private func handle(_ e: NSEvent) -> Bool {
     guard let app, let window = e.window, window === mainWindow, window.attachedSheet == nil else { return false }
-    if noteCommand(e, app, in: window) { return true }
+    if noteCommand(e, app, in: window) || sideCommand(e, app) { return true }
     let mods = e.modifierFlags.intersection([.command, .control, .option])
     guard mods.isEmpty else { return false }
     if app.image != nil {
@@ -69,6 +69,17 @@ final class KeyboardShortcuts {
     return true
   }
 
+  /// ⌘1 订阅、⌘2 书架：两边都有内容才有得切；各自停在原处
+  private func sideCommand(_ e: NSEvent, _ app: AppStore) -> Bool {
+    guard e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, app.hasBooks, app.hasSubscriptions else { return false }
+    switch e.charactersIgnoringModifiers {
+    case "1": app.showSubscriptions()
+    case "2": app.showShelf()
+    default: return false
+    }
+    return true
+  }
+
   /// 焦点在文本输入（NSTextView 是输入框的字段编辑器，含输入法组字）时不拦截
   private func isTyping(in window: NSWindow) -> Bool {
     let r = window.firstResponder
@@ -76,8 +87,8 @@ final class KeyboardShortcuts {
   }
 
   private func dispatch(_ e: NSEvent, _ app: AppStore) -> Bool {
-    // 笔记页没有文章列表和正文：只留收起侧栏
-    if app.selection == .notes {
+    // 笔记页、书架没有文章列表和正文：只留收起侧栏
+    if app.selection.scope == nil {
       guard app.settings.shortcutKey(.toggleSidebar) == e.charactersIgnoringModifiers?.lowercased() else { return false }
       app.toggleSidebar()
       return true

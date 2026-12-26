@@ -1,4 +1,4 @@
-// 侧栏（路线 A）：52pt 无边框顶栏 + 全部/未读/星标 + 紧凑可折叠订阅树 + 底部常驻设置入口。
+// 侧栏（路线 A）：52pt 无边框顶栏 + 全部/未读/星标 + 书架（有书才有）+ 紧凑可折叠订阅树 + 底部常驻设置入口。
 // 数据来自 AppStore（observeTree + CountsService.observe），写操作后不手动刷新。
 
 import SwiftUI
@@ -20,16 +20,14 @@ struct SidebarView: View {
     .background(VersoPalette.side(isDark))
     .modifier(SidebarDialogs(app: app))
     .accessibilityElement(children: .contain)
-    .accessibilityLabel("订阅")
+    .accessibilityLabel(app.hasBooks ? "侧栏" : "订阅")
   }
 
-  /// 52pt 顶栏：左侧留给窗口交通灯，右侧放「添加订阅」「设置」「收起侧栏」
+  /// 52pt 顶栏：左侧留给窗口交通灯，右侧放「添加」「设置」「收起侧栏」
   private var topBar: some View {
     HStack(spacing: 2) {
       Spacer()
-      VersoIconButton(systemImage: "plus", helpText: "添加订阅（⌘N）") {
-        app.showAddFeed = true
-      }
+      SidebarAddMenu(app: app)
       TopBarSettingsButton()
       VersoIconButton(systemImage: "sidebar.left", helpText: "收起侧栏" + app.settings.shortcutHint(.toggleSidebar)) {
         app.toggleSidebar()
@@ -43,9 +41,11 @@ struct SidebarView: View {
 
   private var smartSection: some View {
     VStack(spacing: 1) {
-      SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
-      SmartRow(app: app, item: .unread, title: "未读", icon: "record.circle", count: app.counts.unread)
-      SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
+      if app.showsSubscriptions {
+        SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
+        SmartRow(app: app, item: .unread, title: "未读", icon: "record.circle", count: app.counts.unread)
+        SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
+      }
       SmartRow(app: app, item: .notes, title: "笔记", icon: "note.text", count: nil)
     }
     .padding(.horizontal, 8)
@@ -55,15 +55,14 @@ struct SidebarView: View {
   private var subscriptionsTree: some View {
     ScrollView(.vertical) {
       LazyVStack(alignment: .leading, spacing: 2) {
-        SubscriptionsHeader(app: app)
-        if app.creatingFolder {
-          NewFolderField(app: app)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-        }
-        if app.treeLoaded && app.tree.feeds.isEmpty && app.tree.folders.isEmpty {
-          sidebarEmptyState
-        } else {
+        if app.hasBooks { ShelfSection(app: app) }
+        if app.showsSubscriptions {
+          SubscriptionsHeader(app: app)
+          if app.creatingFolder {
+            NewFolderField(app: app)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 2)
+          }
           ForEach(app.sidebarFolders) { FolderSection(app: app, folder: $0) }
           ForEach(app.looseFeeds) { FeedRow(app: app, feed: $0, indented: false) }
         }
@@ -73,28 +72,6 @@ struct SidebarView: View {
       .background(OverlayScrollEnforcer())
     }
     .frame(maxHeight: .infinity)
-  }
-
-  private var sidebarEmptyState: some View {
-    VStack(spacing: 10) {
-      Text("还没有订阅。添加一个网站，或者导入其他阅读器的 OPML。")
-        .font(.system(size: 12.5))
-        .foregroundStyle(VersoPalette.faint(isDark))
-        .multilineTextAlignment(.center)
-      Button {
-        app.showAddFeed = true
-      } label: {
-        Label("添加订阅", systemImage: "plus")
-      }
-      .buttonStyle(.verso(.primary, size: .sm))
-      Button("导入 OPML") {
-        app.importOPML()
-      }
-      .buttonStyle(.verso(.secondary, size: .sm))
-    }
-    .frame(maxWidth: .infinity)
-    .padding(.horizontal, 12)
-    .padding(.top, 24)
   }
 }
 

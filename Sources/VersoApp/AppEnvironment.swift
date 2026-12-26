@@ -2,6 +2,7 @@
 // 开发期只打开 VERSO_DB 指向的库副本（make dev / make smoke 指向 .local/），绝不碰正在使用的库。
 
 import Foundation
+import VersoBooks
 import VersoDOM
 import VersoFeeds
 import VersoModels
@@ -16,6 +17,8 @@ final class AppEnvironment {
   /// 笔记与卡片库（N1-01）；界面在 N1-03 / N1-04 接入
   let notes: LiveNoteService?
   let positions: LiveReadingProgressService?
+  /// 电子书；原文件副本在数据目录的 books/
+  let books: LiveBookService?
   let events = LocalEventBus()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
   let readerWorker: DOMWorker?
@@ -45,6 +48,8 @@ final class AppEnvironment {
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
     positions = db.map { LiveReadingProgressService($0) }
+    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir, trash: Self.bookTrash) } }
+    self.books = books
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
@@ -68,7 +73,7 @@ final class AppEnvironment {
         return s
       }
       // 翻译和阅读页切段共用一个 DOMWorker（切段缓存在 TranslationCoordinator 里）
-      translation = TranslationCoordinator(db: db, worker: readerWorker, client: DeepSeekClient(), secrets: secrets, settings: read, events: events)
+      translation = TranslationCoordinator(db: db, worker: readerWorker, client: DeepSeekClient(), secrets: secrets, settings: read, events: events, chapters: books)
       usage = LiveUsageService(db: db, settings: read)
     } else {
       kit = nil
@@ -80,6 +85,19 @@ final class AppEnvironment {
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
     Log.info("启动：版本 \(AppInfo.version) db=\(location?.dbPath ?? "-") \(startupError ?? "")")
     Log.info(String(format: "启动：进程启动后 %.0f ms 装配完成", msSinceProcessStart()))
+  }
+
+  /// VERSO_TRASH_DIR（make smoke-shelf）：删书时移到这里，不往用户的废纸篓里放测试文件
+  private static var bookTrash: LiveBookService.Trash {
+    guard let dir = ProcessInfo.processInfo.environment["VERSO_TRASH_DIR"] else { return LiveBookService.moveToTrash }
+    return { try FileManager.default.moveItem(at: $0, to: URL(filePath: dir).appending(path: "\(UUID().uuidString.prefix(8))-\($0.lastPathComponent)")) }
+  }
+
+  /// 记「上次停在书架还是订阅」的地方。没打开库时不记；自查时不读写平时的（make smoke-shelf 用单独的一份）
+  var sideDefaults: UserDefaults? {
+    guard kit != nil else { return nil }
+    if smokePath == nil { return .standard }
+    return ProcessInfo.processInfo.environment["VERSO_SMOKE_SHELF"].flatMap { _ in UserDefaults(suiteName: "local.verso.reader.smoke-shelf") }
   }
 
   /// 今天还没备份过就备份一份（后台执行）；失败时抛出，由界面提示
@@ -120,6 +138,9 @@ struct DataLocation {
   var backupDir: String? {
     backupFirst ? URL(filePath: dbPath).deletingLastPathComponent().appending(path: "backups").path : nil
   }
+
+  /// 书的原文件副本和封面。每天的备份只备份库，不含它
+  var booksDir: URL { URL(filePath: dbPath).deletingLastPathComponent().appending(path: "books") }
 
   static let realDir = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso")
   static var isRelease: Bool { Bundle.main.bundleIdentifier == "local.verso.reader" }

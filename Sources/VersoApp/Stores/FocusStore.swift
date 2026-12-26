@@ -35,7 +35,7 @@ final class FocusStore {
   func toggle() { isActive ? exit() : enter() }
 
   func enter() {
-    guard !isActive, let app, app.selection != .notes else { return }
+    guard !isActive, let app, app.selection.scope != nil else { return }
     let reader = app.reader
     guard reader.article != nil || reader.loadingId != nil else { return app.show(Self.needArticle) }
     if app.toast?.message == Self.needArticle { app.dismissToast() }

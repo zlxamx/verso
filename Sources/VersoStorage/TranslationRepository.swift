@@ -4,12 +4,28 @@
 public import VersoModels
 import GRDB
 
-/// 翻译要用的文章字段（正文优先取冷表 article_bodies）
+/// 翻译要用的字段。文章的正文优先取冷表 article_bodies；书里的一章由 VersoBooks 解析好再给
 public struct TranslationSource: Sendable {
-  public var id: Int64
+  public var id: ContentID
   public var title: String
   public var contentHtml: String
   public var titleZh: String?
+  public init(id: ContentID, title: String, contentHtml: String, titleZh: String?) {
+    self.id = id
+    self.title = title
+    self.contentHtml = contentHtml
+    self.titleZh = titleZh
+  }
+}
+
+extension ContentID {
+  /// 译文存在哪张表、按哪一列找。两张表的其余列相同
+  fileprivate var cache: (table: String, column: String, id: Int64) {
+    switch self {
+    case .article(let id): ("translations", "article_id", id)
+    case .chapter(let id): ("chapter_translations", "chapter_id", id)
+    }
+  }
 }
 
 /// usage_log 的一行（计价用）
@@ -42,34 +58,41 @@ public struct TranslationRepository: Sendable {
       }
     }
     guard let row else { throw VersoError(.validation, "找不到这篇文章。", detail: "article id=\(id)") }
-    return TranslationSource(id: id, title: row["title"], contentHtml: row["content_html"], titleZh: row["title_zh"])
+    return TranslationSource(id: .article(id), title: row["title"], contentHtml: row["content_html"], titleZh: row["title_zh"])
   }
 
   /// para_hash → translated_html
-  public func doneMap(_ articleId: Int64) throws(VersoError) -> [String: String] {
-    try wrap("读取译文") {
+  public func doneMap(_ content: ContentID) throws(VersoError) -> [String: String] {
+    let c = content.cache
+    return try wrap("读取译文") {
       try db.writer.read { db in
-        let rows = try Row.fetchAll(db, sql: "SELECT para_hash, translated_html FROM translations WHERE article_id = ?", arguments: [articleId])
+        let rows = try Row.fetchAll(db, sql: "SELECT para_hash, translated_html FROM \(c.table) WHERE \(c.column) = ?", arguments: [c.id])
         return Dictionary(rows.map { ($0["para_hash"] as String, $0["translated_html"] as String) }, uniquingKeysWith: { a, _ in a })
       }
     }
   }
 
   /// 只读主键里的 para_hash，高频计数用
-  public func doneHashes(_ articleId: Int64) throws(VersoError) -> Set<String> {
-    try wrap("读取译文") {
-      Set(try db.writer.read { try String.fetchAll($0, sql: "SELECT para_hash FROM translations WHERE article_id = ?", arguments: [articleId]) })
+  public func doneHashes(_ content: ContentID) throws(VersoError) -> Set<String> {
+    let c = content.cache
+    return try wrap("读取译文") {
+      Set(try db.writer.read { try String.fetchAll($0, sql: "SELECT para_hash FROM \(c.table) WHERE \(c.column) = ?", arguments: [c.id]) })
     }
   }
 
-  public func saveBlock(articleId: Int64, hash: String, html: String, model: String, at: EpochMillis) throws(VersoError) {
+  /// 章已经不在（翻译途中把书删了）→ VALIDATION
+  public func saveBlock(_ content: ContentID, hash: String, html: String, model: String, at: EpochMillis) throws(VersoError) {
+    let c = content.cache
     try wrap("保存译文") {
-      try db.writer.write {
-        try $0.execute(
+      try db.writer.write { db in
+        if let id = content.chapterId, try Int64.fetchOne(db, sql: "SELECT id FROM book_chapters WHERE id = ?", arguments: [id]) == nil {
+          throw BookRepository.chapterNotFound(id)
+        }
+        try db.execute(
           sql: """
-            INSERT INTO translations (article_id, para_hash, translated_html, model, created_at) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(article_id, para_hash) DO UPDATE SET translated_html = excluded.translated_html, model = excluded.model, created_at = excluded.created_at
-            """, arguments: [articleId, hash, html, model, at])
+            INSERT INTO \(c.table) (\(c.column), para_hash, translated_html, model, created_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(\(c.column), para_hash) DO UPDATE SET translated_html = excluded.translated_html, model = excluded.model, created_at = excluded.created_at
+            """, arguments: [c.id, hash, html, model, at])
       }
     }
   }
@@ -88,12 +111,15 @@ public struct TranslationRepository: Sendable {
     }
   }
 
-  /// 删除全部译文和 title_zh，状态回到 none
-  public func clear(articleId: Int64) throws(VersoError) {
+  /// 删除全部译文；文章连同 title_zh，状态回到 none
+  public func clear(_ content: ContentID) throws(VersoError) {
+    let c = content.cache
     try wrap("清除译文") {
       try db.writer.write {
-        try $0.execute(sql: "DELETE FROM translations WHERE article_id = ?", arguments: [articleId])
-        try $0.execute(sql: "UPDATE articles SET title_zh = NULL, translation_state = 'none' WHERE id = ?", arguments: [articleId])
+        try $0.execute(sql: "DELETE FROM \(c.table) WHERE \(c.column) = ?", arguments: [c.id])
+        if let articleId = content.articleId {
+          try $0.execute(sql: "UPDATE articles SET title_zh = NULL, translation_state = 'none' WHERE id = ?", arguments: [articleId])
+        }
       }
     }
   }
@@ -110,7 +136,7 @@ public struct TranslationRepository: Sendable {
     }
   }
 
-  /// articleId 为 nil = 列表标题批量翻译
+  /// articleId 为 nil = 列表标题批量翻译，或书里的一章
   public func logUsage(articleId: Int64?, model: String, promptTokens: Int, completionTokens: Int, at: EpochMillis) throws(VersoError) {
     try wrap("记录用量") {
       try db.writer.write {
