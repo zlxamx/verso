@@ -703,6 +703,21 @@
     return null
   }
 
+  /** 书：从一章中间开始翻译时，上面的译文插进来不推走正在读的那段。文章不管，和原来一样 */
+  var readingHold = null
+  function keepReading(change) {
+    var y = scrollTop()
+    // 没滚动过就一直对着最初那个位置：滚动只能停在整像素上，每次重新量会越差越多
+    if (!readingHold || Math.abs(readingHold.y - y) > 1) readingHold = bookImages && !posTarget && y > 0 ? topAnchor() : null
+    change()
+    var rep = readingHold && representative(readingHold.id)
+    if (!rep) return
+    window.scrollBy(0, rep.getBoundingClientRect().top - readingHold.top)
+    readingHold.y = scrollTop()
+    // 不是用户滚的，不算读到这儿
+    posBaseY += readingHold.y - y
+  }
+
   function setModeClass(mode) {
     currentMode = mode || 'bilingual'
     // 头部也跟着切：只看原文时不显示标题译文，只看译文时标题换成译文
@@ -2331,6 +2346,7 @@
         selReported = false
         post({ type: 'selectionCleared' })
       }
+      readingHold = null
       bookImages = a.book != null ? 'verso-reader://app/book/' + Number(a.book) + '/' : ''
       document.documentElement.classList.toggle('verso-book', !!bookImages)
       renderHeader(a.header)
@@ -2377,7 +2393,10 @@
     applyBlock: function (id, block, isRunning) {
       running = !!isRunning
       blocks[id] = block
-      apply(id, block)
+      var at = bookImages && blockEl(id)
+      // 只有在视口上面的才会推动正文
+      if (at && at.getBoundingClientRect().top < viewTop()) keepReading(function () { apply(id, block) })
+      else apply(id, block)
       var targetEl = blockEl(id)
       if (targetEl && /^H[1-3]$/.test(targetEl.tagName)) buildToc()
     },
@@ -2385,11 +2404,13 @@
     /** 开始翻译时给所有待翻段落显示骨架，停止时清掉 */
     setRunning: function (isRunning) {
       running = !!isRunning
-      var els = root.querySelectorAll('[data-block-id]')
-      for (var i = 0; i < els.length; i++) {
-        var id = els[i].getAttribute('data-block-id')
-        apply(id, blocks[id])
-      }
+      keepReading(function () {
+        var els = root.querySelectorAll('[data-block-id]')
+        for (var i = 0; i < els.length; i++) {
+          var id = els[i].getAttribute('data-block-id')
+          apply(id, blocks[id])
+        }
+      })
     },
 
     /** 标题译文到了（S3 起）：只重画头部，不动正文 */

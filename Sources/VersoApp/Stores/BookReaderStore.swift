@@ -524,6 +524,12 @@ final class BookReaderStore {
     return rows.first { $0.chapterId == c.id } ?? rows.last { $0.chapterIndex < c.index }
   }
 
+  /// 这一章之前的算读过。书末注释排在最后，翻看它时仍按正文读到的地方算
+  var tocReadBefore: Int {
+    guard let c = chapter else { return 0 }
+    return c.linear ? currentTocRow?.chapterIndex ?? 0 : book?.position?.chapterIndex ?? 0
+  }
+
   func toggleToc() { tocOpen ? closeToc() : openToc() }
 
   private func openToc() {
@@ -555,7 +561,9 @@ final class BookReaderStore {
   }
 
   func openToc(_ row: BookTocRow) {
-    jump(to: row.chapterId, row.anchor.map(Place.anchor) ?? .start, commit: true)
+    // 书末注释不算读到那儿
+    let linear = outline?.chapter(row.chapterId)?.linear ?? true
+    jump(to: row.chapterId, row.anchor.map(Place.anchor) ?? .start, commit: linear)
   }
 
   // MARK: - 注释和书内链接

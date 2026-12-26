@@ -232,7 +232,12 @@ final class AppStore {
       notes.activate()
     } else if item != .shelf {
       lastArticleScope = item
-      if back { list.mergeNewArticles() } else { list.reload() }
+      if back {
+        list.keepScroll()
+        list.mergeNewArticles()
+      } else {
+        list.reload()
+      }
     }
   }
 

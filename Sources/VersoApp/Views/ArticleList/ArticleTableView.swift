@@ -18,6 +18,10 @@ struct ArticleTableView: NSViewRepresentable {
   var onVisible: ([Int64]) -> Void = { _ in }
   /// 列表是否滚动离开顶部（用于显隐 52pt 顶栏底部分隔线）
   var onScrolled: (Bool) -> Void = { _ in }
+  /// 最上面一行和它的顶边离视口顶边多远：去书架再回来时滚回那里
+  var onTopRow: (Int64, CGFloat) -> Void = { _, _ in }
+  /// 刚从书架回来、表格重建时滚到哪；平时 nil
+  var returnTop: () -> (id: Int64, offset: CGFloat)? = { nil }
   let menu: (ArticleRowModel) -> [ContextMenuItem]
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -108,9 +112,10 @@ struct ArticleTableView: NSViewRepresentable {
         table.reloadData()
         if modeChanged { scrollToSelection(center: true) } else { table.scroll(.zero) }
         let gen = generation
+        let back = force ? p.returnTop() : nil
         table.layoutSubtreeIfNeeded()
         DispatchQueue.main.async { [weak self] in
-          self?.revealSelection()
+          if let back, let i = self?.rows.firstIndex(where: { $0.id == back.id }) { self?.scroll(toRow: i, offset: back.offset) } else { self?.revealSelection() }
           p.onRendered(gen)
         }
       } else if old.map(\.id) == rows.map(\.id) {
@@ -184,9 +189,15 @@ struct ArticleTableView: NSViewRepresentable {
       syncingSelection = false
       table.layoutSubtreeIfNeeded()
       guard !atTop, first < rows.count else { return }
-      // 上面的行还没重新量过，按估高先滚过去，排好版再对一次
+      self.scroll(toRow: first, offset: offset)
+    }
+
+    /// 这一行的顶边离视口顶边 offset。上面的行还没量过，按估高先滚过去，排好版再对一次
+    private func scroll(toRow row: Int, offset: CGFloat) {
+      guard let table, let scroll = table.enclosingScrollView else { return }
+      let clip = scroll.contentView
       for _ in 0..<2 {
-        clip.scroll(to: NSPoint(x: 0, y: max(0, table.rect(ofRow: first).minY - offset)))
+        clip.scroll(to: NSPoint(x: 0, y: max(0, table.rect(ofRow: row).minY - offset)))
         scroll.reflectScrolledClipView(clip)
         table.layoutSubtreeIfNeeded()
       }
@@ -321,6 +332,9 @@ struct ArticleTableView: NSViewRepresentable {
       }
       guard !rows.isEmpty else { return }
       let visible = table.rows(in: scroll.contentView.bounds)
+      if scroll.window != nil, visible.length > 0, visible.location < rows.count {
+        parent.onTopRow(rows[visible.location].id, table.rect(ofRow: visible.location).minY - scroll.contentView.bounds.minY)
+      }
       if visible.location + visible.length >= rows.count - 10 {
         let onLoadMore = parent.onLoadMore
         DispatchQueue.main.async { onLoadMore() }

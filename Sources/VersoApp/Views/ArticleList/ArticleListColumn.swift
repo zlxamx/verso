@@ -147,6 +147,8 @@ struct ArticleListColumn: View {
       onScrolled: { isScrolled in
         if scrolled != isScrolled { scrolled = isScrolled }
       },
+      onTopRow: { list.topRow = ($0, $1) },
+      returnTop: list.takeReturnTop,
       menu: { ArticleMenu.items(app: app, row: $0) })
   }
 

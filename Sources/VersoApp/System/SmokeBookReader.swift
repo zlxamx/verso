@@ -45,29 +45,29 @@ enum SmokeBookReader {
 
   private static func reader(_ app: AppStore) -> BookReaderStore { app.bookReader! }
 
-  private static func shown(_ app: AppStore, _ id: Int64) async {
+  static func shown(_ app: AppStore, _ id: Int64) async {
     await Smoke.waitUntil { app.bookReader.map { $0.chapter?.id == id && !$0.loading } ?? false }
     Smoke.check(app.bookReader?.chapter?.id == id, "到了第 \(id) 章「\(app.bookReader?.chapter?.title ?? "-")」")
     try? await Task.sleep(for: .milliseconds(350))
   }
 
   @discardableResult
-  private static func js(_ app: AppStore, _ code: String, _ args: [String: Any] = [:]) async -> Any? { await reader(app).bridge?.call(code, args) }
+  static func js(_ app: AppStore, _ code: String, _ args: [String: Any] = [:]) async -> Any? { await reader(app).bridge?.call(code, args) }
 
   /// 像用户那样滚到正文的这个比例，停下
-  private static func scroll(_ app: AppStore, to part: Double) async {
+  static func scroll(_ app: AppStore, to part: Double) async {
     await js(app, "window.dispatchEvent(new Event('wheel')); window.scrollTo(0, p >= 1 ? 1e7 : p * document.getElementById('verso-article').offsetHeight)", ["p": part])
     try? await Task.sleep(for: .milliseconds(650))
     await reader(app).flush()
   }
 
   /// 视口顶上那一段和它的位置
-  private static func spot(_ app: AppStore) async -> (id: String, top: Double) {
+  static func spot(_ app: AppStore) async -> (id: String, top: Double) {
     let a = await js(app, "return VersoReader.anchor()") as? [String: Any]
     return (a?["id"] as? String ?? "-", (a?["top"] as? NSNumber)?.doubleValue ?? .nan)
   }
   /// 图片载入时赶上入场动画，会差一两个像素
-  private static func same(_ a: (id: String, top: Double), _ b: (id: String, top: Double)) -> Bool { a.id == b.id && abs(a.top - b.top) < 4 }
+  static func same(_ a: (id: String, top: Double), _ b: (id: String, top: Double)) -> Bool { a.id == b.id && abs(a.top - b.top) < 4 }
 
   private static func position(_ books: any BookService, _ book: Book) async throws -> (chapter: Int64?, percent: Double) {
     let p = try await books.book(book.id).position
@@ -93,19 +93,26 @@ enum SmokeBookReader {
   // MARK: - 步骤
 
   /// 先在文章列表里打开一篇、把列表滚下去一段：读完书回来要一模一样
-  private static func leaveListScrolled(_ app: AppStore) async -> (article: Int64?, listY: CGFloat, webY: Double) {
+  static func leaveListScrolled(_ app: AppStore) async -> (article: Int64?, listY: CGFloat, webY: Double) {
     app.setUnreadOnly(false)
     await Smoke.waitUntil { !app.list.loading && app.list.rows.count > 40 }
     app.list.select(app.list.rows[2].id)
     await Smoke.waitUntil { app.reader.article != nil && app.reader.loadingId == nil }
     try? await Task.sleep(for: .milliseconds(500))
-    await app.reader.bridge.call("window.scrollTo(0, 240)")
+    // 选一篇够长、滚得动的
+    for row in app.list.rows.prefix(12) {
+      await app.reader.bridge.call("window.scrollTo(0, 240)")
+      if (await app.reader.bridge.call("return window.scrollY") as? NSNumber)?.doubleValue == 240 { break }
+      app.list.select(row.id)
+      await Smoke.waitUntil { app.reader.article?.id == row.id && app.reader.loadingId == nil }
+      try? await Task.sleep(for: .milliseconds(400))
+    }
     find(KeyboardShortcuts.shared.mainWindow?.contentView, ArticleNSTableView.self)?.scrollRowToVisible(35)
     try? await Task.sleep(for: .milliseconds(500))
     return await rssState(app)
   }
 
-  private static func rssState(_ app: AppStore) async -> (article: Int64?, listY: CGFloat, webY: Double) {
+  static func rssState(_ app: AppStore) async -> (article: Int64?, listY: CGFloat, webY: Double) {
     let table = find(KeyboardShortcuts.shared.mainWindow?.contentView, ArticleNSTableView.self)
     let y = (await app.reader.bridge.call("return window.scrollY") as? NSNumber)?.doubleValue ?? -1
     return (app.reader.article?.id, table?.enclosingScrollView?.contentView.bounds.minY ?? -1, y)

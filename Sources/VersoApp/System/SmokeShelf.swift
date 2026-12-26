@@ -122,6 +122,11 @@ enum SmokeShelf {
     app.restartBook(b.id)
     await Smoke.waitUntil { shelf.book(b.id)?.state == .reading && shelf.book(b.id)?.percent == 0 }
     Smoke.check(shelf.book(b.id)?.percent == 0 && shelf.resume?.id == b.id, "从头开始读")
+    await Smoke.waitUntil { app.bookReader?.chapter != nil && app.bookReader?.loading == false }
+    Smoke.check(app.bookReader?.bookId == b.id && app.bookReader?.chapter?.index == 0, "从头开始读：打开了第一章")
+    app.leaveBook()
+    await pause()
+    Smoke.check(app.selection == .shelf && app.bookReader == nil, "从书架打开的，离开时回书架")
 
     shelf.confirmDelete = b
     await pause(0.6)
@@ -243,7 +248,7 @@ enum SmokeShelf {
   }
 
   /// 走真实的事件分发（KeyboardShortcuts 的监视器、SwiftUI 的焦点）
-  private static func press(_ key: String, _ mods: NSEvent.ModifierFlags = [], code: UInt16 = 0) {
+  static func press(_ key: String, _ mods: NSEvent.ModifierFlags = [], code: UInt16 = 0) {
     guard let w = KeyboardShortcuts.shared.mainWindow,
       let e = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,

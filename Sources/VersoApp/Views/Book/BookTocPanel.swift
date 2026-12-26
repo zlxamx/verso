@@ -20,7 +20,7 @@ struct BookTocPanel: View {
             ForEach(book.tocRows) { row in
               BookTocRowView(
                 row: row, isCurrent: row.id == current?.id, isCursor: row.id == book.tocCursor && row.id != current?.id,
-                read: row.chapterIndex < (current?.chapterIndex ?? 0),
+                read: row.chapterIndex < book.tocReadBefore,
                 percent: row.id == current?.id && row.chapterId == book.chapter?.id ? book.chapterPercent : nil
               ) { book.openToc(row) }
               .equatable()

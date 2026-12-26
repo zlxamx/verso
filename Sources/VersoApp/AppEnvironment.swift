@@ -93,11 +93,12 @@ final class AppEnvironment {
     return { try FileManager.default.moveItem(at: $0, to: URL(filePath: dir).appending(path: "\(UUID().uuidString.prefix(8))-\($0.lastPathComponent)")) }
   }
 
-  /// 记「上次停在书架还是订阅」的地方。没打开库时不记；自查时不读写平时的（make smoke-shelf 用单独的一份）
+  /// 记「上次停在书架还是订阅」的地方。没打开库时不记；自查时不读写平时的（make smoke-shelf、smoke-books 用单独的一份）
   var sideDefaults: UserDefaults? {
     guard kit != nil else { return nil }
     if smokePath == nil { return .standard }
-    return ProcessInfo.processInfo.environment["VERSO_SMOKE_SHELF"].flatMap { _ in UserDefaults(suiteName: "local.verso.reader.smoke-shelf") }
+    let env = ProcessInfo.processInfo.environment
+    return env["VERSO_SMOKE_SHELF"] ?? env["VERSO_SMOKE_BOOKS"] == nil ? nil : UserDefaults(suiteName: "local.verso.reader.smoke-shelf")
   }
 
   /// 今天还没备份过就备份一份（后台执行）；失败时抛出，由界面提示

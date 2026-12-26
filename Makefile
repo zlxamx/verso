@@ -83,6 +83,15 @@ smoke-book-notes: app  ## 笔记按书、按章整理（库副本 .local/book-no
 	VERSO_DB="$(CURDIR)/.local/book-notes/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-book-notes.png" VERSO_SMOKE_BOOK_NOTES="$(CURDIR)/.local/book-notes" \
 	  VERSO_SMOKE_CLICK=$(CLICK) VERSO_NO_KEYCHAIN=1 $(SMOKE_APP)/Contents/MacOS/Verso
 
+smoke-books: app       ## 电子书主流程（真实库副本 + 脚本生成的书，不联网）：没有书 → 导入 → 开始读 → 划线、想法、翻译 → ⌘1 / ⌘2 → 笔记页 → 回到书里 → 读完 → 重新启动 → 读着时删除 → 笔记还在
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	@D=.local/smoke-books; rm -rf $$D && mkdir -p $$D/trash && python3 Scripts/make-book.py novel-listed $$D/novel.epub && \
+	  sqlite3 .local/rss.db ".backup $$D/rss.db" && sqlite3 $$D/rss.db "select 1" >/dev/null
+	@python3 Scripts/mock-deepseek.py 8770 & PID=$$!; sleep 0.5; RC=0; for m in read restart; do echo "== smoke-books $$m"; \
+	  VERSO_DB="$(CURDIR)/.local/smoke-books/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-books.png" VERSO_SMOKE_BOOKS=$$m VERSO_NO_KEYCHAIN=1 \
+	  VERSO_SMOKE_BOOKS_FILE="$(CURDIR)/.local/smoke-books/novel.epub" VERSO_TRASH_DIR="$(CURDIR)/.local/smoke-books/trash" \
+	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8770 build/debug/Verso.app/Contents/MacOS/Verso || { RC=1; break; }; done; kill $$PID; exit $$RC
+
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
 

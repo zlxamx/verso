@@ -2,6 +2,7 @@
 """造测试用的书（内容都是现编的）：
   make-book.py sample <out.epub>   图片、注释、书内链接、远程图片、脚本都有的小书（make smoke-book 用）
   make-book.py novel-en|novel-zh <out.epub>   有分部、多级目录、注释、插图、书末注释的小书（make smoke-book-reader 用）
+  make-book.py novel-listed <out.epub>   同 novel-en，书末注释列在目录里（make smoke-books 用）
   make-book.py big <out.epub>      约 50 万字、100 章（量导入和打开时间）
   make-book.py big-txt <out.txt>   同样内容的 TXT（GB18030）
   make-book.py shelf <out 目录>    一批书和坏文件（make smoke-shelf 用）
@@ -68,7 +69,7 @@ ZH = ["她把那本潮汐表翻到最后一页。表格早已过期，数字却�
       "他们先是看见一截船桨，后来是半只陶罐，再往前，是一排木桩，整整齐齐，像有人刚刚离开。"]
 
 
-def novel(path, zh):
+def novel(path, zh, listed=False):
     """书名页（目录里没有）· 第一部（两章，第二章有小节）· 第二部（一章长的、一章只有几句）· 书末注释（也不在目录里，算附属内容）"""
     text, count = (ZH, 60) if zh else (EN, 40)
     titles = ["第一章 潮汐表", "第二章 渡口", "第三章 退潮之后", "第四章 涨潮以前"] if zh else ["The Folding Desk", "Other Windows", "A Borrowed Coat", "The Last Boat"]
@@ -87,7 +88,7 @@ def novel(path, zh):
     ]
     row = lambda i: f'<li><a href="c{i + 1}.xhtml">{titles[i]}</a></li>'
     nav = (f'<li><span>{parts[0]}</span><ol>{row(0)}<li><a href="c2.xhtml">{titles[1]}</a><ol><li><a href="c2.xhtml#s2">{section}</a></li></ol></li></ol></li>'
-           f'<li><span>{parts[1]}</span><ol>{row(2)}{row(3)}</ol></li>')
+           f'<li><span>{parts[1]}</span><ol>{row(2)}{row(3)}</ol></li>' + (f'<li><a href="notes.xhtml">{notes}</a></li>' if listed else ''))
     epub(path, "潮汐表" if zh else "Small Rooms", "林舟" if zh else "A. Writer", files, nav, [("images/a.png", png(480, 200, (120, 150, 170)), "")])
 
 
@@ -141,4 +142,4 @@ def shelf(out):
         small(f"{out}/more-{i}.epub", t, a, 6)
 
 
-{"sample": sample, "novel-en": lambda p: novel(p, False), "novel-zh": lambda p: novel(p, True), "big": big, "big-txt": big_txt, "shelf": shelf}[sys.argv[1]](sys.argv[2])
+{"sample": sample, "novel-en": lambda p: novel(p, False), "novel-listed": lambda p: novel(p, False, True), "novel-zh": lambda p: novel(p, True), "big": big, "big-txt": big_txt, "shelf": shelf}[sys.argv[1]](sys.argv[2])

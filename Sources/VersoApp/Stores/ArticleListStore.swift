@@ -66,6 +66,17 @@ final class ArticleListStore {
     return ListQuery(scope: scope, unreadOnly: app.effectiveUnreadOnly)
   }
 
+  /// 列表最上面一行（表格滚动时报来）
+  @ObservationIgnored var topRow: (id: Int64, offset: CGFloat)?
+  @ObservationIgnored private var returnTop: (id: Int64, offset: CGFloat)?
+
+  /// 从书架回来：表格要重建，滚回离开时的地方
+  func keepScroll() { returnTop = topRow }
+  func takeReturnTop() -> (id: Int64, offset: CGFloat)? {
+    defer { returnTop = nil }
+    return returnTop
+  }
+
   /// 列表里就是这个范围的内容，也没有已退订的源留下的文章：从书架回来不用重取
   func isShowing(_ item: SidebarItem) -> Bool {
     loadedOnce && !loading && error == nil && item.scope != nil && item.scope == loadedScope && items.allSatisfy { feeds[$0.feedId] != nil }
