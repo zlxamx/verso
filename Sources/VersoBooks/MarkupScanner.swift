@@ -27,6 +27,8 @@ enum MarkupScanner {
     var out: [MarkupToken] = []
     var i = 0, textStart = 0
     let n = b.count
+    // 见过没配对的声明：以后都只找下一个 >，免得每个都从头扫到尾
+    var brokenDeclaration = false
 
     func flush(_ end: Int) {
       guard end > textStart else { return }
@@ -61,7 +63,13 @@ enum MarkupScanner {
           if end > i + 9 { out.append(MarkupToken(kind: .text, text: String(decoding: b[(i + 9)..<end], as: UTF8.self))) }
           i = min(n, end + 3)
         } else {
-          i = skipDeclaration(b, i)
+          if !brokenDeclaration, let end = skipDeclaration(b, i) {
+            i = end
+          } else {
+            brokenDeclaration = true
+            while i < n, b[i] != UInt8(ascii: ">") { i += 1 }
+            i = min(n, i + 1)
+          }
         }
         textStart = i
       } else if c == UInt8(ascii: "?") {
@@ -97,8 +105,8 @@ enum MarkupScanner {
     return out
   }
 
-  /// <!DOCTYPE … [ … ]>：连同里面的实体定义一起跳过
-  private static func skipDeclaration(_ b: [UInt8], _ start: Int) -> Int {
+  /// <!DOCTYPE … [ … ]>：连同里面的实体定义一起跳过；引号或括号没配对时为 nil
+  private static func skipDeclaration(_ b: [UInt8], _ start: Int) -> Int? {
     var i = start, depth = 0
     var quote: UInt8?
     while i < b.count {
@@ -116,8 +124,7 @@ enum MarkupScanner {
       }
       i += 1
     }
-    // 引号或括号没配对：退回到第一个 >
-    return (b[start...].firstIndex(of: UInt8(ascii: ">")) ?? b.count - 1) + 1
+    return nil
   }
 
   private static func openTag(_ b: [UInt8], _ start: Int) -> (MarkupToken, Int) {

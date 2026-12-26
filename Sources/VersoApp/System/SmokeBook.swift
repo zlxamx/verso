@@ -30,12 +30,16 @@ enum SmokeBook {
       try? await Task.sleep(for: .milliseconds(600))
       let r = await bridge.call(
         """
+        var blocked = []
+        document.addEventListener('securitypolicyviolation', function (e) { blocked.push(e.blockedURI.split(':')[0]) })
         var imgs = Array.from(document.querySelectorAll('#verso-article img'))
         async function tries(src) { var i = new Image(); return await new Promise(function (ok) { i.onload = function () { ok(true) }; i.onerror = function () { ok(false) }; i.src = src }) }
+        var remote = await tries('http://127.0.0.1:8768/evil.png')
+        var data = await tries('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==')
         return { width: imgs[0] ? imgs[0].naturalWidth : 0, count: imgs.filter(function (i) { return i.hasAttribute('src') }).length,
           pwned: window.__pwned || 0, scripts: document.querySelectorAll('#verso-article script').length,
-          remote: await tries('http://127.0.0.1:8768/evil.png'), proxy: await tries('verso-reader://app/image-proxy?url=http%3A%2F%2F127.0.0.1%3A8768%2Fevil.png'),
-          data: await tries('data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='),
+          remote: remote, blocked: blocked.sort().join(), proxy: await tries('verso-reader://app/image-proxy?url=http%3A%2F%2F127.0.0.1%3A8768%2Fevil.png'),
+          data: data,
           mine: await tries('verso-reader://app/book/\(book.id)/OEBPS/images/cover.png'),
           other: await tries('verso-reader://app/book/\(book.id + 1)/OEBPS/images/cover.png'),
           opf: await tries('verso-reader://app/book/\(book.id)/OEBPS/content.opf') }
@@ -45,6 +49,8 @@ enum SmokeBook {
       Smoke.check(n("width") == 40 && n("count") == 1, "书内图片显示出来，远程图片没有地址")
       Smoke.check(n("pwned") == 0 && n("scripts") == 0, "书里的脚本没有执行")
       Smoke.check(n("mine") == 1 && n("remote") == 0 && n("proxy") == 0 && n("data") == 0 && n("other") == 0 && n("opf") == 0, "只有这本书的图片能取")
+
+      Smoke.check(r["blocked"] as? String == "data,http", "远程图片和 data: 是被 CSP 拦下的")
 
       await bridge.call("document.querySelectorAll('#verso-article a[href]').forEach(function (a) { a.click() }); document.querySelector('#verso-article img').click()")
       try? await Task.sleep(for: .milliseconds(200))

@@ -98,6 +98,12 @@ struct BookServiceTests {
     try await lib.books.restart(book.id)
     b = try await lib.books.book(book.id)
     #expect(b.state == .reading && b.position == nil)
+    // 去看一眼书末注释：正文读到哪不变
+    try await lib.positions.saveProgress(two, ReadingProgress(percent: 30))
+    try await lib.books.openChapter(o.chapters[2].id)
+    try await lib.positions.saveProgress(.chapter(o.chapters[2].id), ReadingProgress(percent: 90))
+    #expect(try await lib.books.book(book.id).position?.chapterIndex == 1)
+    #expect(try await lib.books.book(book.id).position?.progress.percent == 30)
     // 章不在了：不报错也不写
     try await lib.positions.saveProgress(.chapter(9_999), ReadingProgress(percent: 1))
     await #expect(throws: VersoError.self) { try await lib.books.openChapter(9_999) }

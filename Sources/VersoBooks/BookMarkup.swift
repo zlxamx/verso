@@ -155,6 +155,12 @@ struct BookMarkup: Sendable {
     return open..<tokens.count
   }
 
+  /// 标题的文字。标题没关上的书也只看后面一小段
+  func heading(_ open: Int) -> String {
+    let end = tokens[open...].prefix(60).firstIndex { $0.kind == .close && $0.name == tokens[open].name } ?? min(tokens.count, open + 2)
+    return text(open..<end)
+  }
+
   /// 范围里开头的文字，最多 limit 个字符，空白折叠
   func text(_ r: Range<Int>, limit: Int = 200) -> String {
     var out = ""

@@ -381,7 +381,8 @@ public protocol BookService: ChapterProviding, BookImageProviding {
   func outline(_ bookId: Int64) async throws(VersoError) -> BookOutline
   /// 目录、笔记数、位置、状态有变化时推送；书被删掉时结束
   func observeOutline(_ bookId: Int64) -> AsyncStream<BookOutline>
-  /// 开始读这一章时调用：记下「上次读到」，还没开始的变成在读。换了章的话位置移到这一章开头，同一章则不动
+  /// 开始读这一章时调用：记下「上次读到」，还没开始的变成在读。换了章的话位置移到这一章开头，同一章则不动。
+  /// 附属内容（linear = false）不改位置
   func openChapter(_ chapterId: Int64) async throws(VersoError)
   /// 书内链接去哪；指向的地方不存在时为 nil
   func resolve(_ link: BookLink, in bookId: Int64) async throws(VersoError) -> BookLinkTarget?

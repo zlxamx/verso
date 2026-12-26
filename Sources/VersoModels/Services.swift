@@ -211,7 +211,8 @@ public protocol NoteService: Sendable {
 public protocol ReadingProgressService: Sendable {
   /// 没有记录的不在结果里；章节只有是那本书正读到的那一章时才有
   func progress(_ contents: [ContentID]) async throws(VersoError) -> [ContentID: ReadingProgress]
-  /// 文章或书已被删除时什么也不做。存章节的位置 = 那本书读到这里（percent 是章内百分比）
+  /// 文章或书已被删除时什么也不做。存章节的位置 = 那本书读到这里（percent 是章内百分比）；
+  /// 书末注释这类附属内容（linear = false）不记
   func saveProgress(_ content: ContentID, _ progress: ReadingProgress) async throws(VersoError)
   /// 章节：那本书正读到这一章时才清
   func clearProgress(_ content: ContentID) async throws(VersoError)

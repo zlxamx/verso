@@ -215,9 +215,9 @@ public struct BookRepository: Sendable {
 
   // MARK: - 位置
 
-  /// 章已不在时什么也不做
+  /// 章已不在时什么也不做。书末注释这类附属内容不记：看完注释，这本书仍读到正文原来那里
   static func savePosition(_ db: Database, chapterId: Int64, _ p: ReadingProgress, now: EpochMillis) throws {
-    guard let bookId = try Int64.fetchOne(db, sql: "SELECT book_id FROM book_chapters WHERE id = ?", arguments: [chapterId]) else { return }
+    guard let bookId = try Int64.fetchOne(db, sql: "SELECT book_id FROM book_chapters WHERE id = ? AND linear = 1", arguments: [chapterId]) else { return }
     try db.execute(
       sql: """
         INSERT INTO book_progress (book_id, chapter_id, percent, block_hash, block_offset, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -278,7 +278,7 @@ public struct BookRepository: Sendable {
   public func observeOutline(_ bookId: Int64) -> AsyncStream<BookOutline> {
     let dir = booksDir
     let source = db.observe("book outline") { try Self.outline($0, dir, bookId) }
-    return AsyncStream { continuation in
+    return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
       let task = Task {
         for await o in source {
           guard let o else { break }

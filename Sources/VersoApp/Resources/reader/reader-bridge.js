@@ -52,8 +52,8 @@
    */
   var bookImages = ''
   function isBookImage(src) {
-    // 带 .. 的会被浏览器折算到别的地址去
-    return src.indexOf(bookImages) === 0 && !/[?#\\]|\.\.|%2e/i.test(src)
+    // 路径里有 .. 的会被浏览器折算到别的地址去
+    return src.indexOf(bookImages) === 0 && !/[?#\\]|\/(?:\.|%2e){1,2}(?:\/|$)/i.test(src)
   }
 
   DOMPurify.addHook('afterSanitizeAttributes', function (node) {

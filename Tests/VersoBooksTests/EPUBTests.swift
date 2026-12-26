@@ -209,6 +209,24 @@ struct EPUBTests {
     #expect(html.contains("<h1>标题</h1>") && html.contains("&lt;script&gt;"))
   }
 
+  @Test("整本都是图的书：一页也不丢")
+  func pictures() throws {
+    let kit = EPUBKit(
+      files: [("1.xhtml", "<img src=\"p.png\"/>"), ("2.xhtml", "<img src=\"p.png\"/>")], nav: EPUBKit.li("1.xhtml", "一") + EPUBKit.li("2.xhtml", "二"),
+      extra: [("OEBPS/p.png", tinyPNG)])
+    #expect(try structure(kit).s.chapters.map(\.title) == ["一", "二"])
+  }
+
+  @Test("故意拖慢解析的文件：没配对的声明、没关的标签、几千章挤在一个文件里，都很快读完")
+  func slowOnPurpose() throws {
+    let body = text("<![>", 200_000) + text("<h1>", 50_000) + (0..<3_000).map { "<p id=\"c\($0)\">第\($0)</p>" }.joined()
+    let kit = EPUBKit(files: [("a.xhtml", body)], nav: (0..<3_000).map { EPUBKit.li("a.xhtml#c\($0)", "第 \($0)") }.joined())
+    let t0 = ContinuousClock.now
+    let s = try structure(kit).s
+    #expect(s.chapters.count >= 2_999)
+    #expect(ContinuousClock.now - t0 < .seconds(20))
+  }
+
   @Test("嵌套几万层、标签不配对：不崩溃，输出的层数有上限")
   func deepNesting() throws {
     let (book, s) = try structure(EPUBKit(files: [("a.xhtml", text("<div>", 30_000) + "字" + text("</i>", 100) + text("<p>", 2_000) + "尾")]))

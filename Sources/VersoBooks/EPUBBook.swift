@@ -176,6 +176,7 @@ struct EPUBStructureBuilder {
       entries = []
       split = .files
     }
+    let byFile = Dictionary(grouping: entries.indices, by: { entries[$0].file })
     var fallback: [(piece: Int, title: String)] = []
     for f in files {
       if Task.isCancelled { throw VersoError(.cancelled, "已取消。") }
@@ -186,12 +187,12 @@ struct EPUBStructureBuilder {
       for t in m.tokens where t.kind == .open && t.name == "img" {
         if t.attrs["src"].flatMap({ BookPath.resolve($0, from: ctx.path) }).flatMap({ ctx.image($0.path) }) == nil { lostImages += 1 }
       }
-      let heading = m.headings.first.map { m.text(m.element($0)) } ?? ""
+      let heading = m.headings.first.map(m.heading) ?? ""
       let title = heading.isEmpty ? m.title : heading
 
       var cuts: [(token: Int, mark: EPUBSource.Mark?)] = [(0, nil)]
       if useToc {
-        for i in entries.indices where entries[i].file == f {
+        for i in byFile[f] ?? [] {
           guard let id = entries[i].fragment else { continue }
           guard let at = m.position(.init(id: id)) else {
             vanished += 1
@@ -207,13 +208,15 @@ struct EPUBStructureBuilder {
       let base = pieces.count
       var kept: [(token: Int, mark: EPUBSource.Mark?)] = []
       for c in cuts where kept.last?.token != c.token { kept.append(c) }
+      var nextHeading = 0
       for (k, c) in kept.enumerated() {
         let r = c.token..<(k + 1 < kept.count ? kept[k + 1].token : m.tokens.count)
-        let h = m.headings.first { r.contains(m.cut($0)) || r.contains($0) }.map { m.text(m.element($0)) } ?? ""
+        while nextHeading < m.headings.count, m.headings[nextHeading] < r.lowerBound { nextHeading += 1 }
+        let h = nextHeading < m.headings.count && r.contains(m.headings[nextHeading]) ? m.heading(m.headings[nextHeading]) : ""
         pieces.append(Piece(file: f, mark: c.mark, token: c.token, count: m.count(r), hasContent: m.hasContent(r), heading: h))
       }
       if useToc {
-        for i in entries.indices where entries[i].file == f {
+        for i in byFile[f] ?? [] {
           let at = entries[i].fragment.flatMap { m.position(.init(id: $0)) } ?? 0
           entries[i].piece = base + (kept.lastIndex { $0.token <= at } ?? 0)
         }
@@ -239,7 +242,7 @@ struct EPUBStructureBuilder {
     // 「第一部」这种短短的分组页：并进它后面的一章
     var leads = Set<Int>()
     if useToc {
-      classify(&entries, pieces, main)
+      classify(&entries, pieces)
       for e in entries {
         if e.startsChapter { starts[e.piece] = starts[e.piece] ?? e.title } else if e.isPart { leads.insert(e.piece) }
       }
@@ -258,18 +261,19 @@ struct EPUBStructureBuilder {
       units[units.count - 1].pieces.append(p)
       units[units.count - 1].count = units[units.count - 1].count + pieces[p].count
     }
-    // 空的和分组页并进后一章；只有封面图的第一页去掉（封面在书架上）
+    // 空的和分组页并进后一章；只有封面图的第一页去掉（封面在书架上）。整本都是图的书一页也不去
+    let hasText = units.contains { $0.count.chars > 0 }
     var merged: [Unit] = []
     var carry: Unit?
     for (i, var u) in units.enumerated() {
       let content = u.pieces.contains { pieces[$0].hasContent }
-      if i == 0, u.count.chars == 0, units.count > 1 { continue }
+      let lead = u.title.isEmpty && useToc
+      if i == 0, u.count.chars == 0, hasText, !lead { continue }
       if let c = carry {
         u.pieces = c.pieces + u.pieces
         u.count = c.count + u.count
         carry = nil
       }
-      let lead = u.title.isEmpty && useToc
       if (!content || lead) && i < units.count - 1 { carry = u } else { merged.append(u) }
     }
     if let last = merged.last, !last.pieces.contains(where: { pieces[$0].hasContent }), merged.count > 1 { merged.removeLast() }
@@ -293,7 +297,7 @@ struct EPUBStructureBuilder {
     for (i, t) in toc.enumerated() {
       var target = t.target.flatMap { t in book.package.spineIndex(t.path).map { ($0, t.fragment) } }
       if target == nil {
-        for next in toc[(i + 1)...] {
+        for next in toc[(i + 1)...].prefix(100) {
           guard next.level > t.level else { break }
           if let n = next.target, let f = book.package.spineIndex(n.path) {
             target = (f, n.fragment)
@@ -312,12 +316,14 @@ struct EPUBStructureBuilder {
   }
 
   /// 目录可以有好几级：哪些是「章」，哪些只是分组或小节
-  private func classify(_ entries: inout [Entry], _ pieces: [Piece], _ main: [Int]) {
-    let order = entries.map(\.piece)
+  private func classify(_ entries: inout [Entry], _ pieces: [Piece]) {
     // 某个条目自己的内容 = 到下一个切口为止；含下级 = 到同级下一条为止
-    func chars(_ from: Int, _ to: Int) -> Int { from < to ? pieces[from..<to].reduce(0) { $0 + $1.count.chars } : 0 }
-    let sorted = Set(order).sorted()
-    func own(_ p: Int) -> Int { chars(p, sorted.first { $0 > p } ?? pieces.count) }
+    var sums = [0]
+    for p in pieces { sums.append(sums[sums.count - 1] + p.count.chars) }
+    func chars(_ from: Int, _ to: Int) -> Int { from < to ? sums[to] - sums[from] : 0 }
+    let sorted = Set(entries.map(\.piece)).sorted()
+    let after = Dictionary(uniqueKeysWithValues: zip(sorted, sorted.dropFirst() + [pieces.count]))
+    func own(_ p: Int) -> Int { chars(p, after[p] ?? pieces.count) }
 
     var i = 0
     while i < entries.count {

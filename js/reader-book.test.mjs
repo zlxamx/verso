@@ -47,6 +47,7 @@ describe('图书阅读页', () => {
     expect(root.innerHTML).not.toContain('evil.test')
     const srcs = [...root.querySelectorAll('[src]')].map((e) => e.getAttribute('src'))
     expect(srcs).toEqual([MINE])
+    expect(setup().load('<img src="verso-reader://app/book/7/a..b.png">').querySelector('img').hasAttribute('src')).toBe(true)
     expect(root.querySelector('style,iframe,svg,video,audio,link,base,source')).toBe(null)
   })
 
