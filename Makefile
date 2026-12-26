@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -50,6 +50,12 @@ smoke-focus: app work-db ## 专注模式：进入、工具栏、切文章、文�
 	@python3 Scripts/mock-deepseek.py 8766 & PID=$$!; sleep 0.5; \
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-focus.png" VERSO_SMOKE_FOCUS=1 VERSO_NO_KEYCHAIN=1 \
 	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8766 build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
+
+smoke-book: app        ## 图书阅读页（临时库 + 脚本生成的书，不联网）：书内图片能显示、远程图片和别的书的图片被拦、书内链接、章内定位、按章翻译
+	@rm -rf .local/smoke-book && mkdir -p .local/smoke-book && python3 Scripts/make-book.py sample .local/smoke-book/sample.epub
+	@python3 Scripts/mock-deepseek.py 8768 & PID=$$!; sleep 0.5; \
+	VERSO_DB="$(CURDIR)/.local/smoke-book/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-book.png" VERSO_SMOKE_BOOK="$(CURDIR)/.local/smoke-book/sample.epub" \
+	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8768 build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
 
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
@@ -117,6 +123,9 @@ work-db:               ## 原型用的工作库：rss.db 副本灌到 2 万篇
 	  sqlite3 .local/rss.db ".backup .local/work.db"; \
 	  swift run -q verso-tool fill .local/work.db 20000; \
 	fi
+
+book:                  ## 解析书并打印章目录、字数、耗时、警告（用法：make book F=<epub/txt/目录>；只读，不入库）
+	swift run -q -c release verso-tool book "$(F)"
 
 reconcile:             ## S0-05：缓存对账（只读打开 .local/rss.db）
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh
