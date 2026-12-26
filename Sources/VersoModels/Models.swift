@@ -450,6 +450,8 @@ public struct Settings: Equatable, Sendable {
   public var showDockBadge = true
   public var launchAtLogin = false
   public var reduceMotion = false
+  /// 文章列表显示缩略图（只有 Mac 端用）
+  public var showThumbnails = true
   public var price = Price.default
   /// 只存改过的快捷键；没有的用 `ShortcutAction.defaultKey`
   public var shortcuts: [ShortcutAction: String] = [:]

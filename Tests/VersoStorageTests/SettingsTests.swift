@@ -30,6 +30,15 @@ struct SettingsTests {
     #expect(got.price == Price(inputPerM: 2, outputPerM: 8, offPeakInputPerM: 1, offPeakOutputPerM: 4))
   }
 
+  @Test("显示文章缩略图：缺键时默认开，关掉后能读回")
+  func showThumbnails() async throws {
+    let (db, s, _) = try make(#"{"theme":"dark"}"#)
+    #expect(try await s.get().0.showThumbnails)
+    _ = try await s.update { $0.showThumbnails = false }
+    #expect(try await s.get().0.showThumbnails == false)
+    #expect(try rawApp(db)["showThumbnails"] as? Bool == false)
+  }
+
   @Test("单价只改一项时另一项保留")
   func pricePartial() async throws {
     let (_, s, _) = try make()

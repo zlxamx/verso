@@ -190,3 +190,12 @@ public protocol NoteService: Sendable {
   /// 摘录、卡片、关联、双链任何写入提交后推送一次当前总数（不去重，界面收到后重读当前列表）
   func observe() -> AsyncStream<NoteTotals>
 }
+
+/// 阅读位置：每篇文章读到哪了
+public protocol ReadingProgressService: Sendable {
+  /// 没有记录的不在结果里
+  func progress(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: ReadingProgress]
+  /// 文章已被删除时什么也不做
+  func saveProgress(_ articleId: Int64, _ progress: ReadingProgress) async throws(VersoError)
+  func clearProgress(_ articleId: Int64) async throws(VersoError)
+}

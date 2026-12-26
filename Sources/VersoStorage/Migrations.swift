@@ -2,7 +2,7 @@
 // MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2, v3, v4, v5, v6]
+  static let all: [String] = [v1, v2, v3, v4, v5, v6, v7]
 
   static let v1 = #"""
 
@@ -198,5 +198,16 @@ enum Migrations {
   -- 旧库分不出当时划的是哪一侧，一律按原文，只有译文、没有原文的旧摘录按译文
   ALTER TABLE excerpts ADD COLUMN quote_side TEXT NOT NULL DEFAULT 'original';
   UPDATE excerpts SET quote_side = 'translation' WHERE quote_text = '';
+"""#
+
+  /// v7：阅读位置，一篇一行；读完或手动标为已读时删掉
+  static let v7 = #"""
+  CREATE TABLE article_progress (
+    article_id   INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+    percent      REAL NOT NULL,         -- 0–100
+    block_hash   TEXT,                  -- 屏幕顶部那一段的内容 hash
+    block_offset REAL NOT NULL DEFAULT 0,
+    updated_at   INTEGER NOT NULL
+  );
 """#
 }

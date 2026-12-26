@@ -37,6 +37,8 @@ struct MigrationTests {
     "excerpts", "idx_excerpts_article", "idx_excerpts_status", "idx_excerpts_updated", "cards", "idx_cards_updated",
     "card_excerpts", "idx_card_excerpts_excerpt", "card_links", "idx_card_links_target"
   ]
+  /// 阅读位置
+  static let v7Objects: Set<String> = ["article_progress"]
 
   struct SchemaGolden: Decodable {
     var userVersion: Int
@@ -53,7 +55,7 @@ struct MigrationTests {
     #expect(try db.userVersion() == Migrations.all.count)
     let objects = try schema(db)
     #expect(objects.filter { golden.objects.map(\.name).contains($0.name) } == golden.objects)
-    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == Self.v3Objects.union(Self.v4Objects))
+    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == Self.v3Objects.union(Self.v4Objects).union(Self.v7Objects))
     // 不能有 GRDB 自己的迁移表
     #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
   }
@@ -79,7 +81,7 @@ struct MigrationTests {
     let tables = try db.writer.read { try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") }
     #expect(
       tables == [
-        "article_bodies", "article_opens", "articles", "card_excerpts", "card_links", "cards", "excerpts", "feeds", "folders", "settings",
+        "article_bodies", "article_opens", "article_progress", "articles", "card_excerpts", "card_links", "cards", "excerpts", "feeds", "folders", "settings",
         "translations", "usage_log"
       ])
     try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name) VALUES ('x')") }
@@ -133,6 +135,44 @@ struct MigrationTests {
       let v6 = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'app'")
       #expect(v6 == "{\"theme\":\"dark\"}")
     }
+  }
+
+  @Test("v6 → v7：已有的表、索引和数据都不变，只多出阅读位置表")
+  func upgradeFromV6() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let tables = ["folders", "feeds", "articles", "article_bodies", "article_opens", "translations", "excerpts", "cards", "card_excerpts", "settings"]
+    func dump(_ db: Database) throws -> [[String]] {
+      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map(\.description) }
+    }
+    let before: [[String]]
+    do {
+      let q = try DatabaseQueue(path: path)
+      before = try q.write { db in
+        for sql in Migrations.all.prefix(6) { try db.execute(sql: sql) }
+        try db.execute(sql: "PRAGMA user_version = 6")
+        try db.execute(
+          sql: """
+            INSERT INTO folders (id, name) VALUES (1, '科技');
+            INSERT INTO feeds (id, folder_id, title, feed_url, created_at) VALUES (1, 1, 'F', 'https://a.test/rss', 5);
+            INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at, is_read, is_starred)
+              VALUES (1, 1, 'g1', 'T1', '<p>x</p>', 7, 8, 1, 0), (2, 1, 'g2', 'T2', '<p>y</p>', 9, 8, 0, 1);
+            INSERT INTO article_opens VALUES (1, 100);
+            INSERT INTO translations VALUES (1, 'h1', '<p>甲</p>', 'm', 500);
+            INSERT INTO excerpts (id, article_id, source_title, quote_text, created_at, updated_at) VALUES (1, 1, 'T1', 'q', 1, 1);
+            INSERT INTO cards (id, title, created_at, updated_at) VALUES (1, 'C', 1, 1);
+            INSERT INTO card_excerpts VALUES (1, 1, 1);
+            INSERT INTO settings VALUES ('app', '{"theme":"dark"}');
+            """)
+        return try dump(db)
+      }
+    }
+    let oldSchema = try schema(try LibraryDatabase.openReadOnly(path: path))
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == 7)
+    #expect(try schema(db).filter { !Self.v7Objects.contains($0.name) } == oldSchema)
+    #expect(try schema(db) == schema(try LibraryDatabase.inMemory()))
+    #expect(try db.writer.read(dump) == before)
   }
 
   @Test("S1-02：打开已是 v2 的库不改动任何表结构和数据")

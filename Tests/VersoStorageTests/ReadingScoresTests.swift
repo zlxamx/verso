@@ -34,7 +34,7 @@ struct ReadingScoresTests {
     let before = try schema(try LibraryDatabase.openReadOnly(path: path)).filter { $0.name != "article_opens" }
     let db = try LibraryDatabase.open(path: path)
     #expect(try db.userVersion() == Migrations.all.count)
-    #expect(try schema(db).filter { !MigrationTests.v3Objects.union(MigrationTests.v4Objects).contains($0.name) } == before)
+    #expect(try schema(db).filter { !MigrationTests.v3Objects.union(MigrationTests.v4Objects).union(MigrationTests.v7Objects).contains($0.name) } == before)
     let rows = try db.writer.read { db in
       try Row.fetchAll(db, sql: "SELECT article_id, opened_at FROM article_opens ORDER BY article_id").map { [$0[0] as Int64, $0[1] as Int64] }
     }

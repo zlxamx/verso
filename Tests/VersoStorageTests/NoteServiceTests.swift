@@ -81,8 +81,8 @@ struct NoteServiceTests {
     let db = try LibraryDatabase.open(path: path)
     #expect(try db.userVersion() == Migrations.all.count)
     let after = try schema(db)
-    #expect(after.filter { !MigrationTests.v4Objects.contains($0.name) } == before)
-    #expect(Set(after.map(\.name)).subtracting(before.map(\.name)) == MigrationTests.v4Objects)
+    #expect(after.filter { !MigrationTests.v4Objects.union(MigrationTests.v7Objects).contains($0.name) } == before)
+    #expect(Set(after.map(\.name)).subtracting(before.map(\.name)) == MigrationTests.v4Objects.union(MigrationTests.v7Objects))
     #expect(try db.writer.read { try String.fetchOne($0, sql: "SELECT title FROM articles WHERE id = 1") } == "T")
   }
 
