@@ -2,6 +2,7 @@
 // 开发期只打开 VERSO_DB 指向的库副本（make dev / make smoke 指向 .local/），绝不碰正在使用的库。
 
 import Foundation
+import VersoBooks
 import VersoDOM
 import VersoFeeds
 import VersoModels
@@ -16,6 +17,8 @@ final class AppEnvironment {
   /// 笔记与卡片库（N1-01）；界面在 N1-03 / N1-04 接入
   let notes: LiveNoteService?
   let positions: LiveReadingProgressService?
+  /// 电子书；原文件副本在数据目录的 books/
+  let books: LiveBookService?
   let events = LocalEventBus()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
   let readerWorker: DOMWorker?
@@ -45,6 +48,8 @@ final class AppEnvironment {
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
     positions = db.map { LiveReadingProgressService($0) }
+    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir) } }
+    self.books = books
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)
@@ -68,7 +73,7 @@ final class AppEnvironment {
         return s
       }
       // 翻译和阅读页切段共用一个 DOMWorker（切段缓存在 TranslationCoordinator 里）
-      translation = TranslationCoordinator(db: db, worker: readerWorker, client: DeepSeekClient(), secrets: secrets, settings: read, events: events)
+      translation = TranslationCoordinator(db: db, worker: readerWorker, client: DeepSeekClient(), secrets: secrets, settings: read, events: events, chapters: books)
       usage = LiveUsageService(db: db, settings: read)
     } else {
       kit = nil
@@ -120,6 +125,9 @@ struct DataLocation {
   var backupDir: String? {
     backupFirst ? URL(filePath: dbPath).deletingLastPathComponent().appending(path: "backups").path : nil
   }
+
+  /// 书的原文件副本和封面。每天的备份只备份库，不含它
+  var booksDir: URL { URL(filePath: dbPath).deletingLastPathComponent().appending(path: "books") }
 
   static let realDir = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso")
   static var isRelease: Bool { Bundle.main.bundleIdentifier == "local.verso.reader" }
