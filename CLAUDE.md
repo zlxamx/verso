@@ -12,6 +12,7 @@
 | `make smoke` | 启动 → 打开第一篇 → 截图 `build/smoke.png` → 退出 |
 | `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
 | `make smoke-fulltext` | 翻译途中自动抓到全文时译文不错位、网页进程被杀后正文自动恢复（临时库 + 本地模拟网页，不联网） |
+| `make smoke-reading` | 文末上一篇 / 下一篇；阅读位置在切走、去笔记、进速览、杀网页进程、退出前都不丢，读完和手动标已读后清掉；缩略图开关（改 `.local/work.db`，不读钥匙串） |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
 | `make reconcile` | 真实库副本上的译文缓存对账 |
 | `make dom-worker` | 重新打包 `dom-worker.js`（需要 Node，改 `js/dom-worker/` 或升级 `linkedom` / `readability` 时用） |
@@ -33,6 +34,8 @@
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
 - **核心服务只抛 `VersoError`**（typed throws），GRDB 等错误包成 `INTERNAL`。
 - **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑 `js/dom-worker/` 打包出的 `dom-worker.js`。改 `js/dom-worker/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make test`。
+- **阅读位置**：表 `article_progress`（v7），只经 `ReadingProgressService` 读写；Mac 上存和清都走 `ReaderStore.setPosition` 排队，别处不要直接写。段落按内容 hash 存，不存「b12」。程序滚动（恢复位置、跳回原文）不算读到那儿，新加的程序滚动要先调 `ignorePositionAt`。
+- **阅读页新行为由 Mac 端开启**：`loadArticle` 的 `track` / `nav` / `restore` / `reload` 手机端不传，表现不变。正文里的 `data-*` 属性来自订阅源，点击处理要确认元素在自己画的容器里。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
 - **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
 - **版本号规范（SemVer 2.0）**：`Config/Info.plist` 是唯一真源。`CFBundleShortVersionString` 遵循 `MAJOR.MINOR.PATCH`（与 Git tag `vX.Y.Z` 对应，修 Bug 升 PATCH，新功能升 MINOR，不兼容变更升 MAJOR），`CFBundleVersion` 只增不减（用 `make bump V=…` 更新）。发 GitHub Release 时一并上传 `dist/Verso-arm64.zip`、`dist/Verso-arm64.dmg` 和 `dist/SHA256SUMS.txt` 供应用内更新校验。
