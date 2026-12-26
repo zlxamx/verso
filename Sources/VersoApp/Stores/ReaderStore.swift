@@ -145,6 +145,16 @@ final class ReaderStore {
     self.positions = positions
   }
 
+  /// 顶栏里显示的标题
+  var displayTitle: String {
+    guard let a = article else { return "" }
+    if ArticleListStore.isUntitled(a.item.title) {
+      let s = String(a.item.snippet.prefix(60))
+      return s.isEmpty ? (feed?.title ?? "") : s
+    }
+    if mode == .zh, let zh = titleZh, !zh.isEmpty { return zh }
+    return a.item.title
+  }
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
   /// 带音频的文章：阅读页顶部「用默认播放器打开音频」（播客播放推迟后的替代，只放行 http/https）
   var audioURL: URL? {
@@ -176,6 +186,7 @@ final class ReaderStore {
     beginNewContent()
     app?.articleNotes.articleChanged(id)
     guard let id else {
+      app?.focus.exit()
       article = nil
       loadingId = nil
       return
@@ -649,10 +660,18 @@ final class ReaderStore {
   /// 列表的内容、顺序或范围变了：和网页上画着的不同才更新
   func navChanged() {
     guard let id = article?.id, loadingId == nil else { return }
+    app?.list.loadAhead(of: id)
     let nav = app?.list.nav(for: id)
     guard nav != shownNav else { return }
     shownNav = nav
     Task { await bridge.setNav(nav) }
+  }
+
+  /// 进入 / 退出专注（FocusStore 刚改完状态，界面还没重排）
+  func focusChanged(_ on: Bool) {
+    if let id = article?.id, loadingId == nil { shownNav = app?.list.nav(for: id) }
+    madeBridge?.setFocus(on, nav: shownNav)
+    navChanged()
   }
 
   // MARK: - 阅读位置
@@ -740,6 +759,8 @@ final class ReaderStore {
       setPosition(p.articleId, Self.progress(from: p))
     case .openNeighbor(let articleId, let targetId):
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
+    case .backToList:
+      app?.focus.exit()
     case .retryBlock(let id):
       retryBlock(id)
     case .selectionChanged(let sel):

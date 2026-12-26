@@ -43,6 +43,11 @@ public enum SettingsCodec {
       guard let a = ShortcutAction(rawValue: k), let key = v as? String, ShortcutAction.isAllowedKey(key), key != a.defaultKey else { continue }
       s.shortcuts[a] = key
     }
+    // F 是后来加的（专注阅读）：以前把别的操作改成 F 的，保留用户的，专注另找一个没用的键
+    if s.shortcuts[.toggleFocus] == nil, s.shortcuts.values.contains(ShortcutAction.toggleFocus.defaultKey) {
+      let used = Set(ShortcutAction.allCases.map(s.shortcutKey))
+      s.shortcuts[.toggleFocus] = "abcdefghijklmnopqrstuvwxyz".map(String.init).first { !used.contains($0) }
+    }
     if !shortcutConflicts(s).isEmpty { s.shortcuts = [:] }
     let p = obj["price"] as? [String: Any] ?? [:]
     // 缺这个键 → 默认价；显式 null → 用户清空了，不填（S3-21 显示「—」）。

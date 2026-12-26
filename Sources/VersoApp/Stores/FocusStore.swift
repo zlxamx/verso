@@ -1,0 +1,115 @@
+// 专注模式：收起侧栏、列表、顶栏和红绿灯，只剩正文。这里管进出、Esc 的先后、工具栏何时出现、前几次的提示。
+// 只在内存里，重新打开 App 时总是平时的样子；侧栏的收起 / 展开不动，退出后自然是原来那样。
+
+import AppKit
+
+@MainActor
+@Observable
+final class FocusStore {
+  weak var app: AppStore?
+  private(set) var isActive = false
+  /// 浮在正文上方的工具栏正显示着
+  private(set) var barVisible = false
+  /// 用 Tab 叫出来的：键盘焦点在工具栏里，鼠标不在也不收
+  private(set) var barPinned = false
+  /// 「按 F 或 Esc 退出…」
+  private(set) var hintVisible = false
+
+  @ObservationIgnored var defaults = UserDefaults.standard
+  @ObservationIgnored private var hintTask: Task<Void, Never>?
+  @ObservationIgnored private var mouseNearTop = false
+  /// 菜单、确认框、面板开着
+  @ObservationIgnored private var popupOpen = false
+  /// 旁白打开时工具栏一直显示，否则旁白用户够不着
+  @ObservationIgnored private var voiceOver = false
+
+  static let hintKey = "verso.focusHintCount"
+  static let hintTimes = 3
+  /// 鼠标离窗口顶多近算「移到顶部」；出来以后，离开工具栏（52pt）一点才收
+  static let revealZone: CGFloat = 24
+  static let keepZone: CGFloat = 60
+
+  // MARK: - 进入、退出
+
+  func toggle() { isActive ? exit() : enter() }
+
+  func enter() {
+    guard !isActive, let app, app.selection != .notes else { return }
+    let reader = app.reader
+    guard reader.article != nil || reader.loadingId != nil else { return app.show("先打开一篇文章，再进入专注阅读") }
+    // 速览里选中的文章已经在后台打开了，露出正文栏就行
+    app.skimMode = false
+    isActive = true
+    reader.focusChanged(true)
+    showHint()
+  }
+
+  func exit() {
+    guard isActive else { return }
+    isActive = false
+    barPinned = false
+    mouseNearTop = false
+    hintTask?.cancel()
+    hintVisible = false
+    updateBar()
+    app?.reader.focusChanged(false)
+  }
+
+  /// Esc：先收起打开着的东西，再按才退出。返回 false = 没有归这里管的，按键照常往下传
+  /// （大图、弹窗在自己的窗口里接 Esc；划词浮层和高亮面板有自己的按键监视器）
+  func escape() -> Bool {
+    guard isActive, let app, !app.readerNotes.hasOverlay else { return false }
+    if app.articleNotes.isOpen {
+      app.articleNotes.close()
+    } else if barPinned {
+      barPinned = false
+      updateBar()
+    } else {
+      exit()
+    }
+    return true
+  }
+
+  // MARK: - 工具栏
+
+  /// 鼠标在正文栏里移动：离窗口顶多远；nil = 移出去了
+  func mouseMoved(fromTop y: CGFloat?) {
+    mouseNearTop = y.map { $0 <= (barVisible ? Self.keepZone : Self.revealZone) } ?? false
+    if y != nil { barPinned = false }
+    updateBar()
+  }
+
+  /// Tab：键盘用户叫出工具栏
+  func pinBar() {
+    barPinned = isActive
+    updateBar()
+  }
+
+  func popupChanged(open: Bool) {
+    popupOpen = open
+    updateBar()
+  }
+
+  func voiceOverChanged(_ on: Bool) {
+    voiceOver = on
+    updateBar()
+  }
+
+  private func updateBar() {
+    let show = isActive && (mouseNearTop || barPinned || voiceOver || (barVisible && popupOpen))
+    if barVisible != show { barVisible = show }
+  }
+
+  // MARK: - 提示
+
+  private func showHint() {
+    let shown = defaults.integer(forKey: Self.hintKey)
+    guard shown < Self.hintTimes else { return }
+    defaults.set(shown + 1, forKey: Self.hintKey)
+    hintVisible = true
+    hintTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { self?.hintVisible = false }
+    }
+  }
+}

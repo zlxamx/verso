@@ -1,6 +1,6 @@
 // 单键快捷键（S2-14，默认与 Electron 版 App.tsx 的 useGlobalHotkeys 相同）：
-// J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览——这 9 个可在设置「快捷键」里改；
-// 空格/⇧空格 翻页、Esc 退出速览、Enter 速览里打开固定不变。
+// J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览、F 专注——这 10 个可在设置「快捷键」里改；
+// 空格/⇧空格 翻页、Esc 退出速览或专注、专注时 Tab 叫出工具栏、Enter 速览里打开固定不变。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
 // 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
 // （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
@@ -39,6 +39,11 @@ final class KeyboardShortcuts {
     if app.image != nil {
       if e.keyCode == 53 { app.image = nil }   // Esc
       return e.keyCode == 53
+    }
+    // 在「本文笔记」抽屉里打字时 Esc 也先关抽屉；输入法正在组字时归输入法
+    if e.keyCode == 53, app.focus.isActive, !IMEState.composing {
+      if e.isARepeat { return true }
+      if app.focus.escape() { return true }
     }
     if isTyping(in: window) { return false }
     return dispatch(e, app)
@@ -88,7 +93,11 @@ final class KeyboardShortcuts {
       guard app.skimMode, current != nil else { return false }
       app.skimMode = false
       return true
-    case 49:   // 空格 / ⇧空格：正文翻页
+    case 48 where app.focus.isActive && !app.focus.barVisible:   // Tab：键盘用户叫出工具栏
+      app.focus.pinBar()
+      return true
+    case 49:   // 空格 / ⇧空格：正文翻页（键盘焦点在专注工具栏的按钮上时，是按下按钮）
+      if app.focus.barPinned { return false }
       guard current != nil, !app.skimMode else { return false }
       app.reader.scrollPage(up: e.modifierFlags.contains(.shift))
       return true
@@ -106,6 +115,7 @@ final class KeyboardShortcuts {
     case .refresh: app.refresh()
     case .toggleSidebar: app.toggleSidebar()
     case .toggleSkim: app.toggleSkim()
+    case .toggleFocus: if !e.isARepeat { app.focus.toggle() }
     }
     return true
   }

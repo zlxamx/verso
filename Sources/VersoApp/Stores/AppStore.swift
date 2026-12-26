@@ -17,6 +17,7 @@ final class AppStore {
   let readerNotes: ReaderNotesStore
   /// 阅读页「本文笔记」抽屉（N3-01）
   let articleNotes: ArticleNotesStore
+  let focus = FocusStore()
   let updater = AppUpdater()
   /// 分享为图片的面板（N5-01 / N5-02）
   let share = ShareStore()
@@ -93,6 +94,7 @@ final class AppStore {
     notes.app = self
     readerNotes.app = self
     articleNotes.app = self
+    focus.app = self
     share.toast = { [weak self] in self?.show($0) }
     wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
@@ -134,8 +136,11 @@ final class AppStore {
         try await env.backupDaily()
       } catch {
         Log.error("每日备份失败：\(error.detail ?? error.message)")
-        if !warned { show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8)) }
-        warned = true
+        // 专注时先不打断，下一次再说
+        if !warned, !focus.isActive {
+          show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8))
+          warned = true
+        }
       }
       try? await Task.sleep(for: .seconds(3600))
     }
@@ -196,6 +201,7 @@ final class AppStore {
 
   func select(_ item: SidebarItem) {
     guard item != selection else { return }
+    focus.exit()
     // 离开笔记页：卡片里还没存的正文、改了的标题先存掉
     if selection == .notes {
       notes.leavePageDiscardingBlankUpgrade()
@@ -233,11 +239,14 @@ final class AppStore {
     columnVisibility == .doubleColumn
   }
 
+  /// 专注时侧栏本来就收着，不改它原来的样子
   func toggleSidebar() {
+    guard !focus.isActive else { return }
     columnVisibility = columnVisibility == .doubleColumn ? .all : .doubleColumn
   }
 
   func toggleSkim() {
+    focus.exit()
     if skimMode { list.select(nil) } else { Task { await reader.flushPosition() } }
     skimMode.toggle()
     list.syncTitlesForSkim(skimMode)
@@ -309,6 +318,7 @@ final class AppStore {
       let manual = manualRefresh
       manualRefresh = false
       let found = summary.added > 0 ? "新增 \(summary.added) 篇文章" : "已是最新"
+      if !manual, focus.isActive { break }
       if !summary.failed.isEmpty {
         show("\(manual ? "\(found)；" : "")\(summary.failed.count) 个订阅源刷新失败，已在侧栏标出")
       } else if manual {

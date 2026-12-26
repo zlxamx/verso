@@ -15,11 +15,8 @@ struct ReaderColumn: View {
   var body: some View {
     HStack(spacing: 0) {
       VStack(spacing: 0) {
-        headerBar
-        if let banner = reader.banner, reader.article != nil {
-          TranslationBanner(reader: reader, error: banner)
-          Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
-        }
+        // 专注时顶栏和横幅浮在正文上（FocusChrome）；正文的位置在视图树里不变，WKWebView 不重建
+        if !app.focus.isActive { top }
         ZStack {
           VersoPalette.bg(isDark)
           if reader.bridgeCreated {
@@ -32,6 +29,7 @@ struct ReaderColumn: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
+      .modifier(FocusChrome(app: app))
       // 「本文笔记」抽屉（N3-01）：与正文栏并排，自带 52pt 顶栏
       if app.articleNotes.isOpen && reader.article != nil {
         Rectangle().fill(VersoPalette.line(isDark)).frame(width: 1)
@@ -42,21 +40,19 @@ struct ReaderColumn: View {
     .modifier(TranslationDialogs(reader: reader))
   }
 
-  private var displayTitle: String {
-    guard let a = reader.article else { return "" }
-    if ArticleListStore.isUntitled(a.item.title) {
-      let s = String(a.item.snippet.prefix(60))
-      return s.isEmpty ? (reader.feed?.title ?? "") : s
+  @ViewBuilder private var top: some View {
+    headerBar
+    if let banner = reader.banner, reader.article != nil {
+      TranslationBanner(reader: reader, error: banner)
+      Rectangle().fill(VersoPalette.line(isDark)).frame(height: 1)
     }
-    if reader.mode == .zh, let zh = reader.titleZh, !zh.isEmpty { return zh }
-    return a.item.title
   }
 
   private var headerBar: some View {
     HStack(spacing: 12) {
       stickyTitle
       if let a = reader.article {
-        actionControls(for: a)
+        ReaderToolbarItems(app: app, article: a)
       }
     }
     .padding(.leading, 22)
@@ -74,96 +70,12 @@ struct ReaderColumn: View {
   }
 
   private var stickyTitle: some View {
-    let show = reader.article != nil && reader.headerSticky && !displayTitle.isEmpty
-    return HStack(spacing: 8) {
-      if let feed = reader.feed {
-        FeedIcon(title: feed.title, iconURL: feed.iconUrl.flatMap(URL.init(string:)), size: 16)
-      }
-      Text(displayTitle)
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(VersoPalette.ink(isDark))
-        .lineLimit(1)
-        .truncationMode(.tail)
-      Text("\(reader.scrollPercent)%")
-        .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(VersoPalette.faint(isDark))
-        .fixedSize()
-    }
-    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-    .opacity(show ? 1 : 0)
-    .offset(y: show ? 0 : 4)
-    .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: show)
-    .allowsHitTesting(false)
-  }
-
-  @ViewBuilder
-  private func actionControls(for a: Article) -> some View {
-    HStack(spacing: 4) {
-      TranslationToolbarItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
-
-      if reader.hasSome || reader.translatable || reader.status == .running || reader.status == .doneWithFailures {
-        Rectangle()
-          .fill(VersoPalette.line(isDark))
-          .frame(width: 1, height: 16)
-          .padding(.horizontal, 4)
-      }
-
-      HStack(spacing: 2) {
-        VersoIconButton(
-          systemImage: a.item.isRead ? "circle" : "record.circle",
-          helpText: a.item.isRead ? "标为未读" + app.settings.shortcutHint(.toggleRead) : "标为已读" + app.settings.shortcutHint(.toggleRead),
-          active: !a.item.isRead
-        ) {
-          app.list.toggleRead(a.id)
-        }
-
-        VersoIconButton(
-          systemImage: a.item.isStarred ? "star.fill" : "star",
-          helpText: a.item.isStarred ? "取消星标" + app.settings.shortcutHint(.toggleStar) : "添加星标" + app.settings.shortcutHint(.toggleStar),
-          active: a.item.isStarred
-        ) {
-          app.list.toggleStar(a.id)
-        }
-
-        VersoIconButton(
-          systemImage: "doc.text",
-          helpText: a.isFullText ? "重新抓取全文" : "抓取全文",
-          active: a.isFullText,
-          loading: reader.fetchingFullText
-        ) {
-          reader.fetchFullText()
-        }
-        .disabled(a.url == nil || reader.fetchingFullText)
-
-        VersoIconButton(
-          systemImage: "safari",
-          helpText: "在浏览器中打开" + app.settings.shortcutHint(.openInBrowser)
-        ) {
-          app.openExternal(a.url)
-        }
-        .disabled(a.url == nil)
-
-        VersoIconButton(
-          systemImage: "link",
-          helpText: "复制链接"
-        ) {
-          app.copyArticleLink(a.id)
-        }
-        .disabled(a.url == nil)
-
-        VersoIconButton(
-          systemImage: "highlighter",
-          helpText: app.articleNotes.isOpen ? "收起本文笔记" : "本文笔记",
-          active: app.articleNotes.isOpen
-        ) {
-          app.articleNotes.toggle()
-        }
-        .disabled(app.noteService == nil)
-
-        ReaderMoreMenuButton(app: app, article: a)
-      }
-    }
-    .fixedSize()
+    let show = reader.article != nil && reader.headerSticky && !reader.displayTitle.isEmpty
+    return ReaderTitleLabel(reader: reader)
+      .opacity(show ? 1 : 0)
+      .offset(y: show ? 0 : 4)
+      .animation(app.settings.reduceMotion ? nil : .easeOut(duration: 0.18), value: show)
+      .allowsHitTesting(false)
   }
 
   @ViewBuilder private var placeholder: some View {
@@ -176,6 +88,124 @@ struct ReaderColumn: View {
         PlaceholderView(systemImage: "book", text: "选择一篇文章开始阅读")
       }
     }
+  }
+}
+
+/// 来源图标 · 标题 · 百分比（顶栏吸顶时、专注的工具栏里）
+struct ReaderTitleLabel: View {
+  let reader: ReaderStore
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    let isDark = scheme == .dark
+    HStack(spacing: 8) {
+      if let feed = reader.feed {
+        FeedIcon(title: feed.title, iconURL: feed.iconUrl.flatMap(URL.init(string:)), size: 16)
+      }
+      Text(reader.displayTitle)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(VersoPalette.ink(isDark))
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Text("\(reader.scrollPercent)%")
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(VersoPalette.faint(isDark))
+        .fixedSize()
+    }
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// 正文工具栏右边的按钮：平时的顶栏和专注的工具栏共用
+struct ReaderToolbarItems: View {
+  let app: AppStore
+  let article: Article
+  @Environment(\.colorScheme) private var scheme
+
+  private var reader: ReaderStore { app.reader }
+
+  var body: some View {
+    HStack(spacing: 4) {
+      TranslationToolbarItems(reader: reader, showTokenEstimate: app.settings.showTokenEstimate)
+
+      if reader.hasSome || reader.translatable || reader.status == .running || reader.status == .doneWithFailures {
+        Rectangle()
+          .fill(VersoPalette.line(scheme == .dark))
+          .frame(width: 1, height: 16)
+          .padding(.horizontal, 4)
+      }
+
+      HStack(spacing: 2) {
+        stateButtons
+        sourceButtons
+      }
+    }
+    .fixedSize()
+  }
+
+  @ViewBuilder private var stateButtons: some View {
+    VersoIconButton(
+      systemImage: article.item.isRead ? "circle" : "record.circle",
+      helpText: article.item.isRead ? "标为未读" + app.settings.shortcutHint(.toggleRead) : "标为已读" + app.settings.shortcutHint(.toggleRead),
+      active: !article.item.isRead
+    ) {
+      app.list.toggleRead(article.id)
+    }
+
+    VersoIconButton(
+      systemImage: article.item.isStarred ? "star.fill" : "star",
+      helpText: article.item.isStarred ? "取消星标" + app.settings.shortcutHint(.toggleStar) : "添加星标" + app.settings.shortcutHint(.toggleStar),
+      active: article.item.isStarred
+    ) {
+      app.list.toggleStar(article.id)
+    }
+  }
+
+  @ViewBuilder private var sourceButtons: some View {
+    VersoIconButton(
+      systemImage: "doc.text",
+      helpText: article.isFullText ? "重新抓取全文" : "抓取全文",
+      active: article.isFullText,
+      loading: reader.fetchingFullText
+    ) {
+      reader.fetchFullText()
+    }
+    .disabled(article.url == nil || reader.fetchingFullText)
+
+    VersoIconButton(
+      systemImage: "safari",
+      helpText: "在浏览器中打开" + app.settings.shortcutHint(.openInBrowser)
+    ) {
+      app.openExternal(article.url)
+    }
+    .disabled(article.url == nil)
+
+    VersoIconButton(
+      systemImage: "link",
+      helpText: "复制链接"
+    ) {
+      app.copyArticleLink(article.id)
+    }
+    .disabled(article.url == nil)
+
+    VersoIconButton(
+      systemImage: "highlighter",
+      helpText: app.articleNotes.isOpen ? "收起本文笔记" : "本文笔记",
+      active: app.articleNotes.isOpen
+    ) {
+      app.articleNotes.toggle()
+    }
+    .disabled(app.noteService == nil)
+
+    if !app.focus.isActive {
+      VersoIconButton(
+        systemImage: "arrow.up.left.and.arrow.down.right", helpText: "专注阅读" + app.settings.shortcutHint(.toggleFocus)
+      ) {
+        app.focus.enter()
+      }
+    }
+
+    ReaderMoreMenuButton(app: app, article: article)
   }
 }
 

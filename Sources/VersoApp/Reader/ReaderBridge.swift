@@ -15,6 +15,7 @@ final class ReaderBridge: NSObject {
   /// 网页进程退出、外壳重新加载好以后调用：网页是空的，由调用方重新画文章
   var onProcessTerminated: (() -> Void)?
   private var needsTerminationRecovery = false
+  private var focusOn = false
 
   /// JS → Swift（§4.2）
   enum Message {
@@ -36,6 +37,8 @@ final class ReaderBridge: NSObject {
     case readingPosition(Position)
     /// 点了文末的上一篇 / 下一篇
     case openNeighbor(articleId: Int64, targetId: Int64)
+    /// 专注时读到最后一篇，点了「回到列表」
+    case backToList
   }
 
   // MARK: - 文末的上一篇 / 下一篇
@@ -46,10 +49,15 @@ final class ReaderBridge: NSObject {
       var title: String
       /// 「3 天前」
       var time: String
+      /// 来自哪个订阅：专注时才标
+      var feedTitle: String?
+      var feedIcon: String?
     }
     /// 没有就不显示那一侧
     var prev: Link?
     var next: Link?
+    /// 专注时真的读到了列表最后一篇：列表的名字
+    var lastOf: String?
   }
 
   // MARK: - 阅读位置
@@ -236,6 +244,15 @@ final class ReaderBridge: NSObject {
 
   func setNav(_ nav: Nav?) async { await call("VersoReader.setNav(JSON.parse(n))", ["n": Self.json(nav)]) }
 
+  /// 进入 / 退出专注，连同那时的文末内容。不等结果、当场发出：网页要在布局改变之前收到，才能盯住正在读的那一段
+  func setFocus(_ on: Bool, nav: Nav?) {
+    focusOn = on
+    // 外壳还没加载好时，等 ready 再告诉它
+    guard isReady else { return }
+    webView.callAsyncJavaScript(
+      "VersoReader.setFocus(o, JSON.parse(n))", arguments: ["o": on, "n": Self.json(nav)], in: nil, in: .page, completionHandler: nil)
+  }
+
   /// 还没上报的阅读位置（退出 App 前取）
   func takePosition() async -> Position? {
     guard isReady, let msg = await call("return VersoReader.takePosition()") as? [String: Any] else { return nil }
@@ -271,6 +288,7 @@ final class ReaderBridge: NSObject {
     case "ready":
       Log.info("阅读页 ready")
       isReady = true
+      if focusOn { setFocus(true, nav: nil) }
       if let a = lastAppearance {
         lastAppearance = nil
         Task { await setAppearance(a) }
@@ -309,6 +327,8 @@ final class ReaderBridge: NSObject {
       if let id = (msg["articleId"] as? NSNumber)?.int64Value, let target = (msg["targetId"] as? NSNumber)?.int64Value {
         onMessage?(.openNeighbor(articleId: id, targetId: target))
       }
+    case "backToList":
+      onMessage?(.backToList)
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":

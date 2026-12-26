@@ -78,6 +78,10 @@ struct AppCommands: Commands {
     CommandGroup(after: .toolbar) {
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.control, .command])
+        .disabled(app.focus.isActive)
+      // 单键快捷键不能设成菜单的按键（打字时也会触发），写在标题里
+      Button((app.focus.isActive ? "退出专注阅读" : "专注阅读") + app.settings.shortcutHint(.toggleFocus)) { app.focus.toggle() }
+        .disabled(app.selection == .notes)
       Button("切换编辑 / 预览") { Task { await app.notes.toggleCardMode() } }
         .keyboardShortcut("e")
         .disabled(!(app.selection == .notes && app.notes.hasOpenCard))

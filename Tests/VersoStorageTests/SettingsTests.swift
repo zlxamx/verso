@@ -235,6 +235,9 @@ extension SettingsTests {
     #expect(a.shortcuts == [.refresh: "u"])
     let b = SettingsCodec.decode(["shortcuts": ["refresh": "j"]])
     #expect(b.shortcuts.isEmpty)
+    // 0.10.0 时把刷新改成了 F：保留，后来加的「专注阅读」另找一个键
+    let c = SettingsCodec.decode(["shortcuts": ["refresh": "f", "next": "a"]])
+    #expect(c.shortcuts == [.refresh: "f", .next: "a", .toggleFocus: "b"])
   }
 
   @Test("快捷键校验：重复键、非法键拒绝保存")

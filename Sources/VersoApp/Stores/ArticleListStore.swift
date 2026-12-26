@@ -114,6 +114,7 @@ final class ArticleListStore {
     }
     loading = false
     loadedOnce = true
+    app?.reader.navChanged()
   }
 
   func loadMore() {
@@ -122,16 +123,22 @@ final class ArticleListStore {
     let seq = requestSeq
     loading = true
     Task {
-      defer { if seq == requestSeq { loading = false } }
-      guard let page = try? await articles.list(q) else { return }
+      guard let page = try? await articles.list(q) else {
+        if seq == requestSeq { loading = false }
+        return
+      }
       let read = await fetchProgress(page.items)
       guard seq == requestSeq else { return }
+      // 先记游标：rows 一变，文末就要按它判断后面还有没有
+      nextCursor = page.nextCursor
       let known = Set(items.map(\.id))
       let fresh = page.items.filter { !known.contains($0.id) }
       progress.merge(read) { old, _ in old }
       items += fresh
       rows += fresh.map(makeRow)
-      nextCursor = page.nextCursor
+      loading = false
+      // 这一页可能全是已有的：专注时还不知道下一篇就接着取
+      app?.reader.navChanged()
       if titlesActive && titlesTask == nil { startTitleQueue() }
     }
   }
@@ -139,6 +146,12 @@ final class ArticleListStore {
   private func fetchProgress(_ items: [ArticleListItem]) async -> [Int64: ReadingProgress] {
     guard let positions, !items.isEmpty else { return [:] }
     return (try? await positions.progress(items.map(\.id))) ?? [:]
+  }
+
+  /// 专注时文末要写明下一篇，列表又不在屏幕上：离已加载的末尾不到 10 篇就先取下一页
+  func loadAhead(of id: Int64) {
+    guard app?.focus.isActive == true, let i = rows.firstIndex(where: { $0.id == id }), i >= rows.count - 10 else { return }
+    loadMore()
   }
 
   /// 刷新完成后：重新取第一页，插入新文章并同步已有文章被 RSS 升级后的摘要/封面，已有的已读与星标状态原样保留
@@ -164,6 +177,7 @@ final class ArticleListStore {
       let fresh = page.items.filter { !known.contains($0.id) }
       guard !fresh.isEmpty || updatedExisting else { return }
       if !fresh.isEmpty {
+        if items.isEmpty { nextCursor = page.nextCursor }
         items = (items + fresh).sorted { ($0.publishedAt, $0.id) > ($1.publishedAt, $1.id) }
       }
       rebuildRows()
@@ -226,12 +240,21 @@ final class ArticleListStore {
 
   func item(_ id: Int64) -> ArticleListItem? { items.first { $0.id == id } }
 
-  /// 文末的上一篇 / 下一篇：只有单个源的列表才有，顺序就是列表的顺序（下一篇 = 下一行，更早的一篇）
+  /// 文末的上一篇 / 下一篇，顺序就是列表的顺序（下一篇 = 下一行，更早的一篇）。平时只有单个源的列表才有；
+  /// 专注时看不到列表，哪种列表都有，并标出订阅。下一页还没取到时先不写下一篇，真的没有了才说「后面没有了」
   func nav(for id: Int64) -> ReaderBridge.Nav? {
+    guard let app else { return nil }
+    let focus = app.focus.isActive
+    if !focus { guard case .feed = app.selection else { return nil } }
     // 刚换范围、手里还是上一个范围的文章时没有
-    guard case .feed? = app?.selection, loadedScope == app?.selection.scope, let i = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    guard loadedScope != nil, loadedScope == app.selection.scope, let i = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    if focus, i == rows.count - 1, nextCursor == nil { return ReaderBridge.Nav(lastOf: app.title(for: app.selection)) }
     func link(_ i: Int) -> ReaderBridge.Nav.Link? {
-      rows.indices.contains(i) ? .init(id: rows[i].id, title: rows[i].primaryTitle, time: rows[i].timeText) : nil
+      guard rows.indices.contains(i) else { return nil }
+      let r = rows[i]
+      return .init(
+        id: r.id, title: r.primaryTitle, time: r.timeText, feedTitle: focus && !r.feedTitle.isEmpty ? r.feedTitle : nil,
+        feedIcon: focus ? r.feedIconURL?.absoluteString : nil)
     }
     let nav = ReaderBridge.Nav(prev: link(i - 1), next: link(i + 1))
     return nav.prev == nil && nav.next == nil ? nil : nav
@@ -361,7 +384,7 @@ final class ArticleListStore {
             titlesOn = false
             skimTitlesPaused = true
             titlesBlocked = true
-            app?.show("翻译标题失败：\(error.message)")
+            if app?.focus.isActive != true { app?.show("翻译标题失败：\(error.message)") }
           }
           return
         }

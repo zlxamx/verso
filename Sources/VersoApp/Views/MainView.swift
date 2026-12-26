@@ -1,5 +1,5 @@
 // 主窗口（路线 A）：三栏独立 52pt 无边框扁平顶栏 + 1px 发丝拖拽分隔条（侧栏 256 / 列表 340 / 正文自适应），
-// 速览模式为侧栏 + 宽列表。提示条、图片查看层、添加 / 编辑订阅面板都挂在这里。
+// 速览模式为侧栏 + 宽列表，专注模式只剩正文。提示条、图片查看层、添加 / 编辑订阅面板都挂在这里。
 
 import AppKit
 import SwiftUI
@@ -16,7 +16,7 @@ struct MainView: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      if !app.sidebarCollapsed {
+      if !app.sidebarCollapsed && !app.focus.isActive {
         SidebarView(app: app)
           .frame(width: sidebarWidth)
         ColumnResizer(
@@ -43,6 +43,7 @@ struct MainView: View {
     .tint(app.settings.accentColor.color(dark: isDark))
     .environment(\.versoAccent, app.settings.accentColor)
     .environment(\.versoReduceMotion, app.settings.reduceMotion)
+    .modifier(FocusTrafficLights(hidden: app.focus.isActive && !app.focus.barVisible))
     .modifier(FeedSheets(app: app))
     .modifier(ShareSheetHost(app: app))
     .sheet(isPresented: Binding(
@@ -76,11 +77,13 @@ struct MainView: View {
       ArticleListColumn(app: app, skim: true)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
-      ArticleListColumn(app: app, skim: false)
-        .modifier(ListFrame(width: listWidth))
-      ColumnResizer(
-        width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
-      )
+      if !app.focus.isActive {
+        ArticleListColumn(app: app, skim: false)
+          .modifier(ListFrame(width: listWidth))
+        ColumnResizer(
+          width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
+        )
+      }
       ReaderColumn(app: app)
         .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
     }

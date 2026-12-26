@@ -390,7 +390,7 @@ public enum FeedSortOrder: String, Codable, Sendable, CaseIterable {
 
 /// 可自定义的单键快捷键（主窗口、不在输入框时生效）。空格 / Esc / Enter 固定不可改。
 public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
-  case next, previous, toggleRead, toggleStar, openInBrowser, editFeed, refresh, toggleSidebar, toggleSkim
+  case next, previous, toggleRead, toggleStar, openInBrowser, editFeed, refresh, toggleSidebar, toggleSkim, toggleFocus
 
   public var title: String {
     switch self {
@@ -403,6 +403,7 @@ public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
     case .refresh: "刷新"
     case .toggleSidebar: "收起 / 展开侧栏"
     case .toggleSkim: "速览模式"
+    case .toggleFocus: "专注阅读"
     }
   }
 
@@ -417,6 +418,7 @@ public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
     case .refresh: "r"
     case .toggleSidebar: "["
     case .toggleSkim: "l"
+    case .toggleFocus: "f"
     }
   }
 

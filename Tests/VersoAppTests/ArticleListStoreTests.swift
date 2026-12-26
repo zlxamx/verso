@@ -69,6 +69,43 @@ struct ArticleListStoreTests {
     #expect(list.nav(for: 3) == nil)
   }
 
+  @Test func focusShowsNeighborsInEveryList() async throws {
+    await articles.set((1...5).map { item($0) })
+    list.feedsChanged([1: feed(1, "夜读")])
+    app.select(.unread)
+    list.reload()
+    try await wait { !list.loading && !list.rows.isEmpty }
+    #expect(list.nav(for: 3) == nil, "平时只有单个源才有")
+    app.reader.open(3)
+    app.focus.enter()
+    let nav = list.nav(for: 3)
+    #expect(nav?.prev?.id == 4 && nav?.next?.id == 2 && nav?.lastOf == nil)
+    #expect(nav?.next?.feedTitle == "夜读" && nav?.next?.feedIcon == "https://x.test/i.png")
+    #expect(list.nav(for: 1) == .init(lastOf: "未读"), "真的是最后一篇")
+    app.focus.exit()
+    #expect(list.nav(for: 3) == nil)
+  }
+
+  @Test func focusLoadsMoreBeforeSayingItIsTheLast() async throws {
+    try await open(count: 60)
+    app.reader.open(11)
+    app.focus.enter()
+    // 第一页的最后一行：后面还有，只是没取到
+    #expect(list.nav(for: 11)?.lastOf == nil && list.nav(for: 11)?.next == nil && list.nav(for: 11)?.prev?.id == 12)
+    list.loadAhead(of: 40)
+    #expect(!list.loading, "离末尾还远")
+    list.loadAhead(of: 15)
+    try await wait { list.rows.count == 60 && !list.loading }
+    #expect(list.nav(for: 11)?.next?.id == 10)
+    #expect(list.nav(for: 1)?.lastOf == "订阅")
+  }
+
+  @Test func outsideFocusNothingIsLoadedAhead() async throws {
+    try await open(count: 60)
+    list.loadAhead(of: 11)
+    #expect(!list.loading)
+  }
+
   @Test func changesWhileLoadingAreNotLost() async throws {
     await articles.set((1...5).map { item($0) })
     await articles.hold()
@@ -170,4 +207,10 @@ private actor PagedArticles: ArticleService {
   func fetchFullText(_ id: Int64) async throws(VersoError) -> Article { throw VersoError(.internal, "没用到") }
   func recordOpen(_ id: Int64) async throws(VersoError) {}
   func readingScores(days: Int) async throws(VersoError) -> [Int64: Int] { [:] }
+}
+
+private func feed(_ id: Int64, _ title: String) -> Feed {
+  Feed(
+    id: id, folderId: nil, title: title, feedUrl: "https://x.test/feed", siteUrl: nil, iconUrl: "https://x.test/i.png", alwaysFullText: false,
+    lastFetchedAt: nil, lastError: nil, unread: 0)
 }

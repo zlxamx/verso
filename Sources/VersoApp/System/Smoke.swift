@@ -10,6 +10,7 @@
 // VERSO_SMOKE_SHARE=<目录>（make smoke-share）：分享为图片，各种组合直接写成 PNG、截两种面板，见 SmokeShare。
 // VERSO_SMOKE_FULLTEXT=1（make smoke-fulltext）：翻译途中换成全文、网页进程退出后恢复，见 SmokeFullText。
 // VERSO_SMOKE_READING=1（make smoke-reading）：文末上一篇 / 下一篇、阅读位置的保存与恢复、缩略图开关，见 SmokeReading。
+// VERSO_SMOKE_FOCUS=1（make smoke-focus）：专注模式，见 SmokeFocus。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -41,7 +42,7 @@ enum Smoke {
     #if DEBUG
       if env["VERSO_SMOKE_FULLTEXT"] != nil { await fullText(app) }
     #endif
-    if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
+    if env["VERSO_SMOKE_FOCUS"] != nil { await SmokeFocus.run(app) } else if env["VERSO_MOCK_DEEPSEEK"] != nil { await translate(app) }
     if let pdf = env["VERSO_SMOKE_PDF"] { await exportPDF(app, to: URL(filePath: pdf)) }
     if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }
     if env["VERSO_SMOKE_NOTES"] != nil { await SmokeNotes.run(app) }
