@@ -62,10 +62,22 @@ enum SmokeFocus {
     return (r?["id"] as? String ?? "-", (r?["y"] as? NSNumber)?.doubleValue ?? .nan)
   }
 
+  /// 这里是一下子跳到中间的，上方的图还没载入；测量途中载入会撑开正文、按新布局重报位置，那不算进出专注造成的
+  private static func imagesLoaded(_ app: AppStore) async {
+    await app.reader.bridge.call("document.querySelectorAll('#verso-article img').forEach(function (i) { i.loading = 'eager' })")
+    for _ in 0..<50 {
+      let waiting = await app.reader.bridge.call(
+        "return Array.from(document.querySelectorAll('#verso-article img')).some(function (i) { return !i.complete })") as? Bool
+      if waiting == false { return }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+  }
+
   private static func enterAndLeave(_ app: AppStore, _ window: NSWindow, _ name: String) async {
     let web = app.reader.bridge.webView
     let sidebar = app.sidebarCollapsed
     await app.reader.bridge.call("window.dispatchEvent(new Event('wheel')); window.scrollTo(0, document.getElementById('verso-article').offsetHeight * 0.4)")
+    await imagesLoaded(app)
     try? await Task.sleep(for: .milliseconds(900))
     let id = app.reader.article?.id ?? 0
     let saved = (try? await app.env.positions?.progress([id]))?[id]
