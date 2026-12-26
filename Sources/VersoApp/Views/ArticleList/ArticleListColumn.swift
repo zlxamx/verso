@@ -152,7 +152,7 @@ struct ArticleListColumn: View {
 
   @ViewBuilder private var stateOverlay: some View {
     if list.rows.isEmpty && (!list.loadedOnce || list.loading) {
-      ArticleListSkeleton()
+      ArticleListSkeleton(thumbnails: app.settings.showThumbnails)
     } else if list.loadedOnce && list.rows.isEmpty && !list.loading {
       if app.effectiveUnreadOnly || app.selection == .unread {
         PlaceholderView(
@@ -175,6 +175,7 @@ struct ArticleListColumn: View {
 
 /// 首次加载时的骨架占位行（与常规列表行同构）
 private struct ArticleListSkeleton: View {
+  let thumbnails: Bool
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoReduceMotion) private var reduceMotion
   @State private var pulse = false
@@ -194,10 +195,12 @@ private struct ArticleListSkeleton: View {
             Capsule().fill(VersoPalette.skel(isDark)).frame(width: 150, height: 12)
             Capsule().fill(VersoPalette.skel(isDark)).frame(width: 190, height: 9)
           }
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(VersoPalette.skel(isDark))
-            .frame(width: 56, height: 56)
-            .padding(.leading, 4)
+          if thumbnails {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+              .fill(VersoPalette.skel(isDark))
+              .frame(width: 56, height: 56)
+              .padding(.leading, 4)
+          }
         }
         .padding(.vertical, 14)
         .padding(.leading, 20)

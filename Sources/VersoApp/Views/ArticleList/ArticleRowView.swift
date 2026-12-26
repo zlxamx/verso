@@ -34,6 +34,7 @@ struct ArticleRowView: View, Equatable {
 
       if let thumbnailURL = row.thumbnailURL {
         ArticleThumbnailView(url: thumbnailURL)
+          .opacity(row.isRead ? 0.55 : 1)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,6 +105,14 @@ struct ArticleRowView: View, Equatable {
         .fixedSize(horizontal: true, vertical: false)
         .padding(.leading, 2)
       }
+
+      if let progressText = row.progressText {
+        Text("·")
+          .accessibilityHidden(true)
+        Text(progressText)
+          .fixedSize(horizontal: true, vertical: false)
+          .foregroundStyle(accent.color(dark: isDark))
+      }
     }
     .font(.system(size: 11, weight: .medium))
     .foregroundStyle(row.isRead ? VersoPalette.faint(isDark).opacity(0.75) : VersoPalette.faint(isDark))
@@ -135,6 +144,7 @@ struct ArticleRowView: View, Equatable {
     if !row.feedTitle.isEmpty { parts.append(row.feedTitle) }
     parts.append(row.timeText)
     if let badge = row.badge { parts.append(badge) }
+    if let progressText = row.progressText { parts.append(progressText) }
     return parts.joined(separator: "，")
   }
 }

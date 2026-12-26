@@ -12,6 +12,7 @@ struct AppearanceSettingsView: View {
   var body: some View {
     Form {
       appearanceSection
+      listSection
       typographySection
       motionSection
     }
@@ -54,6 +55,24 @@ struct AppearanceSettingsView: View {
         .help(accent.displayName)
         .accessibilityLabel(accent.displayName)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+      }
+    }
+  }
+
+  private var listSection: some View {
+    Section("文章列表") {
+      Toggle(
+        isOn: Binding(
+          get: { settings.showThumbnails },
+          set: { v in update { $0.showThumbnails = v } }
+        )
+      ) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("显示文章缩略图")
+          Text("没有图片的文章只显示文字。")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
       }
     }
   }

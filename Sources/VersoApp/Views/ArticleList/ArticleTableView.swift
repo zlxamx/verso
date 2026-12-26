@@ -101,14 +101,26 @@ struct ArticleTableView: NSViewRepresentable {
         skim = p.skim
         hoveredRow = -1
         table.rowHeight = skim ? 36 : 96
+        // 清掉旧的选中：新列表里选中的恰好是同一行号时，syncSelection 也要滚过去
+        syncingSelection = true
+        table.deselectAll(nil)
+        syncingSelection = false
         table.reloadData()
         if modeChanged { scrollToSelection(center: true) } else { table.scroll(.zero) }
         let gen = generation
         table.layoutSubtreeIfNeeded()
-        DispatchQueue.main.async { p.onRendered(gen) }
+        DispatchQueue.main.async { [weak self] in
+          self?.revealSelection()
+          p.onRendered(gen)
+        }
       } else if old.map(\.id) == rows.map(\.id) {
         let changed = IndexSet(rows.indices.filter { rows[$0] != old[$0] })
-        for idx in changed { refreshCell(idx) }
+        // 缩略图出现或消失会改变行高，表格不会自己重量（开关缩略图时整个列表都变）
+        if !skim, changed.contains(where: { (rows[$0].thumbnailURL == nil) != (old[$0].thumbnailURL == nil) }) {
+          reloadPreservingScroll()
+        } else {
+          for idx in changed { refreshCell(idx) }
+        }
       } else if rows.count > old.count, Array(rows.prefix(old.count)).map(\.id) == old.map(\.id) {
         table.insertRows(at: IndexSet(old.count..<rows.count), withAnimation: [])
       } else {
@@ -157,6 +169,29 @@ struct ArticleTableView: NSViewRepresentable {
       }
     }
 
+    /// 整表重排，第一个可见行留在原来的位置
+    private func reloadPreservingScroll() {
+      guard let table, let scroll = table.enclosingScrollView else { return }
+      let clip = scroll.contentView
+      let first = table.rows(in: clip.bounds).location
+      let offset = table.rect(ofRow: first).minY - clip.bounds.minY
+      let atTop = clip.bounds.minY <= 0
+      // 重排会清掉选中；在这里原样选回去，免得 syncSelection 以为换了文章、滚到选中的那一行
+      let selected = table.selectedRow
+      syncingSelection = true
+      table.reloadData()
+      if selected >= 0, selected < rows.count { table.selectRowIndexes([selected], byExtendingSelection: false) }
+      syncingSelection = false
+      table.layoutSubtreeIfNeeded()
+      guard !atTop, first < rows.count else { return }
+      // 上面的行还没重新量过，按估高先滚过去，排好版再对一次
+      for _ in 0..<2 {
+        clip.scroll(to: NSPoint(x: 0, y: max(0, table.rect(ofRow: first).minY - offset)))
+        scroll.reflectScrolledClipView(clip)
+        table.layoutSubtreeIfNeeded()
+      }
+    }
+
     /// 就地更新屏幕上已有的单元格；不在屏幕上的行不用管，滚到时 viewFor 按最新 rows 建。
     /// 不用 reloadData(forRowIndexes:)：实测那条路径换上的 NSHostingView 不重绘，数据已更新、屏幕却停在旧内容，
     /// 要滚动或切换后才显示（列表标题译文只显示前几条）
@@ -188,6 +223,15 @@ struct ArticleTableView: NSViewRepresentable {
       }
       syncingSelection = false
       refreshSelectionAdjacents(old: prev, new: index ?? -1)
+    }
+
+    /// 换了一批行之后，选中的那行可能在很下面：行高是估的，滚过去排好版再对一次。表格刚建时还没有大小，所以推迟一拍才调用
+    private func revealSelection() {
+      guard let table, let scroll = table.enclosingScrollView, table.selectedRow >= 0 else { return }
+      for _ in 0..<3 where !scroll.contentView.bounds.contains(table.rect(ofRow: table.selectedRow)) {
+        table.scrollRowToVisible(table.selectedRow)
+        table.layoutSubtreeIfNeeded()
+      }
     }
 
     private func refreshSelectionAdjacents(old: Int, new: Int) {
