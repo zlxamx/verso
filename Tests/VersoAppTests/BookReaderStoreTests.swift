@@ -200,6 +200,34 @@ struct BookReaderStoreTests {
     #expect(await books.position?.progress.percent == 30)
   }
 
+  @Test func notesListedInTheTocAreNotReading() async throws {
+    let r = try await opened()
+    await scroll(r, 30)
+    r.openToc(r.tocRows.last!)
+    try await settled(r, chapter: 4)
+    #expect(r.returnPoint?.chapterId == 1 && r.currentTocRow?.title == "注释")
+    #expect(await books.position?.chapterId == 1, "目录里列着的书末注释也不算读到那儿")
+    #expect(await !books.log.contains("open 4"))
+    #expect(r.tocReadBefore == 0, "前面几章不因此变成读过")
+  }
+
+  /// 正文里报的是整数，存的带小数：显示的要和书架一样，都往下取
+  @Test func percentAgreesWithTheShelf() async throws {
+    let r = try await opened()
+    for p in [56.9, 99.9, 57.0] {
+      await scroll(r, p)
+      let stored = try #require(await books.position)
+      let shelf = BookProgressMath.percent(before: 0, chapter: 1000, chapterPercent: stored.progress.percent, total: 3000)
+      #expect(r.bookPercent == ShelfText.percent(shelf))
+    }
+    #expect(ShelfText.percent(28.999999999999996) == 29 && ShelfText.percent(99.99) == 99)
+  }
+
+  @Test func originDecidesWhereBackGoes() {
+    #expect(BookOrigin(.shelf) == .shelf && BookOrigin(.notes) == .notes && BookOrigin(.feed(3)) == .subscriptions)
+    #expect(make(origin: .notes).origin.title == "笔记")
+  }
+
   @Test func followingALinkCountsOnlyAfterReadingThere() async throws {
     let r = try await opened()
     await scroll(r, 30)
@@ -342,7 +370,7 @@ struct BookReaderStoreTests {
   @Test func progressShowsOnlyNearTheEdges() async throws {
     let r = try await opened()
     await scroll(r, 50)
-    #expect(r.bookPercent == 17 && r.chapterLeft == "本章还有约 5 分钟")
+    #expect(r.bookPercent == 16 && r.chapterLeft == "本章还有约 5 分钟")
     #expect(!r.progressVisible)
     for (top, bottom, shown) in [(400.0, 10.0, true), (360, 50, true), (300, 200, false), (5, 700, true), (nil, nil, false)] as [(CGFloat?, CGFloat?, Bool)] {
       r.mouseMoved(fromTop: top, fromBottom: bottom)

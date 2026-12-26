@@ -50,6 +50,39 @@ function setup() {
 }
 
 describe.concurrent('图书阅读视图', () => {
+  it('百分比往下取整，到底才是 100；文章仍四舍五入', async () => {
+    for (const [book, want] of [[7, 99], [null, 100]]) {
+      const ctx = setup()
+      ctx.load(100, { book, track: book != null })
+      const last = () => ctx.of('scrollProgress').at(-1).percent
+      ctx.window.scrollTo(0, (book != null ? 40000 : 40250) * 0.996 - VIEW * 0.996)
+      await wait(50)
+      expect(last()).toBe(want)
+      ctx.window.scrollTo(0, 99999)
+      await wait(50)
+      expect(last()).toBe(100)
+    }
+  })
+
+  it('翻译从一章中间开始：上面的译文插进来，正在读的那段不动，也不算用户滚过；文章和原来一样', async () => {
+    const zh = (t) => ({ status: 'done', html: `<p>${t}</p>`, text: t })
+    for (const book of [7, null]) {
+      const ctx = setup()
+      ctx.window.scrollBy = (_, d) => ctx.window.scrollTo(0, ctx.y + d)
+      ctx.load(10, { book })
+      ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
+      ctx.window.scrollTo(0, 2100)
+      ctx.reader.takePosition()
+      const at = () => ctx.document.querySelector('[data-block-id="b5"]').getBoundingClientRect().top
+      const before = at()
+      ctx.reader.applyBlock('b1', zh('一'), true)
+      ctx.reader.applyBlock('b8', zh('八'), true)
+      ctx.reader.applyBlock('b2', zh('二'), true)
+      expect(at() - before).toBe(book ? 0 : 800)
+      if (book) expect(ctx.y).toBe(2900)
+    }
+  })
+
   it('章末是「上一章 / 下一章」；点了只通知 App，不自己接着滚', () => {
     const ctx = setup()
     ctx.load(3, { nav: { unit: '章', prev: { id: 10, title: '渡口', time: '' }, next: { id: 12, title: '灯塔看守', time: '' } } })
