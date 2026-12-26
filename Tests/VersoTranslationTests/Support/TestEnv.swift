@@ -27,7 +27,7 @@ final class RecordingBus: EventBus, @unchecked Sendable {
     for e in events { if case .titleTranslated(let id, let zh) = e { out[id] = zh } }
     return out
   }
-  var fatal: (articleId: Int64, error: VersoError)? {
+  var fatal: (content: ContentID, error: VersoError)? {
     for e in events { if case .translationFatal(let id, let err) = e { return (id, err) } }
     return nil
   }

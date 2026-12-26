@@ -219,6 +219,13 @@ extension AppStore {
 
   // MARK: - 日志（S4-19）
 
+  private static func logName(_ c: ContentID) -> String {
+    switch c {
+    case .article(let id): "article=\(id)"
+    case .chapter(let id): "chapter=\(id)"
+    }
+  }
+
   func logEvent(_ e: VersoEvent) {
     switch e {
     case .refreshDone(let summary):
@@ -228,11 +235,11 @@ extension AppStore {
       }
       Log.info("刷新完成：新增 \(summary.added) 篇，失败 \(summary.failed.count) 个源", "refresh")
     case .translationStatus(let id, let status, let c):
-      Log.info("翻译状态 article=\(id) \(status.rawValue) \(c.done)/\(c.total) 失败 \(c.failed)", "translation")
+      Log.info("翻译状态 \(Self.logName(id)) \(status.rawValue) \(c.done)/\(c.total) 失败 \(c.failed)", "translation")
     case .translationFatal(let id, let error):
-      Log.error("翻译中止 article=\(id) \(error.code.rawValue)：\(error.message)", "translation")
+      Log.error("翻译中止 \(Self.logName(id)) \(error.code.rawValue)：\(error.message)", "translation")
     case .translationBlock(let id, let blockId, let block) where block.status == .failed:
-      Log.error("段落翻译失败 article=\(id) \(blockId)：\(block.error?.message ?? "") \(block.error?.detail ?? "")", "translation")
+      Log.error("段落翻译失败 \(Self.logName(id)) \(blockId)：\(block.error?.message ?? "") \(block.error?.detail ?? "")", "translation")
     default: break
     }
   }

@@ -94,6 +94,9 @@ actor FakeNoteService: NoteService {
     excerptsById.values.filter { $0.articleId == articleId }.sorted { $0.createdAt < $1.createdAt }.map(withCards)
   }
 
+  func excerpts(forChapter chapterId: Int64) async throws(VersoError) -> [Excerpt] { excerptsById.values.filter { $0.book?.chapterId == chapterId } }
+  func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt] { excerptsById.values.filter { $0.book?.uid == uid } }
+
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt] {
     try await search(segment, "").compactMap { if case .excerpt(let e) = $0 { e } else { nil } }
   }

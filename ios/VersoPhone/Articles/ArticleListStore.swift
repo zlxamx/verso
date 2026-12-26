@@ -185,7 +185,7 @@ final class ArticleListStore: ReadingSequence {
   private func handle(_ e: VersoEvent) async {
     switch e {
     case .titleTranslated(let id, let zh): update(id) { $0.titleZh = zh }
-    case .translationStatus(let id, let status, let c):
+    case .translationStatus(.article(let id), let status, let c):
       guard status != .running else { return }
       update(id) { $0.translationState = c.done == 0 ? .none : c.done == c.total ? .done : .partial }
     case .refreshDone: await mergeNew()

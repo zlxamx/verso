@@ -198,7 +198,7 @@ struct CoordinatorFailureRetryTests {
     try await c.t.start(1, mode: .continue, priorityBlockIds: [])
     await c.t.idle()
     let fatal = try #require(c.bus.fatal)
-    #expect(fatal.articleId == 1)
+    #expect(fatal.content == .article(1))
     #expect(fatal.error.code == .auth)
     #expect(try await c.t.view(1).status != .running)
   }

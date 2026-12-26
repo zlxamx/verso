@@ -72,7 +72,7 @@ final class AppStore {
   @ObservationIgnored var systemStarted = false
   @ObservationIgnored var scheduleStarted = false
   /// 只在翻译状态变化时写日志（进度事件每段都发）
-  @ObservationIgnored var loggedStatus: [Int64: TranslationStatus] = [:]
+  @ObservationIgnored var loggedStatus: [ContentID: TranslationStatus] = [:]
   /// 进程启动到第一次列表上屏的毫秒数（S5-06）
   @ObservationIgnored var firstListRenderedMs: Double?
   /// 完成过几次刷新（make smoke-system 用）
@@ -324,16 +324,18 @@ final class AppStore {
       } else if manual {
         show(summary.added > 0 ? "刷新完成，\(found)" : found)
       }
-    case .translationBlock(let id, let blockId, let block):
+    // 书里各章的翻译事件由图书阅读视图自己订阅 env.events
+    case .translationBlock(.article(let id), let blockId, let block):
       reader.translationBlock(id, blockId, block)
-    case .translationStatus(let id, let status, let counts):
+    case .translationStatus(.article(let id), let status, let counts):
       reader.translationStatus(id, status, counts)
       if status != .running { list.patchTranslation(id, titleZh: nil, counts: counts) }
     case .titleTranslated(let id, let titleZh):
       list.titleTranslated(id, titleZh)
       reader.titleTranslated(id, titleZh)
-    case .translationFatal(let id, let error):
+    case .translationFatal(.article(let id), let error):
       reader.translationFatal(id, error)
+    case .translationBlock, .translationStatus, .translationFatal: break
     case .opmlProgress(let done, let total):
       if opmlTask != nil { opmlProgress = (done, total) }
     }

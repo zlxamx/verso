@@ -262,7 +262,7 @@ struct ReaderWebTests {
     await store.load(markRead: true)
     #expect(await articles.readCalls == [[1]])
     await store.bridge.setInsets(top: 100, bottom: 130)
-    store.receive(.translationBlock(articleId: 1, blockId: "b1", block: BlockView(status: .done, html: "恢复后的译文")))
+    store.receive(.translationBlock(.article(1), blockId: "b1", block: BlockView(status: .done, html: "恢复后的译文")))
     // 在旧上下文打标记，确认后续确实经历了重新加载
     _ = await js(store.bridge, "window.__versoBeforeTerminate = true; return true;")
 
@@ -296,7 +296,7 @@ struct ReaderWebTests {
     let store = ReaderStore(articleId: 1, services: .init(articles: articles, translation: t))
     await store.load(markRead: false)
     for _ in 0..<80 where await t.starts.isEmpty { try? await Task.sleep(for: .milliseconds(25)) }
-    store.receive(.translationStatus(articleId: 1, status: .running, counts: .init(total: 3, done: 0, failed: 0)))
+    store.receive(.translationStatus(.article(1), status: .running, counts: .init(total: 3, done: 0, failed: 0)))
 
     // 全文在前面多出一段：原来的 b1 变成 b2
     await t.setView(
@@ -309,8 +309,8 @@ struct ReaderWebTests {
     #expect((await js(store.bridge, text) as? String)?.contains("New first") == false)  // 停稳前不换正文
 
     // 停下前最后一段译文（旧编号 b1）和结束事件
-    store.receive(.translationBlock(articleId: 1, blockId: "b1", block: BlockView(status: .done, html: "译：划过的句子")))
-    store.receive(.translationStatus(articleId: 1, status: .partial, counts: .init(total: 3, done: 1, failed: 0)))
+    store.receive(.translationBlock(.article(1), blockId: "b1", block: BlockView(status: .done, html: "译：划过的句子")))
+    store.receive(.translationStatus(.article(1), status: .partial, counts: .init(total: 3, done: 1, failed: 0)))
     for _ in 0..<80 where await t.starts.count < 2 { try? await Task.sleep(for: .milliseconds(25)) }
     #expect(await t.starts == [.continue, .continue])
     let zh = await js(store.bridge, """
@@ -425,9 +425,9 @@ struct ReaderStoreTests {
 
   @Test func translationEventsForOtherArticlesAreIgnored() {
     let s = store(FakeTranslation())
-    s.receive(.translationStatus(articleId: 2, status: .running, counts: .init(total: 5, done: 1, failed: 0)))
+    s.receive(.translationStatus(.article(2), status: .running, counts: .init(total: 5, done: 1, failed: 0)))
     #expect(s.status == .none)
-    s.receive(.translationStatus(articleId: 1, status: .running, counts: .init(total: 5, done: 1, failed: 0)))
+    s.receive(.translationStatus(.article(1), status: .running, counts: .init(total: 5, done: 1, failed: 0)))
     #expect(s.status == .running)
     #expect(s.counts.done == 1)
   }
@@ -573,21 +573,21 @@ actor FakeTranslation: TranslationService {
   init(startError: VersoError? = nil) { self.startError = startError }
   func setStartError(_ e: VersoError?) { startError = e }
 
-  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView {
+  func view(_ content: ContentID) async throws(VersoError) -> TranslationView {
     TranslationView(
-      articleId: articleId, segmentedHtml: html, titleZh: nil, blocks: blocks, status: status,
+      content: content, segmentedHtml: html, titleZh: nil, blocks: blocks, status: status,
       counts: .init(total: 3, done: blocks.count, failed: 0))
   }
-  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate {
+  func estimate(_ content: ContentID) async throws(VersoError) -> Estimate {
     Estimate(remainingBlocks: 3, inputTokens: 100, outputTokens: 100, needsConfirm: false)
   }
-  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
+  func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
     starts.append(mode)
     if let startError { throw startError }
   }
-  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) {}
-  func stop(_ articleId: Int64) async { stops += 1 }
-  func clear(_ articleId: Int64) async throws(VersoError) {}
+  func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError) {}
+  func stop(_ content: ContentID) async { stops += 1 }
+  func clear(_ content: ContentID) async throws(VersoError) {}
   func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String] { [:] }
   func testConnection() async throws(VersoError) -> ConnectionTest { ConnectionTest(latencyMs: 1, model: "m") }
   func listModels() async throws(VersoError) -> [String] { [] }

@@ -768,6 +768,8 @@ final class ReaderStore {
       setPosition(p.articleId, Self.progress(from: p))
     case .openNeighbor(let articleId, let targetId):
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
+    // 读文章的桥不会发
+    case .openBookLink: break
     case .backToList:
       app?.focus.exit()
     case .retryBlock(let id):

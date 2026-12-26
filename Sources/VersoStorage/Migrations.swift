@@ -2,7 +2,7 @@
 // MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2, v3, v4, v5, v6, v7]
+  static let all: [String] = [v1, v2, v3, v4, v5, v6, v7, v8]
 
   static let v1 = #"""
 
@@ -209,5 +209,87 @@ enum Migrations {
     block_offset REAL NOT NULL DEFAULT 0,
     updated_at   INTEGER NOT NULL
   );
+"""#
+
+  /// v8：电子书。只新增表和索引；正文不进库，按 book_chapters.source 从 books/<uid>/ 里的原文件解析
+  static let v8 = #"""
+  CREATE TABLE books (
+    id             INTEGER PRIMARY KEY,
+    uid            TEXT NOT NULL UNIQUE,   -- books/ 下的目录名
+    format         TEXT NOT NULL,          -- epub | txt
+    title          TEXT NOT NULL,
+    author         TEXT NOT NULL DEFAULT '',
+    language       TEXT,
+    file_name      TEXT NOT NULL,          -- books/<uid>/ 里的文件名
+    file_hash      TEXT NOT NULL,          -- 原文件的 sha256
+    text_encoding  TEXT,                   -- TXT 导入时认出的编码，重新解析时照用
+    cover_file     TEXT,
+    parser_version INTEGER NOT NULL,
+    state          TEXT NOT NULL DEFAULT 'unread',   -- unread | reading | finished
+    added_at       INTEGER NOT NULL,
+    last_read_at   INTEGER
+  );
+  CREATE INDEX idx_books_hash ON books (file_hash);
+
+  CREATE TABLE book_chapters (
+    id         INTEGER PRIMARY KEY,
+    book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    idx        INTEGER NOT NULL,           -- 从 0 起
+    title      TEXT NOT NULL,
+    source     TEXT NOT NULL,              -- 在原文件里的起止位置（JSON）
+    char_count INTEGER NOT NULL,           -- 不算空白
+    word_count INTEGER NOT NULL,
+    linear     INTEGER NOT NULL DEFAULT 1, -- 0 = 书末注释等附属内容
+    UNIQUE (book_id, idx)
+  );
+
+  CREATE TABLE book_toc (
+    book_id    INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    idx        INTEGER NOT NULL,
+    level      INTEGER NOT NULL,
+    title      TEXT NOT NULL,
+    chapter_id INTEGER NOT NULL REFERENCES book_chapters(id) ON DELETE CASCADE,
+    anchor     TEXT,
+    is_part    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (book_id, idx)
+  );
+  CREATE INDEX idx_book_toc_chapter ON book_toc (chapter_id);
+
+  -- 一本书一行：读到哪一章的哪里
+  CREATE TABLE book_progress (
+    book_id      INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    chapter_id   INTEGER NOT NULL REFERENCES book_chapters(id) ON DELETE CASCADE,
+    percent      REAL NOT NULL,            -- 章内 0–100
+    block_hash   TEXT,
+    block_offset REAL NOT NULL DEFAULT 0,
+    updated_at   INTEGER NOT NULL
+  );
+  CREATE INDEX idx_book_progress_chapter ON book_progress (chapter_id);
+
+  -- 与 translations 相同，只是按章存
+  CREATE TABLE chapter_translations (
+    chapter_id      INTEGER NOT NULL REFERENCES book_chapters(id) ON DELETE CASCADE,
+    para_hash       TEXT NOT NULL,
+    translated_html TEXT NOT NULL,
+    model           TEXT NOT NULL,
+    created_at      INTEGER NOT NULL,
+    PRIMARY KEY (chapter_id, para_hash)
+  );
+
+  -- 书里的摘录多一行：来自哪本书哪一章。书删掉后 id 变空，快照还在
+  CREATE TABLE book_excerpts (
+    excerpt_id    INTEGER PRIMARY KEY REFERENCES excerpts(id) ON DELETE CASCADE,
+    book_id       INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    chapter_id    INTEGER REFERENCES book_chapters(id) ON DELETE SET NULL,
+    book_uid      TEXT NOT NULL,
+    book_title    TEXT NOT NULL,
+    book_author   TEXT NOT NULL DEFAULT '',
+    chapter_title TEXT NOT NULL,
+    chapter_index INTEGER NOT NULL,
+    block_index   INTEGER                  -- 从第几段开始，章内排序用
+  );
+  CREATE INDEX idx_book_excerpts_book ON book_excerpts (book_id);
+  CREATE INDEX idx_book_excerpts_uid ON book_excerpts (book_uid);
+  CREATE INDEX idx_book_excerpts_chapter ON book_excerpts (chapter_id);
 """#
 }

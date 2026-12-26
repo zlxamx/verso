@@ -111,10 +111,41 @@ public struct CardRef: Identifiable, Hashable, Sendable {
   }
 }
 
+/// 书里的摘录来自哪。书名、作者、章名是存摘录时的快照，书删掉后仍在
+public struct ExcerptBook: Hashable, Sendable {
+  /// Book.uid：同一本书的摘录归到一起用它，不要用 bookId（书删掉后是 nil）
+  public var uid: String
+  /// 书已删除时为 nil
+  public var bookId: Int64?
+  public var chapterId: Int64?
+  public var title: String
+  public var author: String
+  public var chapterTitle: String
+  /// 章的先后（BookChapter.index）
+  public var chapterIndex: Int
+  /// 从章里的第几段开始，章内按它排
+  public var blockIndex: Int?
+  public init(
+    uid: String, bookId: Int64?, chapterId: Int64?, title: String, author: String, chapterTitle: String, chapterIndex: Int,
+    blockIndex: Int? = nil
+  ) {
+    self.uid = uid
+    self.bookId = bookId
+    self.chapterId = chapterId
+    self.title = title
+    self.author = author
+    self.chapterTitle = chapterTitle
+    self.chapterIndex = chapterIndex
+    self.blockIndex = blockIndex
+  }
+}
+
 public struct Excerpt: Identifiable, Hashable, Sendable {
   public var id: Int64
-  /// 文章被删除（或所在订阅源被删除）后为 nil；下面三个快照字段仍完整
+  /// 文章被删除（或所在订阅源被删除）后为 nil；下面三个快照字段仍完整。书里的摘录也是 nil，看 book
   public var articleId: Int64?
+  /// 书里的摘录才有；这时 sourceTitle 是章名、feedTitle 是书名
+  public var book: ExcerptBook?
   public var sourceTitle: String
   public var sourceUrl: String?
   public var feedTitle: String
@@ -131,10 +162,11 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
   public init(
     id: Int64, articleId: Int64?, sourceTitle: String, sourceUrl: String?, feedTitle: String, anchor: ExcerptAnchor,
     quoteTranslated: String?, note: String, color: HighlightColor, status: ExcerptStatus,
-    createdAt: EpochMillis, updatedAt: EpochMillis, cards: [CardRef]
+    createdAt: EpochMillis, updatedAt: EpochMillis, cards: [CardRef], book: ExcerptBook? = nil
   ) {
     self.id = id
     self.articleId = articleId
+    self.book = book
     self.sourceTitle = sourceTitle
     self.sourceUrl = sourceUrl
     self.feedTitle = feedTitle
@@ -149,21 +181,31 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
   }
 }
 
-/// 新建摘录的输入。来源快照（文章标题、URL、订阅源名）由服务从库里读，不由调用方传。
+/// 新建摘录的输入。来源快照（文章标题、URL、订阅源名；书名、作者、章名）由服务从库里读，不由调用方传。
 public struct NewExcerpt: Hashable, Sendable {
-  public var articleId: Int64
+  public var source: ContentID
+  public var articleId: Int64? { source.articleId }
   public var anchor: ExcerptAnchor
   public var quoteTranslated: String?
   public var note: String
   public var color: HighlightColor
+  /// 选区从第几段开始（段落 id「b12」里的 12），只有书里的摘录存它
+  public var blockIndex: Int?
   public init(
-    articleId: Int64, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default
+    source: ContentID, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default,
+    blockIndex: Int? = nil
   ) {
-    self.articleId = articleId
+    self.source = source
     self.anchor = anchor
     self.quoteTranslated = quoteTranslated
     self.note = note
     self.color = color
+    self.blockIndex = blockIndex
+  }
+  public init(
+    articleId: Int64, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default
+  ) {
+    self.init(source: .article(articleId), anchor: anchor, quoteTranslated: quoteTranslated, note: note, color: color)
   }
 }
 

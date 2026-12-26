@@ -105,19 +105,19 @@ public protocol OPMLService: Sendable {
   func exportFile(to url: URL) async throws(VersoError)
 }
 
-/// §2.5：同一时间只有一篇文章在翻译。进度走 EventBus 的 translation* 事件。
+/// §2.5：同一时间只有一篇文章（或一章）在翻译。进度走 EventBus 的 translation* 事件。
 public protocol TranslationService: Sendable {
-  /// 打开文章时调用；有缓存直接带上译文，不发请求
-  func view(_ articleId: Int64) async throws(VersoError) -> TranslationView
+  /// 打开文章或一章时调用；有缓存直接带上译文，不发请求
+  func view(_ content: ContentID) async throws(VersoError) -> TranslationView
   /// 只算还没翻的部分
-  func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate
+  func estimate(_ content: ContentID) async throws(VersoError) -> Estimate
   /// 立即返回。没有 Key → 立即抛 NO_KEY，不发请求；另一篇在翻译时先停掉它
-  func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError)
-  func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError)
+  func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError)
+  func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError)
   /// 中止未返回的请求，已完成的段落保留
-  func stop(_ articleId: Int64) async
-  /// 删除该文章全部译文和 titleZh，状态回到 none
-  func clear(_ articleId: Int64) async throws(VersoError)
+  func stop(_ content: ContentID) async
+  /// 删除它的全部译文（文章连同 titleZh），状态回到 none
+  func clear(_ content: ContentID) async throws(VersoError)
   /// 一次流式请求带上全部（每次最多 100 条）；每译出一条存库并发 `.titleTranslated`；
   /// 跳过已有 titleZh、无标题、本来就是中文的；返回本次新译出的
   func translateTitles(_ ids: [Int64]) async throws(VersoError) -> [Int64: String]
@@ -125,6 +125,18 @@ public protocol TranslationService: Sendable {
   func testConnection() async throws(VersoError) -> ConnectionTest
   /// §2.6：GET {baseUrl}/models
   func listModels() async throws(VersoError) -> [String]
+}
+
+/// 文章的简写
+extension TranslationService {
+  public func view(_ articleId: Int64) async throws(VersoError) -> TranslationView { try await view(.article(articleId)) }
+  public func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate { try await estimate(.article(articleId)) }
+  public func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
+    try await start(.article(articleId), mode: mode, priorityBlockIds: priorityBlockIds)
+  }
+  public func retryBlock(_ articleId: Int64, _ blockId: String) async throws(VersoError) { try await retryBlock(.article(articleId), blockId) }
+  public func stop(_ articleId: Int64) async { await stop(.article(articleId)) }
+  public func clear(_ articleId: Int64) async throws(VersoError) { try await clear(.article(articleId)) }
 }
 
 /// §2.6
@@ -136,7 +148,7 @@ public protocol UsageService: Sendable {
 /// 笔记与卡片库（设计方案 §2、§5）。卡片标题去首尾空白后保存，比较不区分大小写（只折叠 ASCII，与 SQLite NOCASE 相同）。
 public protocol NoteService: Sendable {
   // 摘录
-  /// 来源快照（文章标题、URL、订阅源名）从库里读；文章不存在 → VALIDATION
+  /// 来源快照（文章标题、URL、订阅源名；书名、作者、章名）从库里读；文章或章不存在 → VALIDATION
   func createExcerpt(_ input: NewExcerpt) async throws(VersoError) -> Excerpt
   func updateExcerpt(_ id: Int64, _ patch: ExcerptPatch) async throws(VersoError) -> Excerpt
   /// 卡片里的关联一起去掉，卡片本身不动
@@ -144,6 +156,10 @@ public protocol NoteService: Sendable {
   func excerpt(_ id: Int64) async throws(VersoError) -> Excerpt
   /// 本文全部摘录，按创建时间先后（阅读页画高亮用）
   func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt]
+  /// 一章里的全部摘录，按文中先后
+  func excerpts(forChapter chapterId: Int64) async throws(VersoError) -> [Excerpt]
+  /// 一本书的全部摘录，按章、章内先后；书删掉后仍能取到（uid 见 Book.uid / ExcerptBook.uid）
+  func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt]
   /// .excerpts 列全部摘录；.cards 返回空。按更新时间倒序
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt]
 
@@ -191,11 +207,22 @@ public protocol NoteService: Sendable {
   func observe() -> AsyncStream<NoteTotals>
 }
 
-/// 阅读位置：每篇文章读到哪了
+/// 阅读位置：每篇文章读到哪了；书只记一处（读到哪一章的哪里）
 public protocol ReadingProgressService: Sendable {
-  /// 没有记录的不在结果里
-  func progress(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: ReadingProgress]
-  /// 文章已被删除时什么也不做
-  func saveProgress(_ articleId: Int64, _ progress: ReadingProgress) async throws(VersoError)
-  func clearProgress(_ articleId: Int64) async throws(VersoError)
+  /// 没有记录的不在结果里；章节只有是那本书正读到的那一章时才有
+  func progress(_ contents: [ContentID]) async throws(VersoError) -> [ContentID: ReadingProgress]
+  /// 文章或书已被删除时什么也不做。存章节的位置 = 那本书读到这里（percent 是章内百分比）
+  func saveProgress(_ content: ContentID, _ progress: ReadingProgress) async throws(VersoError)
+  /// 章节：那本书正读到这一章时才清
+  func clearProgress(_ content: ContentID) async throws(VersoError)
+}
+
+/// 文章的简写
+extension ReadingProgressService {
+  public func progress(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: ReadingProgress] {
+    let found = try await progress(articleIds.map(ContentID.article))
+    return Dictionary(uniqueKeysWithValues: found.compactMap { k, v in k.articleId.map { ($0, v) } })
+  }
+  public func saveProgress(_ articleId: Int64, _ p: ReadingProgress) async throws(VersoError) { try await saveProgress(.article(articleId), p) }
+  public func clearProgress(_ articleId: Int64) async throws(VersoError) { try await clearProgress(.article(articleId)) }
 }

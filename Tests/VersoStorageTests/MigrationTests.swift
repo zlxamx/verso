@@ -39,6 +39,11 @@ struct MigrationTests {
   ]
   /// 阅读位置
   static let v7Objects: Set<String> = ["article_progress"]
+  /// 电子书
+  static let v8Objects: Set<String> = [
+    "books", "idx_books_hash", "book_chapters", "book_toc", "idx_book_toc_chapter", "book_progress", "idx_book_progress_chapter",
+    "chapter_translations", "book_excerpts", "idx_book_excerpts_book", "idx_book_excerpts_uid", "idx_book_excerpts_chapter"
+  ]
 
   struct SchemaGolden: Decodable {
     var userVersion: Int
@@ -55,7 +60,7 @@ struct MigrationTests {
     #expect(try db.userVersion() == Migrations.all.count)
     let objects = try schema(db)
     #expect(objects.filter { golden.objects.map(\.name).contains($0.name) } == golden.objects)
-    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == Self.v3Objects.union(Self.v4Objects).union(Self.v7Objects))
+    #expect(Set(objects.map(\.name)).subtracting(golden.objects.map(\.name)) == Self.v3Objects.union(Self.v4Objects).union(Self.v7Objects).union(Self.v8Objects))
     // 不能有 GRDB 自己的迁移表
     #expect(try schema(db).allSatisfy { !$0.name.hasPrefix("grdb_") })
   }
@@ -81,7 +86,8 @@ struct MigrationTests {
     let tables = try db.writer.read { try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") }
     #expect(
       tables == [
-        "article_bodies", "article_opens", "article_progress", "articles", "card_excerpts", "card_links", "cards", "excerpts", "feeds", "folders", "settings",
+        "article_bodies", "article_opens", "article_progress", "articles", "book_chapters", "book_excerpts",
+        "book_progress", "book_toc", "books", "card_excerpts", "card_links", "cards", "chapter_translations", "excerpts", "feeds", "folders", "settings",
         "translations", "usage_log"
       ])
     try db.writer.write { try $0.execute(sql: "INSERT INTO folders (name) VALUES ('x')") }
@@ -137,6 +143,39 @@ struct MigrationTests {
     }
   }
 
+  @Test("v7 → v8：已有的表、索引和数据都不变，只多出电子书的表")
+  func upgradeFromV7() throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    let tables = ["feeds", "articles", "article_bodies", "article_progress", "translations", "excerpts", "cards", "card_excerpts", "usage_log"]
+    func dump(_ db: Database) throws -> [[String]] {
+      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map(\.description) }
+    }
+    let before = try DatabaseQueue(path: path).write { db in
+      for sql in Migrations.all.prefix(7) { try db.execute(sql: sql) }
+      try db.execute(
+        sql: """
+          PRAGMA user_version = 7;
+          INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 5);
+          INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g1', 'T1', '<p>x</p>', 7, 8);
+          INSERT INTO article_progress VALUES (1, 40, 'h', 0.5, 9);
+          INSERT INTO translations VALUES (1, 'h1', '<p>甲</p>', 'm', 500);
+          INSERT INTO excerpts (id, article_id, source_title, quote_text, created_at, updated_at) VALUES (1, 1, 'T1', 'q', 1, 1);
+          INSERT INTO cards (id, title, created_at, updated_at) VALUES (1, 'C', 1, 1);
+          INSERT INTO card_excerpts VALUES (1, 1, 1);
+          INSERT INTO usage_log VALUES (1, 1, 'm', 10, 20, 5);
+          """)
+      return try dump(db)
+    }
+    let oldSchema = try schema(try LibraryDatabase.openReadOnly(path: path))
+    let db = try LibraryDatabase.open(path: path)
+    #expect(try db.userVersion() == 8)
+    #expect(try db.writer.read(dump) == before)
+    let now = try schema(db)
+    #expect(now.filter { !Self.v8Objects.contains($0.name) } == oldSchema)
+    #expect(try now == schema(LibraryDatabase.inMemory()))
+  }
+
   @Test("v6 → v7：已有的表、索引和数据都不变，只多出阅读位置表")
   func upgradeFromV6() throws {
     let path = StoragePaths.tempDB()
@@ -169,8 +208,9 @@ struct MigrationTests {
     }
     let oldSchema = try schema(try LibraryDatabase.openReadOnly(path: path))
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == 7)
-    #expect(try schema(db).filter { !Self.v7Objects.contains($0.name) } == oldSchema)
+    #expect(try db.userVersion() == Migrations.all.count)
+    let added = Self.v7Objects.union(Self.v8Objects)
+    #expect(try schema(db).filter { !added.contains($0.name) } == oldSchema)
     #expect(try schema(db) == schema(try LibraryDatabase.inMemory()))
     #expect(try db.writer.read(dump) == before)
   }

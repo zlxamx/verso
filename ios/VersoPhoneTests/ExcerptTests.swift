@@ -442,6 +442,8 @@ actor FakeNotes: NoteService {
   func deleteExcerpt(_ id: Int64) async throws(VersoError) { all.remove(at: try find(id)) }
   func excerpt(_ id: Int64) async throws(VersoError) -> Excerpt { all[try find(id)] }
   func excerpts(forArticle articleId: Int64) async throws(VersoError) -> [Excerpt] { all.filter { $0.articleId == articleId } }
+  func excerpts(forChapter chapterId: Int64) async throws(VersoError) -> [Excerpt] { all.filter { $0.book?.chapterId == chapterId } }
+  func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt] { all.filter { $0.book?.uid == uid } }
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt] { all }
   func search(_ segment: NoteSegment, _ query: String) async throws(VersoError) -> [NoteSearchHit] {
     searchCount += 1

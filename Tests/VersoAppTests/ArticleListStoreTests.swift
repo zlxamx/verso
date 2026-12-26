@@ -172,12 +172,12 @@ private actor FakePositions: ReadingProgressService {
   private var percents: [Int64: Double] = [:]
   private(set) var calls = 0
   func set(_ p: [Int64: Double]) { percents = p }
-  func progress(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: ReadingProgress] {
+  func progress(_ contents: [ContentID]) async throws(VersoError) -> [ContentID: ReadingProgress] {
     calls += 1
-    return percents.filter { articleIds.contains($0.key) }.mapValues { ReadingProgress(percent: $0) }
+    return Dictionary(uniqueKeysWithValues: percents.map { (.article($0.key), ReadingProgress(percent: $0.value)) }).filter { contents.contains($0.key) }
   }
-  func saveProgress(_ articleId: Int64, _ progress: ReadingProgress) async throws(VersoError) {}
-  func clearProgress(_ articleId: Int64) async throws(VersoError) {}
+  func saveProgress(_ content: ContentID, _ progress: ReadingProgress) async throws(VersoError) {}
+  func clearProgress(_ content: ContentID) async throws(VersoError) {}
 }
 
 /// 会分页（游标 = 上一页最后一篇的 id）；hold 之后的查询等到 release 才返回

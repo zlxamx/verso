@@ -11,16 +11,38 @@ enum NoteRepository {
   static let excerptColumns = """
     e.id, e.article_id, e.source_title, e.source_url, e.feed_title, e.quote_text, e.quote_translated, e.note, e.color, e.status,
     e.prefix_text, e.suffix_text, e.start_block_hash, e.start_offset, e.end_block_hash, e.end_offset, e.created_at, e.updated_at,
-    e.quote_side
+    e.quote_side, be.excerpt_id AS be_id, be.book_id AS be_book_id, be.chapter_id AS be_chapter_id, be.book_uid AS be_uid,
+    be.book_title AS be_title, be.book_author AS be_author, be.chapter_title AS be_chapter_title, be.chapter_index AS be_chapter_index,
+    be.block_index AS be_block_index
     """
+  /// 书里的摘录多出来的几列；查摘录都要接上它
+  static let bookJoin = "LEFT JOIN book_excerpts be ON be.excerpt_id = e.id"
+  static let excerptJoin = "excerpts e \(bookJoin)"
 
-  /// 来源快照从文章和订阅源读；文章不存在 → VALIDATION
+  /// 摘录要存的来源：文章是标题、网址、订阅源名；书里的一章是章名、无、书名
+  private static func snapshot(_ db: Database, _ source: ContentID) throws -> (title: String, url: String?, feedTitle: String, book: Row?) {
+    switch source {
+    case .article(let id):
+      guard
+        let src = try Row.fetchOne(
+          db, sql: "SELECT a.title, a.url, f.title AS feed_title FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.id = ?",
+          arguments: [id])
+      else { throw VersoError(.validation, "找不到这篇文章。", detail: "article id=\(id)") }
+      return (src["title"], src["url"], src["feed_title"], nil)
+    case .chapter(let id):
+      guard
+        let src = try Row.fetchOne(
+          db,
+          sql: "SELECT c.title AS chapter_title, c.idx, b.id, b.uid, b.title, b.author FROM book_chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?",
+          arguments: [id])
+      else { throw BookRepository.chapterNotFound(id) }
+      return (src["chapter_title"], nil, src["title"], src)
+    }
+  }
+
+  /// 来源快照从库里读；文章或章不存在 → VALIDATION
   static func insertExcerpt(_ db: Database, _ input: NewExcerpt, now: EpochMillis) throws -> Int64 {
-    guard
-      let src = try Row.fetchOne(
-        db, sql: "SELECT a.title, a.url, f.title AS feed_title FROM articles a JOIN feeds f ON f.id = a.feed_id WHERE a.id = ?",
-        arguments: [input.articleId])
-    else { throw VersoError(.validation, "找不到这篇文章。", detail: "article id=\(input.articleId)") }
+    let src = try snapshot(db, input.source)
     let a = input.anchor
     // 规范化后入库：全是空白的原文存成空串、空白译文存成 NULL，与 JS（normText 为空 = 只划在译文上）和 Swift 的 isEmpty 判断一致
     let quote = a.quoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : a.quoteText
@@ -34,14 +56,36 @@ enum NoteRepository {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
       arguments: [
-        input.articleId, src["title"] as String, src["url"] as String?, src["feed_title"] as String,
+        input.articleId, src.title, src.url, src.feedTitle,
         quote, translated, input.note, input.color.rawValue,
         a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now, side.rawValue
       ])
-    return db.lastInsertedRowID
+    let id = db.lastInsertedRowID
+    if let book = src.book {
+      try db.execute(
+        sql: """
+          INSERT INTO book_excerpts (excerpt_id, book_id, chapter_id, book_uid, book_title, book_author, chapter_title, chapter_index, block_index)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+        arguments: [
+          id, book["id"] as Int64, input.source.chapterId, book["uid"] as String, book["title"] as String, book["author"] as String,
+          book["chapter_title"] as String, book["idx"] as Int, input.blockIndex
+        ])
+    }
+    return id
   }
 
-  /// from 是 FROM 之后的片段，摘录表别名必须是 e
+  /// 章内先后：先按段，再按段内位置；没记段落的放最后，按时间
+  static let chapterOrder = "be.block_index IS NULL, be.block_index, e.start_offset, e.created_at, e.id"
+
+  private static func book(_ r: Row) -> ExcerptBook? {
+    guard (r["be_id"] as Int64?) != nil else { return nil }
+    return ExcerptBook(
+      uid: r["be_uid"], bookId: r["be_book_id"], chapterId: r["be_chapter_id"], title: r["be_title"], author: r["be_author"],
+      chapterTitle: r["be_chapter_title"], chapterIndex: r["be_chapter_index"], blockIndex: r["be_block_index"])
+  }
+
+  /// from 是 FROM 之后的片段，摘录表别名必须是 e，并接上 bookJoin
   static func excerpts(_ db: Database, from: String, _ args: StatementArguments = [], order: String = "e.updated_at DESC, e.id DESC")
     throws -> [Excerpt]
   {
@@ -57,12 +101,12 @@ enum NoteRepository {
           side: QuoteSide(rawValue: r["quote_side"]) ?? .original),
         quoteTranslated: r["quote_translated"], note: r["note"],
         color: HighlightColor(rawValue: r["color"]) ?? .default, status: ExcerptStatus(rawValue: r["status"]) ?? .inbox,
-        createdAt: r["created_at"], updatedAt: r["updated_at"], cards: refs[id] ?? [])
+        createdAt: r["created_at"], updatedAt: r["updated_at"], cards: refs[id] ?? [], book: book(r))
     }
   }
 
   static func excerpt(_ db: Database, _ id: Int64) throws -> Excerpt {
-    guard let e = try excerpts(db, from: "excerpts e WHERE e.id = ?", [id]).first else { throw notFound("摘录", id) }
+    guard let e = try excerpts(db, from: "\(excerptJoin) WHERE e.id = ?", [id]).first else { throw notFound("摘录", id) }
     return e
   }
 
@@ -229,7 +273,7 @@ enum NoteRepository {
   static func detail(_ db: Database, _ id: Int64) throws -> CardDetail {
     let card = try card(db, id)
     let excerpts = try excerpts(
-      db, from: "card_excerpts ce JOIN excerpts e ON e.id = ce.excerpt_id WHERE ce.card_id = ?", [id], order: "ce.linked_at, e.id")
+      db, from: "card_excerpts ce JOIN excerpts e ON e.id = ce.excerpt_id \(bookJoin) WHERE ce.card_id = ?", [id], order: "ce.linked_at, e.id")
     let links = try Row.fetchAll(
       db,
       sql: "SELECT c.id, c.title FROM card_links l JOIN cards c ON c.id = l.target_card_id WHERE l.source_card_id = ? ORDER BY c.title, c.id",
@@ -286,6 +330,7 @@ enum NoteRepository {
 
   static let excerptMatch = #"""
     e.quote_text LIKE ? ESCAPE '\' OR e.quote_translated LIKE ? ESCAPE '\' OR e.note LIKE ? ESCAPE '\' OR e.source_title LIKE ? ESCAPE '\'
+      OR be.book_title LIKE ? ESCAPE '\' OR be.book_author LIKE ? ESCAPE '\'
     """#
 
   /// 卡片分段连带搜挂在卡片下的摘录原文（含译文）和想法
@@ -306,7 +351,7 @@ enum NoteRepository {
       return try summaries(db, where: sql, m.args + StatementArguments(like), tags: q.tags).map(NoteSearchHit.card)
     case .excerpts:
       let m = matchAll(query, excerptMatch)
-      return try excerpts(db, from: "excerpts e WHERE \(m.sql)", m.args).map(NoteSearchHit.excerpt)
+      return try excerpts(db, from: "\(excerptJoin) WHERE \(m.sql)", m.args).map(NoteSearchHit.excerpt)
     }
   }
 
