@@ -80,6 +80,10 @@ struct BookReaderStoreTests {
     r.open()
     try await wait { r.error != nil }
     #expect(r.error == "找不到这本书的文件" && r.chapter == nil && !r.loading)
+    await books.set(failing: [])
+    r.open()
+    try await settled(r, chapter: 1)
+    #expect(r.error == nil, "文件放回来以后能再打开")
   }
 
   @Test func stopsAtTheEndUntilAsked() async throws {
@@ -236,6 +240,16 @@ struct BookReaderStoreTests {
     try await Task.sleep(for: .milliseconds(20))
     await r.flush()
     #expect(await books.position?.chapterId == 2 && r.returnPoint == nil)
+  }
+
+  @Test func revealBeforeTheBookIsOpen() async throws {
+    let r = make()
+    r.open()
+    r.reveal(chapterId: 3, excerptId: nil)
+    try await settled(r, chapter: 3)
+    #expect(r.outline != nil && !r.tocRows.isEmpty)
+    events.emit(.translationStatus(.chapter(3), status: .running, counts: .init(total: 2, done: 1, failed: 0)))
+    try await wait { r.translation.counts.done == 1 }
   }
 
   @Test func missingExcerptSaysSo() async throws {

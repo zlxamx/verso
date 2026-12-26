@@ -98,7 +98,8 @@ private struct BookProgressText: View {
     }
     .font(.system(size: 12).monospacedDigit())
     .foregroundStyle(VersoPalette.muted(dark))
-    .frame(maxWidth: 572)
+    // 和正文栏一样宽
+    .frame(maxWidth: 660)
     .padding(.horizontal, 20)
     .frame(maxWidth: .infinity)
     .frame(height: 38)

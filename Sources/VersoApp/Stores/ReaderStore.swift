@@ -735,9 +735,7 @@ final class ReaderStore: TranslationControlling {
   }
 
   func applyAppearance(_ s: VersoModels.Settings) {
-    let a = ReaderBridge.Appearance(
-      font: s.readerFont.rawValue, fontSize: s.readerFontSize, lineHeight: s.readerLineHeight.rawValue,
-      accent: s.accentColor.rawValue, quoteStyle: s.translationQuoteStyle, scheme: s.theme.rawValue, reduceMotion: s.reduceMotion)
+    let a = ReaderBridge.Appearance(s)
     pendingAppearance = a
     guard let b = madeBridge else { return }
     Task { await b.setAppearance(a) }

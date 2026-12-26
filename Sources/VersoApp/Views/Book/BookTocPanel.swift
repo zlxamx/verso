@@ -88,12 +88,12 @@ private struct BookTocCover: View {
         Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
       } else {
         Text(book.title)
-          .font(.system(size: 11, weight: .semibold, design: .serif))
+          .font(.system(size: 10, weight: .semibold, design: .serif))
           .foregroundStyle(.white)
           .lineLimit(4)
           .padding(.vertical, 7)
-          .padding(.leading, 8)
-          .padding(.trailing, 4)
+          .padding(.leading, 7)
+          .padding(.trailing, 3)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           .background(Color(hex: 0x1F3A5F))
           .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.28)).frame(width: 4) }
@@ -150,7 +150,8 @@ private struct BookTocRowView: View, Equatable {
   }
 
   private func background(_ dark: Bool) -> Color {
-    isCurrent ? VersoPalette.sel(dark) : hovered || isCursor ? VersoPalette.sel(dark).opacity(0.5) : .clear
+    let on = dark ? Color(hex: 0x35353D) : VersoPalette.sel(dark)
+    return isCurrent ? on : hovered || isCursor ? on.opacity(0.5) : .clear
   }
 
   @ViewBuilder private func trailing(_ dark: Bool) -> some View {

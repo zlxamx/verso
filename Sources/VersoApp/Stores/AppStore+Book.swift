@@ -28,7 +28,11 @@ extension AppStore {
 
   private func openBook(_ bookId: Int64, at target: (chapterId: Int64, excerptId: Int64?)?) {
     if let r = bookReader, r.bookId == bookId {
-      if let target { r.reveal(chapterId: target.chapterId, excerptId: target.excerptId) }
+      if let target {
+        r.reveal(chapterId: target.chapterId, excerptId: target.excerptId)
+      } else if r.error != nil {
+        r.open()
+      }
       return
     }
     guard let books = env.books, let positions = env.positions, let translation = env.translation else { return show("还没有打开数据库") }

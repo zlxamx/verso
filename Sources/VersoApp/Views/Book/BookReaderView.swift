@@ -29,7 +29,6 @@ struct BookReaderView: View {
     .background(VersoPalette.bg(dark))
     .modifier(TranslationDialogs(reader: book.translation))
     .modifier(DeleteExcerptAlert(notes: book.notes))
-    .onAppear { DispatchQueue.main.async { book.focusPage() } }
   }
 
   private func page(_ dark: Bool) -> some View {

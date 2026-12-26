@@ -1153,7 +1153,8 @@
         out.blockOffset = 1
       } else if (r.top - top <= POS_GAP_PX) {
         out.blockHash = posHashes[id] || null
-        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0
+        // 书：段落上面露着空隙时记成负的，章的开头、返回时才能一点不差
+        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(bookImages ? -4 : 0, (top - r.top) / r.height)) : 0
       }
       return out
     }
@@ -1380,9 +1381,14 @@
     return String(s || '').replace(/\s+/g, ' ').trim()
   }
 
+  /** 书里的注释号：划线时不带进摘录（不然成了「大干1」） */
+  function isNoteMark(n) {
+    return !!bookImages && n.tagName === 'A' && /^https:\/\/verso-book\.invalid\/\d+\?note/.test(n.getAttribute('href') || '')
+  }
   /** 不算「原文」的子树：译文节点、KaTeX、mermaid（源码和渲染结果）、批注标记、SVG/MathML */
   function skipForText(n) {
     if (n.namespaceURI && n.namespaceURI !== XHTML_NS) return true
+    if (isNoteMark(n)) return true
     if (TEXT_SKIP_TAGS[n.tagName]) return true
     if (n.hasAttribute('data-verso-for') || n.hasAttribute('data-verso-mermaid') || n.hasAttribute('data-verso-mermaid-holder')) return true
     var cl = n.classList
@@ -1531,6 +1537,8 @@
     for (var tn = walker.nextNode(); tn; tn = walker.nextNode()) {
       var pe = tn.parentElement
       if (pe && pe !== zh && pe.closest('.katex, button')) continue
+      var mark = pe && pe.closest('a')
+      if (mark && isNoteMark(mark)) continue
       if (range && !range.intersectsNode(tn)) continue
       var s = tn.nodeValue || ''
       var from = range && tn === range.startContainer ? range.startOffset : 0

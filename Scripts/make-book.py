@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """造测试用的书（内容都是现编的）：
   make-book.py sample <out.epub>   图片、注释、书内链接、远程图片、脚本都有的小书（make smoke-book 用）
+  make-book.py novel-en|novel-zh <out.epub>   有分部、多级目录、注释、插图、书末注释的小书（make smoke-book-reader 用）
   make-book.py big <out.epub>      约 50 万字、100 章（量导入和打开时间）
   make-book.py big-txt <out.txt>   同样内容的 TXT（GB18030）
 """
@@ -55,6 +56,40 @@ def sample(path):
     epub(path, "Tide Tables", "A. Writer", files, nav, [("images/a b.png", png(40, 30, (200, 30, 30)), ""), ("images/cover.png", png(60, 90, (30, 80, 160)), ' properties="cover-image"')])
 
 
+EN = ["The room was so small that the bed and the desk had to take turns. In the morning the desk came down and the bed went up against the wall.",
+      "She liked it that way. Nothing in the room was there by accident, and nothing had been put away and forgotten.",
+      "Visitors always asked the same question, and she always gave the same answer: you do not live in a room, you live in the hours you spend there.",
+      "Three books and a cup stood on the windowsill. The cup moved every evening; the books moved only when one of them was finished."]
+ZH = ["她把那本潮汐表翻到最后一页。表格早已过期，数字却还是整整齐齐地排着，像一队不肯散去的人。",
+      "退潮之后，滩涂上留下许多细小的水洼。每个水洼里都有一小片天空，风一吹，天空就皱起来。",
+      "“你看，”他说，“海走了，但没有全走。”",
+      "她没有回答，只是把裤脚又往上卷了一道，朝更远的地方走去。泥很软，每一步都要多花一点力气，像在和什么东西商量。",
+      "他们先是看见一截船桨，后来是半只陶罐，再往前，是一排木桩，整整齐齐，像有人刚刚离开。"]
+
+
+def novel(path, zh):
+    """书名页（目录里没有）· 第一部（两章，第二章有小节）· 第二部（一章长的、一章只有几句）· 书末注释（也不在目录里，算附属内容）"""
+    text, count = (ZH, 60) if zh else (EN, 40)
+    titles = ["第一章 潮汐表", "第二章 渡口", "第三章 退潮之后", "第四章 涨潮以前"] if zh else ["The Folding Desk", "Other Windows", "A Borrowed Coat", "The Last Boat"]
+    parts, section, notes = (["第一部 涨潮", "第二部 退潮"], "夜里的船", "注释") if zh else (["Part One", "Part Two"], "At Night", "Notes")
+    note = ("大干", "大干：当地渔民的说法，指一年里潮水退得最低的几天，多在春分和秋分前后。") if zh else ("a dry spell", "A phrase used by local fishermen for the few days when the tide goes out furthest.")
+    body = lambda seed, n: "".join(f'<p id="p{i}">{text[(i * 7 + seed) % len(text)]}</p>' for i in range(n))
+    mark = f'<p>{text[0]} {note[0]}<a epub:type="noteref" href="notes.xhtml#n1" id="r1"><sup>1</sup></a>。</p>' if zh else f'<p>They called it {note[0]}<a epub:type="noteref" href="notes.xhtml#n1" id="r1"><sup>1</sup></a>, and nobody asked why.</p>'
+    see = '<p>参见<a href="c3.xhtml#p20">后面那一段</a>。</p>' if zh else '<p>See <a href="c3.xhtml#p20">a later passage</a>.</p>'
+    files = [
+        ("title.xhtml", page("t", "<p>" + ("潮汐表" if zh else "Small Rooms") + "</p>")),
+        ("c1.xhtml", page(titles[0], f"<h1>{titles[0]}</h1>" + mark + see + '<p><img src="images/a.png" alt=""/></p>' + body(1, count))),
+        ("c2.xhtml", page(titles[1], f"<h1>{titles[1]}</h1>" + body(2, count // 2) + f'<h2 id="s2">{section}</h2>' + body(3, count // 2))),
+        ("c3.xhtml", page(titles[2], f"<h1>{titles[2]}</h1>" + body(4, count))),
+        ("c4.xhtml", page(titles[3], f"<h1>{titles[3]}</h1>" + body(5, 3))),
+        ("notes.xhtml", page(notes, f'<h1>{notes}</h1><ol><li id="n1"><p><a href="c1.xhtml#r1">1</a> {note[1]}</p></li></ol>')),
+    ]
+    row = lambda i: f'<li><a href="c{i + 1}.xhtml">{titles[i]}</a></li>'
+    nav = (f'<li><span>{parts[0]}</span><ol>{row(0)}<li><a href="c2.xhtml">{titles[1]}</a><ol><li><a href="c2.xhtml#s2">{section}</a></li></ol></li></ol></li>'
+           f'<li><span>{parts[1]}</span><ol>{row(2)}{row(3)}</ol></li>')
+    epub(path, "潮汐表" if zh else "Small Rooms", "林舟" if zh else "A. Writer", files, nav, [("images/a.png", png(480, 200, (120, 150, 170)), "")])
+
+
 CHARS = "的一是不了在人有我他这中大来上个国到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长"
 
 
@@ -82,4 +117,4 @@ def big_txt(path):
             f.write((t + "\r\n" + "\r\n".join("　　" + p for p in ps) + "\r\n\r\n").encode("gb18030"))
 
 
-{"sample": sample, "big": big, "big-txt": big_txt}[sys.argv[1]](sys.argv[2])
+{"sample": sample, "novel-en": lambda p: novel(p, False), "novel-zh": lambda p: novel(p, True), "big": big, "big-txt": big_txt}[sys.argv[1]](sys.argv[2])

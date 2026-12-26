@@ -115,6 +115,13 @@ describe.concurrent('图书阅读视图', () => {
     expect(ctx.reader.position()).toMatchObject({ articleId: 11, end: false, percent: 0, blockHash: 'h0' })
     ctx.window.scrollTo(0, 500)
     expect(ctx.reader.position()).toMatchObject({ blockHash: 'h1', blockOffset: 0.25 })
+    // 段落上面露着 20 的空隙：回来时空隙也要在
+    ctx.window.scrollTo(0, 780)
+    const gap = ctx.reader.position()
+    expect(gap.blockHash).toBe('h1')
+    ctx.window.scrollTo(0, 0)
+    ctx.reader.goTo(gap)
+    expect(ctx.y).toBe(780)
   })
 
   it('在这一章里回到一处、回到开头：都不当成读到那儿', async () => {
@@ -190,6 +197,22 @@ describe.concurrent('注释就地弹出', () => {
     const d = open()
     d.reader.hideNote()
     expect(note(d)).toBe(null)
+  })
+
+  it('划线不带注释号，原文和译文都是；高亮照样画得上', () => {
+    const ctx = setup()
+    const mark = '<a href="https://verso-book.invalid/2?note#n1"><sup>1</sup></a>'
+    ctx.load(1, { segmentedHtml: `<p data-block-id="b0">They called it a dry spell${mark}, and nobody asked.</p>`, blocks: { b0: { status: 'done', html: `他们叫它“大干”${mark}，没人问。` } } })
+    const p = ctx.document.querySelector('#verso-article p')
+    const range = ctx.document.createRange()
+    range.selectNodeContents(p)
+    ctx.window.getSelection().addRange(range)
+    const sel = ctx.reader.selectionPayload()
+    expect(sel.quoteText).toBe('They called it a dry spell, and nobody asked.')
+    expect(sel.quoteTranslated).toBe('他们叫它“大干”，没人问。')
+    expect(ctx.reader.setHighlights([{ ...sel, excerptId: 5, color: 'yellow', hasNote: false }])).toEqual([])
+    expect([...p.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['They called it a dry spell', ', and nobody asked.'])
+    expect(ctx.document.querySelectorAll('.verso-zh mark').length).toBe(2)
   })
 
   it('读文章时不弹', () => {

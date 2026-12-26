@@ -1460,6 +1460,12 @@ mark.verso-hl.verso-hl-pulse {
   margin-bottom: 0.9em;
 }
 
+/* 章名前面常有一个空的定位点，它不是第一个元素，但上面不该再空一截 */
+.verso-book .verso-article h1:first-of-type,
+.verso-book .verso-article > a:empty:first-child + * {
+  margin-top: 0;
+}
+
 .verso-book .verso-article :is(h1, h2),
 .verso-book .verso-article :is(h1, h2) + .verso-zh-heading {
   padding-bottom: 0;
@@ -1516,6 +1522,12 @@ mark.verso-hl.verso-hl-pulse {
 #verso-note .verso-note-body {
   font-size: 14px;
   line-height: 1.7;
+}
+
+/* 注释常是列表里的一条：单独拿出来，序号总是 1，和注释自己的号对不上 */
+#verso-note .verso-note-body :is(ol, ul) {
+  padding: 0;
+  list-style: none;
 }
 
 #verso-note .verso-note-body > :last-child {

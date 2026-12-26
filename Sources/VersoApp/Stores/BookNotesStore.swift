@@ -371,7 +371,6 @@ final class BookNotesStore {
   func writeCard(_ e: Excerpt) {
     guard let app else { return }
     app.select(.notes)
-    app.closeBook()
     Task { await app.notes.upgradeToCard(e) }
   }
 }

@@ -149,14 +149,16 @@ final class BookReaderStore {
 
   /// target 为空就回到上次读的地方，没读过从第一章开始
   func open(at target: (chapterId: Int64, excerptId: Int64?)? = nil) {
+    loadTask?.cancel()
     loading = true
+    error = nil
     let bus = events.stream()
     loadTask = Task {
       do throws(VersoError) {
         let o = try await books.outline(bookId)
         guard !Task.isCancelled, !closed else { return }
         apply(o)
-        watch(bus)
+        if watchers.isEmpty { watch(bus) }
         let last = o.book.position
         if let target {
           if let last, last.chapterId != target.chapterId || last.progress.percent > 0 {
@@ -233,6 +235,7 @@ final class BookReaderStore {
       notes.chapterChanged(c.chapter, hashes: hashes)
       translation.show(v, chapter: c.chapter)
       error = nil
+      let first = chapter == nil
       // 从这里起网页上就是这一章：中途被别的跳转取消也不改回去
       chapter = c.chapter
       let title = c.showsTitle || c.chapter.title.isEmpty ? nil : c.chapter.title
@@ -243,6 +246,7 @@ final class BookReaderStore {
           header: title.map { .init(title: $0, dateText: "", dateTitle: "", readingText: "", summaryOnly: false) },
           nav: nav(for: c.chapter), blockHashes: hashes, restore: restore.map(ReaderBridge.Restore.init), reload: false, book: bookId))
       if !Task.isCancelled { loading = false }
+      if first, !closed { focusPage() }
       await notes.reload()
       guard !Task.isCancelled else { return }
       await arrive(at: to)
@@ -354,6 +358,8 @@ final class BookReaderStore {
 
   /// 从外面（笔记页）指定去哪
   func reveal(chapterId: Int64, excerptId: Int64?) {
+    // 还没打开好（或没打开成）：从头打开到那里
+    guard outline != nil else { return open(at: (chapterId, excerptId)) }
     jump(to: chapterId, excerptId.map(Place.excerpt) ?? .start, commit: excerptId == nil)
   }
 
