@@ -123,13 +123,16 @@ struct BookNotesTests {
     #expect(b.byline == "林舟" && b.bookId == 5 && !b.isDeleted)
     #expect(l.store.selectedId == nil && l.store.activeChapter == 0)
 
-    // 滚动后标出最上面那一行所在的章；点章滚过去，连点两次也再滚
-    l.store.bookScrolled(top: .excerpt(l.id["t1"]!))
+    // 滚动后标出最上面那一行所在的章；点章滚过去，连点两次也再滚。点了之后那一下的滚动上报不算
+    l.store.bookJumpedAt = .now - .seconds(1)
+    l.store.bookScrolled(to: 2)
     #expect(l.store.activeChapter == 2)
     l.store.jumpToChapter(0)
     let first = l.store.bookScroll
     l.store.jumpToChapter(0)
     #expect(first?.id == .chapter(0) && l.store.bookScroll != first)
+    l.store.bookScrolled(to: 2)
+    #expect(l.store.activeChapter == 0)
 
     await l.store.closeBook()
     #expect(l.store.selectedId == l.id["c"])

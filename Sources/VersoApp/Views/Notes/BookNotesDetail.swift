@@ -62,8 +62,6 @@ private struct BookNotesToolbar: View {
 private struct BookNotesFlow: View {
   let app: AppStore
   let book: OpenedBook
-  @State private var top: BookNotesItem.ID?
-
   private var notes: NotesStore { app.notes }
 
   var body: some View {
@@ -72,14 +70,15 @@ private struct BookNotesFlow: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           ForEach(book.items) { item in row(item) }
         }
-        .scrollTargetLayout()
         .padding(.top, 20)
         .padding(.bottom, 80)
         .background(OverlayScrollEnforcer())
       }
-      .scrollPosition(id: $top, anchor: .top)
-      .onChange(of: top) { _, id in notes.bookScrolled(top: id) }
-      .onChange(of: notes.bookScroll, initial: true) { _, r in
+      .coordinateSpace(.named(TopRowKey.space))
+      .onPreferenceChange(TopRowKey.self) { top in
+        MainActor.assumeIsolated { if let top { notes.bookScrolled(to: top.chapter) } }
+      }
+      .onChange(of: notes.readyBookScroll, initial: true) { _, r in
         guard let r else { return }
         // 章滚到最上面；摘录只要看得见就不动
         if case .chapter = r.id { proxy.scrollTo(r.id, anchor: .top) } else { proxy.scrollTo(r.id) }
@@ -98,6 +97,32 @@ private struct BookNotesFlow: View {
     .frame(maxWidth: 620, alignment: .leading)
     .padding(.horizontal, 30)
     .frame(maxWidth: .infinity)
+    .background {
+      GeometryReader { g in
+        Color.clear.preference(
+          key: TopRowKey.self, value: item.chapterIndex.map { .init(chapter: $0, y: g.frame(in: .named(TopRowKey.space)).minY) })
+      }
+    }
+  }
+}
+
+/// 压着右栏顶端那条线的一行在哪一章：每个建出来的行各报自己的位置，留下线以上最靠下的那个
+private struct TopRowKey: PreferenceKey {
+  struct Row: Equatable {
+    let chapter: Int
+    let y: CGFloat
+  }
+  static let space = "verso.bookNotes"
+  /// 离顶端这么近就算到了（章名上面有留白）
+  private static let line: CGFloat = 60
+  static let defaultValue: Row? = nil
+
+  static func reduce(value: inout Row?, nextValue: () -> Row?) {
+    guard let b = nextValue() else { return }
+    guard let a = value else { return value = b }
+    // 都在线以上取靠下的；有一个在线以下取靠上的
+    let (up, down) = a.y <= b.y ? (a, b) : (b, a)
+    value = down.y <= line ? down : up
   }
 }
 

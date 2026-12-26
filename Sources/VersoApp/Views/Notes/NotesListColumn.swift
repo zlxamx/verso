@@ -116,7 +116,7 @@ private struct NotesListContent: View {
       NotesEmptyView(text: empty, showNewCard: notes.segment == .cards && notes.searchedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, onNewCard: onNewCard)
     } else {
       ScrollViewReader { proxy in
-        rows.onChange(of: notes.listScroll, initial: true) { _, id in
+        rows.onChange(of: notes.readyListScroll, initial: true) { _, id in
           if let id { proxy.scrollTo(id) }
         }
       }
@@ -152,6 +152,7 @@ private struct NotesListContent: View {
     case .book(let row):
       BookListRow(row: row, selected: row.uid == notes.focusedBook)
         .onTapGesture { Task { await notes.openListedBook(row.uid) } }
+        .accessibilityAction { Task { await notes.openListedBook(row.uid) } }
         .contextMenu { BookRowMenu(app: app, row: row) }
     }
   }

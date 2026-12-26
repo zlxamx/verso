@@ -147,6 +147,13 @@ enum BookNotesItem: Identifiable, Equatable {
     }
   }
 
+  var chapterIndex: Int? {
+    switch self {
+    case .chapter(let i, _): i
+    case .excerpt(let e): e.book?.chapterIndex
+    }
+  }
+
   static func flatten(_ chapters: [BookNotesChapter]) -> [BookNotesItem] {
     chapters.flatMap { c in [.chapter(index: c.index, title: c.title)] + c.excerpts.map(BookNotesItem.excerpt) }
   }
@@ -200,24 +207,21 @@ extension NotesStore {
 
   /// 左栏点一章：右栏滚过去
   func jumpToChapter(_ index: Int) {
-    activeChapter = index
-    scrollBook(to: .chapter(index))
+    scrollBook(to: .chapter(index), chapter: index)
   }
 
-  func scrollBook(to id: BookNotesItem.ID) {
+  /// chapter：滚过去以后左栏标哪一章。最后几章可能滚不到顶，所以这一下的滚动上报不算（见 bookScrolled）
+  func scrollBook(to id: BookNotesItem.ID, chapter: Int?) {
+    if let chapter { activeChapter = chapter }
+    bookJumpedAt = .now
     bookScrollSeq += 1
     bookScroll = BookScrollRequest(id: id, seq: bookScrollSeq)
   }
 
-  /// 右栏滚动后最上面那一行变了：左栏标出它所在的章
-  func bookScrolled(top id: BookNotesItem.ID?) {
-    guard let id, let b = openedBook else { return }
-    let index: Int? =
-      switch id {
-      case .chapter(let i): i
-      case .excerpt(let e): b.chapters.first { $0.excerpts.contains { $0.id == e } }?.index
-      }
-    if let index, activeChapter != index { activeChapter = index }
+  /// 右栏滚动了，最上面那一行在这一章：左栏标出来
+  func bookScrolled(to chapter: Int) {
+    guard activeChapter != chapter, openedBook != nil, bookJumpedAt.duration(to: .now) > .milliseconds(400) else { return }
+    activeChapter = chapter
   }
 
   // MARK: 键盘（有书的摘录时才有；KeyboardShortcuts 调用）
@@ -235,7 +239,7 @@ extension NotesStore {
       }
       guard excerpts.indices.contains(i) else { return }
       select(excerpts[i].id)
-      return scrollBook(to: .excerpt(excerpts[i].id))
+      return scrollBook(to: .excerpt(excerpts[i].id), chapter: excerpts[i].book?.chapterIndex)
     }
     guard !listItems.isEmpty else { return }
     let current: NoteListItem.ID? = focusedBook.map { .book($0) } ?? selectedId.map { .excerpt($0) }

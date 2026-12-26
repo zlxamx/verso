@@ -12,6 +12,7 @@
 // VERSO_SMOKE_READING=1（make smoke-reading）：文末上一篇 / 下一篇、阅读位置的保存与恢复、缩略图开关，见 SmokeReading。
 // VERSO_SMOKE_FOCUS=1（make smoke-focus）：专注模式，见 SmokeFocus。
 // VERSO_SMOKE_BOOK=<epub>（make smoke-book）：图书阅读页的图片通道、CSP、书内链接、章内定位，见 SmokeBook。
+// VERSO_SMOKE_BOOK_NOTES=<目录>（make smoke-book-notes）：笔记按书、按章整理，见 SmokeBookNotes。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -31,6 +32,7 @@ enum Smoke {
       exit(app.env.startupError == nil && !app.list.rows.isEmpty ? 0 : 1)
     }
     if let book = env["VERSO_SMOKE_BOOK"] { await SmokeBook.run(app, book: URL(filePath: book)) }
+    if let dir = env["VERSO_SMOKE_BOOK_NOTES"] { await SmokeBookNotes.run(app, dir: URL(filePath: dir)) }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
     if let ids = env["VERSO_SMOKE_OPEN_IDS"] { await openTranslated(app, ids.split(separator: ",").compactMap { Int64($0) }) }
     if let id = env["VERSO_SMOKE_ARTICLE"].flatMap(Int64.init) {

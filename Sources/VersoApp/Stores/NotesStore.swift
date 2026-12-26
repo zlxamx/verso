@@ -59,8 +59,12 @@ final class NotesStore {
   var activeChapter: Int?
   var bookScroll: BookScrollRequest?
   @ObservationIgnored var bookScrollSeq = 0
+  @ObservationIgnored var bookJumpedAt = ContinuousClock.now
   /// 请列表滚到这一行（键盘移动、从书里回来）
   var listScroll: NoteListItem.ID?
+  /// 列表的行读出来以后才滚得过去：之前是 nil，读出来时变成 listScroll
+  var readyListScroll: NoteListItem.ID? { listItems.isEmpty ? nil : listScroll }
+  var readyBookScroll: BookScrollRequest? { openedBook?.items.isEmpty == false ? bookScroll : nil }
   /// 请「我的想法」接过键盘焦点
   var focusThought = false
 
@@ -416,7 +420,7 @@ final class NotesStore {
     searchTask?.cancel()
     selectedId = excerptId
     wantedId = excerptId
-    if let excerptId { scrollBook(to: .excerpt(excerptId)) }
+    if let excerptId { scrollBook(to: .excerpt(excerptId), chapter: nil) }
   }
 
   private func clearBook() {
@@ -499,6 +503,7 @@ final class NotesStore {
     }
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
+    if openedBook != nil, let chapter = selectedExcerpt?.book?.chapterIndex { activeChapter = chapter }
     syncDraft()
     Task {
       await loadCardDetail()
