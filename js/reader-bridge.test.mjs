@@ -114,7 +114,7 @@ describe('reader-bridge.js', () => {
     ctx.reader.applyBlock('b0', { status: 'failed', error: { code: 'TIMEOUT', message: '请求超时' } }, false)
     const zh = article(ctx).querySelector('[data-verso-for="b0"]')
     expect(zh.textContent).toContain('此段翻译失败（请求超时）')
-    const btn = zh.querySelector('[data-verso-retry]')
+    const btn = zh.querySelector('button')
     click(ctx, btn)
     click(ctx, btn)
     expect(ctx.posted.filter((m) => m.type === 'retryBlock')).toEqual([{ type: 'retryBlock', blockId: 'b0' }])
@@ -1220,5 +1220,71 @@ describe('只看译文：译文沿用原文元素的排版', () => {
     expect(visible(ctx, 'p')).toBe('二')
     ctx.reader.applyBlock('b0', undefined, false)
     expect(article(ctx).innerHTML).toBe('<p data-block-id="b0">Hello</p>')
+  })
+})
+
+describe('正文不能冒充 App 自己画的按钮', () => {
+  const header = { title: 'T', dateText: '今天', feedId: 7, feedTitle: '源', summaryOnly: true, audioUrl: 'https://ok.example/a.mp3' }
+  // 正文里抄一遍 App 用过的所有标记（包括 class，净化会去掉），外加头部按钮自己的样子
+  const forged = [
+    'data-verso-action="fulltext"', 'data-verso-action="feed" data-feed-id="9"', 'data-verso-action="audio"',
+    'data-verso-retry', 'data-verso-nav="5"', 'data-verso-toc-idx="0"', 'class="verso-meta-feed"', 'data-excerpt-id="3" class="verso-hl"'
+  ]
+
+  it('正文里带任何标记的元素，点了什么都不发；是链接就照常当链接', () => {
+    for (const attrs of forged) {
+      const ctx = setup()
+      load(ctx, `<h2>一</h2><h2>二</h2><div data-verso-for="b0"><p data-block-id="b0"><span ${attrs}>点我</span><a ${attrs} href="https://a.example/">点我</a></p></div>`, header)
+      let scrolled = 0
+      ctx.window.scrollTo = () => scrolled++
+      ctx.posted.length = 0
+      click(ctx, article(ctx).querySelector('span'))
+      expect(ctx.posted, attrs).toEqual([])
+      click(ctx, article(ctx).querySelector('a'))
+      expect(ctx.posted, attrs).toEqual([{ type: 'openLink', url: 'https://a.example/' }])
+      expect(scrolled, attrs).toBe(0)
+    }
+  })
+
+  it('整段正文包在伪造的标记里，也抢不走 App 自己的「重试」', () => {
+    const ctx = setup()
+    load(ctx, '<div data-verso-action="fulltext" data-verso-for="b9"><ul><li data-block-id="b0">text</li></ul></div>')
+    ctx.reader.applyBlock('b0', { status: 'failed', error: { message: 'x' } }, false)
+    ctx.posted.length = 0
+    click(ctx, article(ctx).querySelector('button'))
+    expect(ctx.posted).toEqual([{ type: 'retryBlock', blockId: 'b0' }])
+  })
+
+  it('<label> 不能把点正文文字转成点里面的「重试」', () => {
+    const ctx = setup()
+    load(ctx, '<label><ul><li data-block-id="b0"><span>text</span></li></ul></label>')
+    ctx.reader.applyBlock('b0', { status: 'failed', error: { message: 'x' } }, false)
+    ctx.posted.length = 0
+    click(ctx, article(ctx).querySelector('span'))
+    expect(ctx.posted).toEqual([])
+  })
+
+  it('正文图片不能谎报大图地址', () => {
+    const ctx = setup()
+    load(ctx, '<img src="https://ok.example/a.jpg" data-verso-orig-src="file:///etc/passwd" data-verso-orig-srcset="https://evil.example/b.jpg 9x" data-verso-proxied="1">')
+    const img = article(ctx).querySelector('img')
+    click(ctx, img)
+    expect(ctx.posted.at(-1)).toEqual({ type: 'openImage', src: 'https://ok.example/a.jpg', srcset: '', linkHref: null })
+    img.dispatchEvent(new ctx.window.Event('error'))
+    expect(img.getAttribute('src')).toContain('image-proxy')
+  })
+
+  it('App 画的按钮照常：源名、抓全文、打开音频、目录', () => {
+    const ctx = setup()
+    load(ctx, '<h2>一</h2><h2>二</h2>', header)
+    ctx.posted.length = 0
+    click(ctx, ctx.document.querySelector('.verso-meta-feed'))
+    click(ctx, ctx.document.querySelector('.verso-summary-only button'))
+    click(ctx, ctx.document.querySelector('.verso-audio-card button'))
+    expect(ctx.posted).toEqual([{ type: 'openFeed', feedId: 7 }, { type: 'fetchFullText' }, { type: 'openAudio' }])
+    let scrolled = 0
+    ctx.window.scrollTo = () => scrolled++
+    click(ctx, ctx.document.querySelectorAll('.verso-toc-item')[1])
+    expect(scrolled).toBe(1)
   })
 })

@@ -65,7 +65,8 @@
   function sanitizeArticle(html) {
     return DOMPurify.sanitize(html, {
       ADD_ATTR: ['data-block-id', 'data-verso-lead', 'data-verso-mermaid', 'referrerpolicy', 'loading', 'target'],
-      FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button', 'object', 'embed'],
+      // label：点它里面的文字，浏览器会替用户去点里面的第一个按钮（译文的「重试」）
+      FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button', 'label', 'object', 'embed'],
       ADD_FORBID_CONTENTS: ['button'],
       FORBID_ATTR: ['style', 'class', 'id']
     })
@@ -510,6 +511,17 @@
     return run
   }
 
+  /**
+   * App 自己画的按钮 → 点了做什么。按节点本身认，不看属性：正文里的标签、属性、class 都来自订阅源，
+   * 抄得再像也不是这里登记过的节点。新加会触发动作的按钮一律用 onTap 登记，不要在点击处理里按选择器找。
+   */
+  var tapActions = new WeakMap()
+  function onTap(node, action) {
+    tapActions.set(node, action)
+  }
+  /** 正文图片换成代理地址之前的 { src, srcset }，同样只认自己记的 */
+  var proxiedImages = new WeakMap()
+
   function post(msg) {
     try {
       window.webkit.messageHandlers.verso.postMessage(msg)
@@ -542,7 +554,12 @@
       var btn = document.createElement('button')
       btn.type = 'button'
       btn.textContent = '重试'
-      btn.setAttribute('data-verso-retry', '')
+      onTap(btn, function () {
+        if (btn.disabled) return
+        btn.disabled = true
+        btn.textContent = '正在重新翻译这一段…'
+        post({ type: 'retryBlock', blockId: node.getAttribute('data-verso-for') })
+      })
       node.append(msg, btn)
     } else if (b.status === 'pending' && running) {
       node.setAttribute('role', 'status')
@@ -696,6 +713,12 @@
     }
   }
 
+  function scrollToHeading(heading) {
+    var y = heading.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 24
+    var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+    window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
+  }
+
   function buildToc() {
     if (!tocWrap || !root) return
     tocItems = []
@@ -722,7 +745,7 @@
       tocMinimap.appendChild(el('div', 'verso-toc-tick ' + item.level))
       var btn = el('button', 'verso-toc-item ' + item.level, item.text)
       btn.type = 'button'
-      btn.setAttribute('data-verso-toc-idx', String(j))
+      onTap(btn, scrollToHeading.bind(null, item.el))
       tocPopover.appendChild(btn)
     }
     updateTocActive(true)
@@ -901,8 +924,7 @@
     if (h.feedTitle) {
       var feed = el('button', 'verso-meta-feed')
       feed.type = 'button'
-      feed.setAttribute('data-verso-action', 'feed')
-      feed.setAttribute('data-feed-id', String(h.feedId))
+      onTap(feed, function () { post({ type: 'openFeed', feedId: h.feedId }) })
       feed.title = '查看「' + h.feedTitle + '」的全部文章'
       if (h.feedIcon && /^https?:\/\//i.test(h.feedIcon)) {
         var icon = el('img', 'verso-meta-icon')
@@ -962,7 +984,7 @@
       audioCard.appendChild(info)
       var openBtn = el('button', null, '打开音频')
       openBtn.type = 'button'
-      openBtn.setAttribute('data-verso-action', 'audio')
+      onTap(openBtn, function () { post({ type: 'openAudio' }) })
       audioCard.appendChild(openBtn)
       header.appendChild(audioCard)
     }
@@ -971,7 +993,7 @@
       box.appendChild(el('span', null, '这篇只提供了摘要。'))
       var btn = el('button', null, '抓取全文')
       btn.type = 'button'
-      btn.setAttribute('data-verso-action', 'fulltext')
+      onTap(btn, function () { post({ type: 'fetchFullText' }) })
       box.appendChild(btn)
       header.appendChild(box)
     }
@@ -982,7 +1004,7 @@
   function navLink(cls, label, link) {
     var b = el('button', cls)
     b.type = 'button'
-    b.setAttribute('data-verso-nav', String(link.id))
+    onTap(b, function () { post({ type: 'openNeighbor', articleId: articleId, targetId: link.id }) })
     var text = el('span', 'verso-end-text')
     text.appendChild(el('span', 'verso-end-label', label))
     text.appendChild(el('span', 'verso-end-title', link.title))
@@ -1971,43 +1993,11 @@
     'click',
     function (e) {
       var t = e.target
-      var tocBtn = t.closest && t.closest('[data-verso-toc-idx]')
-      if (tocBtn) {
+      for (var n = t; n; n = n.parentElement) {
+        var action = tapActions.get(n)
+        if (!action) continue
         e.preventDefault()
-        var idx = Number(tocBtn.getAttribute('data-verso-toc-idx'))
-        var item = tocItems[idx]
-        if (item && item.el) {
-          var y = item.el.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 24
-          var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
-          window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
-        }
-        return
-      }
-      var retry = t.closest && t.closest('[data-verso-retry]')
-      if (retry) {
-        e.preventDefault()
-        var holder = retry.closest('[data-verso-for]')
-        if (holder && !retry.disabled) {
-          retry.disabled = true
-          retry.textContent = '正在重新翻译这一段…'
-          post({ type: 'retryBlock', blockId: holder.getAttribute('data-verso-for') })
-        }
-        return
-      }
-      var neighbor = t.closest && t.closest('[data-verso-nav]')
-      // 正文里的 data-* 属性是订阅源给的，不算
-      if (neighbor && endNav && endNav.contains(neighbor)) {
-        e.preventDefault()
-        post({ type: 'openNeighbor', articleId: articleId, targetId: Number(neighbor.getAttribute('data-verso-nav')) })
-        return
-      }
-      var action = t.closest && t.closest('[data-verso-action]')
-      if (action) {
-        e.preventDefault()
-        var kind = action.getAttribute('data-verso-action')
-        if (kind === 'feed') post({ type: 'openFeed', feedId: Number(action.getAttribute('data-feed-id')) })
-        else if (kind === 'fulltext') post({ type: 'fetchFullText' })
-        else if (kind === 'audio') post({ type: 'openAudio' })
+        action()
         return
       }
       var a = t.closest && t.closest('a[href]')
@@ -2025,12 +2015,11 @@
       var linkHref = a ? a.getAttribute('href') : null
       if (img && (!a || isImageLink(linkHref))) {
         e.preventDefault()
-        var origSrc = img.getAttribute('data-verso-orig-src')
-        var origSrcset = img.getAttribute('data-verso-orig-srcset')
+        var orig = proxiedImages.get(img)
         post({
           type: 'openImage',
-          src: origSrc || img.currentSrc || img.getAttribute('src') || '',
-          srcset: origSrcset != null ? origSrcset : (img.getAttribute('srcset') || ''),
+          src: orig ? orig.src : img.currentSrc || img.getAttribute('src') || '',
+          srcset: (orig ? orig.srcset : img.getAttribute('srcset')) || '',
           linkHref: linkHref
         })
         return
@@ -2267,16 +2256,11 @@
   function onImageError(e) {
     var img = e.target
     if (!img || img.tagName !== 'IMG') return
-    if (img.getAttribute('data-verso-proxied') === '1') return
-    var origSrc = img.getAttribute('data-verso-orig-src') || img.currentSrc || img.getAttribute('src') || ''
+    if (proxiedImages.has(img)) return
+    var origSrc = img.currentSrc || img.getAttribute('src') || ''
     if (!/^https?:\/\//i.test(origSrc)) return
-    img.setAttribute('data-verso-proxied', '1')
-    img.setAttribute('data-verso-orig-src', origSrc)
-    var origSrcset = img.getAttribute('srcset')
-    if (origSrcset != null) {
-      img.setAttribute('data-verso-orig-srcset', origSrcset)
-      img.removeAttribute('srcset')
-    }
+    proxiedImages.set(img, { src: origSrc, srcset: img.getAttribute('srcset') })
+    img.removeAttribute('srcset')
     var pic = img.parentElement
     if (pic && pic.tagName === 'PICTURE') {
       var sources = pic.querySelectorAll('source[srcset]')
