@@ -105,6 +105,15 @@ enum SmokeShelf {
     Smoke.check(cursor == .book(shelf.visible[1].id), "方向键走到第二本（\(cursor.map { "\($0)" } ?? "没有光标")）")
     await shoot("8-键盘光标")
 
+    // 走到最后一本，滚下去；去订阅再回来还在那儿
+    await arrows([125, 125, 125, 125])
+    let y = scrollY()
+    app.showSubscriptions()
+    await pause()
+    app.showShelf()
+    await pause()
+    Smoke.check(y > 0 && abs(scrollY() - y) < 2, "切走再回来，书架停在原处（\(Int(y)) → \(Int(scrollY()))）")
+
     // 右键菜单里的几件事
     guard let b = book("长夜行船") else { return Smoke.fail("书不见了") }
     app.setBookState(b.id, .unread)
@@ -197,6 +206,11 @@ enum SmokeShelf {
   }
 
   // MARK: - 小工具
+
+  private static func scrollY() -> CGFloat {
+    func probe(_ v: NSView) -> NSView? { v is ShelfScrollMemory.Probe ? v : v.subviews.lazy.compactMap(probe).first }
+    return KeyboardShortcuts.shared.mainWindow?.contentView.flatMap(probe)?.enclosingScrollView?.contentView.bounds.minY ?? -1
+  }
 
   private static func book(_ title: String) -> Book? { shelf.books.first { $0.title == title } }
 

@@ -106,6 +106,9 @@ final class BookImportStore {
 
   func add(_ urls: [URL]) {
     guard service != nil, importing == nil else { return }
+    // 没读成的重新添加就是再试一次
+    let again = Set(urls.map(\.standardizedFileURL.path))
+    rows.removeAll { $0.failed && again.contains($0.url.standardizedFileURL.path) }
     var known = Set(rows.map { $0.url.standardizedFileURL.path })
     rows += urls.filter { known.insert($0.standardizedFileURL.path).inserted }.map { BookImportRow(url: $0) }
     guard !rows.isEmpty else { return }

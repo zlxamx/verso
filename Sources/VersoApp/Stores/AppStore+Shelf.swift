@@ -65,7 +65,8 @@ extension AppStore {
     guard let first = r.added.first else { return show("书架上已经有了，没有再加") }
     if r.added.count == 1 {
       show("《\(first.title)》已放进书架", action: "开始读", duration: .seconds(8)) { [weak self] in self?.openBook(first.id) }
-    } else if selection == .shelf {
+    } else if selection == .shelf || !hasSubscriptions {
+      // 只有书时会自己到书架
       show("\(r.added.count) 本书已放进书架")
     } else {
       show("\(r.added.count) 本书已放进书架", action: "去书架", duration: .seconds(8)) { [weak self] in self?.showShelf() }

@@ -83,6 +83,26 @@ struct BookImportStoreTests {
     #expect(!store.isOpen && done.list.map(\.added.count) == [1], "关窗时再说放进了几本")
   }
 
+  @Test func addingAFailedFileAgainRetries() async {
+    let (store, _) = make(FakeBookService(["a.epub": .bad("坏的"), "b.epub": .book(title: "b", author: "")]))
+    store.add([url("a.epub"), url("b.epub")])
+    await until { !store.parsing }
+    store.add([url("a.epub"), url("b.epub")])
+    #expect(store.rows.map(\.title) == ["b", "a"] && store.rows[1].busy, "坏的那本再读一次，好的不重复列")
+    await until { !store.parsing }
+    #expect(store.rows[1].failed)
+  }
+
+  @Test func toastAfterImport() {
+    let app = AppStore(env: AppEnvironment())
+    app.booksImported(.init(added: [makeBook(1, "长夜行船")]))
+    #expect(app.toast?.message == "《长夜行船》已放进书架" && app.toast?.actionLabel == "开始读")
+    app.booksImported(.init(added: [makeBook(1, "a"), makeBook(2, "b")]))
+    #expect(app.toast?.message == "2 本书已放进书架" && app.toast?.actionLabel == nil, "没有订阅，会自己到书架")
+    app.booksImported(.init(skipped: 1))
+    #expect(app.toast?.message == "书架上已经有了，没有再加")
+  }
+
   @Test func cancelWhileParsingImportsNothing() async {
     let s = FakeBookService(["a.epub": .book(title: "a", author: ""), "b.epub": .book(title: "b", author: "")], hold: ["a.epub"])
     let (store, done) = make(s)
