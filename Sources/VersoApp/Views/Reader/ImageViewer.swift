@@ -78,10 +78,13 @@ struct ImageViewerOverlay: View {
                     retryCount += 1
                 }
                 .buttonStyle(.verso(.secondary))
-                Button("在浏览器中打开") {
-                    NSWorkspace.shared.open(item.fallback ?? item.src)
+                // 书里的图片没有网址
+                if item.data == nil {
+                    Button("在浏览器中打开") {
+                        NSWorkspace.shared.open(item.fallback ?? item.src)
+                    }
+                    .buttonStyle(.verso(.primary))
                 }
-                .buttonStyle(.verso(.primary))
             }
         }
         .padding(24)
@@ -103,6 +106,10 @@ struct ImageViewerOverlay: View {
     }
 
     private func loadImage() async {
+        if let data = item.data {
+            loadState = NSImage(data: data).map(LoadState.loaded) ?? .failed
+            return
+        }
         loadState = .loading
         let fallback = (item.fallback != nil && item.fallback != item.src) ? item.fallback : nil
 

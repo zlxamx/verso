@@ -160,6 +160,10 @@
   var focusPadded = false // 页面顶上多留了 FOCUS_TOP（html 带 .verso-focus）
   var focusHold = null // 刚进入 / 退出：窗口尺寸变完之前，盯住正在读的那一段
   var focusHoldTimer = 0
+  // 读书（loadArticle 带了 book 才有）
+  var bookSettleTimer = 0
+  var note = null // 就地弹出的注释
+  var noteLink = null // 最近点的书内链接，注释贴着它放
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -758,6 +762,11 @@
     tocActiveIdx = -1
     tocMinimap.textContent = ''
     tocPopover.textContent = ''
+    // 书有自己的目录（App 画的）
+    if (bookImages) {
+      tocWrap.hidden = true
+      return
+    }
     var nodes = root.querySelectorAll('h1, h2, h3')
     for (var i = 0; i < nodes.length; i++) {
       var h = nodes[i]
@@ -932,7 +941,7 @@
   function reportScrollProgress(force) {
     var y = window.scrollY || document.documentElement.scrollTop || 0
     // 有文末导航时百分比只算正文，不把导航卡片算进去
-    var max = nav ? contentMax() : (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
+    var max = nav || bookImages ? contentMax() : (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
     var sticky = y > 88
     var pct = max > 4 ? Math.min(100, Math.max(0, Math.round((y / max) * 100))) : 100
     if (force || sticky !== lastSticky || pct !== lastPct) {
@@ -958,6 +967,8 @@
       }
       header.appendChild(h1)
     }
+    // 书的一章只要章名
+    if (bookImages) return
     if (h.titleZh) {
       var zh = el('div', 'verso-title-zh', h.titleZh)
       zh.lang = 'zh-CN'
@@ -1053,12 +1064,12 @@
     return b
   }
 
-  /** 专注时读到列表最后一篇 */
-  function endOfList(listName) {
+  /** 到头了：专注时读到列表最后一篇，或书读完了 */
+  function endOfList(title, text, action) {
     var box = el('div', 'verso-end-last')
-    box.appendChild(el('h2', null, '后面没有了'))
-    box.appendChild(el('p', null, '这是“' + listName + '”列表的最后一篇。'))
-    var back = el('button', null, '回到列表')
+    box.appendChild(el('h2', null, title))
+    box.appendChild(el('p', null, text))
+    var back = el('button', null, action)
     back.type = 'button'
     onTap(back, function () { post({ type: 'backToList' }) })
     box.appendChild(back)
@@ -1071,18 +1082,21 @@
     if (!endNav) {
       endNav = el('nav')
       endNav.id = 'verso-end'
-      endNav.setAttribute('aria-label', '上一篇和下一篇')
       endNav.setAttribute('data-print', 'hide')
       root.parentNode.appendChild(endNav)
     }
     endNav.textContent = ''
     endNav.hidden = !nav
+    var unit = (nav && nav.unit) || '篇'
+    endNav.setAttribute('aria-label', '上一' + unit + '和下一' + unit)
+    endNav.classList.toggle('verso-end-finished', !!(nav && nav.finished))
     if (nav && nav.lastOf) {
-      endNav.appendChild(endOfList(nav.lastOf))
+      endNav.appendChild(endOfList('后面没有了', '这是“' + nav.lastOf + '”列表的最后一篇。', '回到列表'))
     } else if (nav) {
-      if (nav.prev) endNav.appendChild(navLink('verso-end-prev', '上一篇', nav.prev))
+      if (nav.finished) endNav.appendChild(endOfList(nav.finished.title, nav.finished.text, nav.finished.action))
+      if (nav.prev) endNav.appendChild(navLink('verso-end-prev', '上一' + unit, nav.prev))
       if (nav.next) {
-        var next = navLink('verso-end-next', '下一篇', nav.next)
+        var next = navLink('verso-end-next', '下一' + unit, nav.next)
         next.appendChild(makeSvg([['path', { d: 'm9 6 6 6-6 6' }]], 'verso-end-arrow'))
         endNav.appendChild(next)
       }
@@ -1139,7 +1153,8 @@
         out.blockOffset = 1
       } else if (r.top - top <= POS_GAP_PX) {
         out.blockHash = posHashes[id] || null
-        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0
+        // 书：段落上面露着空隙时记成负的，章的开头、返回时才能一点不差
+        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(bookImages ? -4 : 0, (top - r.top) / r.height)) : 0
       }
       return out
     }
@@ -1157,8 +1172,20 @@
     posBaseY = scrollTop()
     posHeight = bodyHeight()
     posReported = true
-    posDone = posBaseY >= max - POS_END_PX
-    return { type: 'readingPosition', articleId: articleId, end: posDone, percent: p.percent, blockHash: p.blockHash, blockOffset: p.blockOffset }
+    var end = posBaseY >= max - POS_END_PX
+    // 书读到章末还接着记：翻回去看，位置跟着走
+    posDone = end && !bookImages
+    return positionMessage(p, end)
+  }
+  function positionMessage(p, end) {
+    return { type: 'readingPosition', articleId: articleId, end: end, percent: p.percent, blockHash: p.blockHash, blockOffset: p.blockOffset }
+  }
+  /** 书：停了一会儿，末尾就在眼前（这一章一屏放得下、窗口变大后露出了末尾）也算读到章末 */
+  function settleBook() {
+    if (!posOn || (window.innerHeight || 0) < 100 || scrollTop() < contentMax() - POS_END_PX) return
+    var msg = positionMessage(currentPosition(), true)
+    msg.settled = true
+    post(msg)
   }
   function reportPosition() {
     var msg = takePosition()
@@ -1209,6 +1236,7 @@
     applyTarget()
     posTargetTimer = setTimeout(function () {
       endRestore()
+      if (bookImages) return
       // 窗口变大、字号变小后，停在原处时末尾已经露出来（甚至一屏就放得下）：算读完，免得「读到 80%」一直留着
       if (posDone || (window.innerHeight || 0) < 100 || scrollTop() < contentMax() - POS_END_PX) return
       posDone = true
@@ -1353,9 +1381,14 @@
     return String(s || '').replace(/\s+/g, ' ').trim()
   }
 
+  /** 书里的注释号：划线时不带进摘录（不然成了「大干1」） */
+  function isNoteMark(n) {
+    return !!bookImages && n.tagName === 'A' && /^https:\/\/verso-book\.invalid\/\d+\?note/.test(n.getAttribute('href') || '')
+  }
   /** 不算「原文」的子树：译文节点、KaTeX、mermaid（源码和渲染结果）、批注标记、SVG/MathML */
   function skipForText(n) {
     if (n.namespaceURI && n.namespaceURI !== XHTML_NS) return true
+    if (isNoteMark(n)) return true
     if (TEXT_SKIP_TAGS[n.tagName]) return true
     if (n.hasAttribute('data-verso-for') || n.hasAttribute('data-verso-mermaid') || n.hasAttribute('data-verso-mermaid-holder')) return true
     var cl = n.classList
@@ -1494,7 +1527,7 @@
   /** 文章头部、目录刻度、滚动条、按钮上的选区不上报 */
   function blockedForSelection(n) {
     var e = nodeElement(n)
-    return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, button')
+    return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, #verso-note, button')
   }
 
   /** 译文节点里的文字（range 给出时只取选中的部分）；跳过 KaTeX、按钮 */
@@ -1504,6 +1537,8 @@
     for (var tn = walker.nextNode(); tn; tn = walker.nextNode()) {
       var pe = tn.parentElement
       if (pe && pe !== zh && pe.closest('.katex, button')) continue
+      var mark = pe && pe.closest('a')
+      if (mark && isNoteMark(mark)) continue
       if (range && !range.intersectsNode(tn)) continue
       var s = tn.nodeValue || ''
       var from = range && tn === range.startContainer ? range.startOffset : 0
@@ -2041,6 +2076,60 @@
     return true
   }
 
+  // ---------- 书：注释就地弹出 ----------
+
+  /** 贴着刚点的注释号放，默认在下面，下面放不下就到上面。内容和正文走同一套净化 */
+  function showNote(html, action) {
+    hideNote()
+    if (!bookImages) return
+    note = el('aside')
+    note.id = 'verso-note'
+    note.setAttribute('role', 'note')
+    note.setAttribute('aria-label', '注释')
+    note.tabIndex = -1
+    var body = el('div', 'verso-article verso-note-body')
+    body.lang = root.lang
+    body.innerHTML = sanitizeArticle(html)
+    note.appendChild(body)
+    if (action) {
+      var go = el('button', null, action)
+      go.type = 'button'
+      onTap(go, function () {
+        hideNote()
+        post({ type: 'openNote' })
+      })
+      note.appendChild(go)
+    }
+    document.body.appendChild(note)
+    var at = noteLink && noteLink.isConnected ? noteLink.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 }
+    var box = note.getBoundingClientRect()
+    var h = window.innerHeight || 0
+    var y = at.bottom + 10
+    if (y + box.height > h - 12 && at.top - 10 - box.height > viewTop()) y = at.top - 10 - box.height
+    note.style.left = Math.max(12, Math.min(at.left - 20, (window.innerWidth || 0) - box.width - 28)) + 'px'
+    note.style.top = Math.round(y + scrollTop()) + 'px'
+    note.focus({ preventScroll: true })
+  }
+  function hideNote() {
+    if (!note) return
+    note.remove()
+    note = null
+    post({ type: 'noteClosed' })
+  }
+  document.addEventListener(
+    'mousedown',
+    function (e) {
+      if (note && !note.contains(e.target)) hideNote()
+    },
+    true
+  )
+  /** 滚出屏幕就收起，免得 Esc 先去关一个看不见的东西 */
+  function dropNoteOffscreen() {
+    if (!note) return
+    var r = note.getBoundingClientRect()
+    if (r.bottom < 0 || r.top > (window.innerHeight || 0)) hideNote()
+  }
+
   // ---------- 事件 ----------
 
   /** 取高亮元素在点击位置 (x, y) 所在行的矩形，让面板贴着点击处弹出 */
@@ -2186,6 +2275,7 @@
         var href = a.getAttribute('href') || ''
         // 书内链接（BookLink）：跳到哪、是不是注释由 Swift 判断
         if (bookImages && href.indexOf('https://verso-book.invalid/') === 0) {
+          if (!note || !note.contains(a)) noteLink = a
           post({ type: 'bookLink', url: href, rect: rectOf(a.getBoundingClientRect()) })
           return
         }
@@ -2202,7 +2292,7 @@
      * 可选字段（不带 = 关闭，手机端不带）：
      * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash）；restore 上次的位置；
      * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方；
-     * book = 书的 id：读的是书里的一章，这时 articleId 是章的 id
+     * book = 书的 id：读的是书里的一章，这时 articleId 是章的 id。读到章末不停止上报；nav.unit 换掉「篇」字，nav.finished 是读完
      */
     loadArticle: function (a) {
       // 换文章前先把上一篇还没报的位置报掉
@@ -2220,6 +2310,8 @@
       var restore = a.reload && articleId === a.articleId ? keep : keep || a.restore
       posTarget = null
       clearTimeout(posTargetTimer)
+      clearTimeout(bookSettleTimer)
+      hideNote()
       articleGen++
       var gen = articleGen
       articleId = a.articleId
@@ -2238,6 +2330,7 @@
         post({ type: 'selectionCleared' })
       }
       bookImages = a.book != null ? 'verso-reader://app/book/' + Number(a.book) + '/' : ''
+      document.documentElement.classList.toggle('verso-book', !!bookImages)
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
@@ -2266,7 +2359,9 @@
         root.addEventListener('load', onBodyResize, true)
       }
       if (posOn && restore) beginRestore(restore)
-      if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
+      if (posOn && bookImages) bookSettleTimer = setTimeout(settleBook, POS_SETTLE_MS)
+      // 书不放入场动画：动画里坐标是偏的，图片这时载入会让恢复的位置差几个像素
+      if (page && !bookImages && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
         page.classList.remove('verso-page-enter')
         void page.offsetWidth
         page.classList.add('verso-page-enter')
@@ -2357,6 +2452,34 @@
     /** 退出 App 前取还没上报的阅读位置；没有返回 null */
     takePosition: function () {
       return takePosition()
+    },
+
+    /** 书：现在停在哪，不管动没动过（跳走之前记下来、跳到以后存下来） */
+    position: function () {
+      if (articleId == null || (window.innerHeight || 0) < 100) return null
+      return positionMessage(currentPosition(), scrollTop() >= contentMax() - POS_END_PX)
+    },
+
+    /** 书：在这一章里回到一处（同 loadArticle 的 restore）；null = 章的开头。是程序滚动，不上报 */
+    goTo: function (t) {
+      endRestore()
+      if (t) return beginRestore(t)
+      window.scrollTo(0, 0)
+      ignorePositionAt(0)
+    },
+
+    /** 书：章末的「下一章」已经整个露出来，再按空格就换章 */
+    atEnd: function () {
+      if (!endNav || endNav.hidden) return false
+      return endNav.getBoundingClientRect().bottom <= (window.innerHeight || 0) + 1
+    },
+
+    /** 书：注释就地弹出。action 是底下那个按钮的字，点了发 openNote；收起时发 noteClosed */
+    showNote: function (html, action) {
+      showNote(html, action)
+    },
+    hideNote: function () {
+      hideNote()
     },
 
     /** 手动标为已读：现在停的位置作废 */
@@ -2493,6 +2616,7 @@
             scrollRaf = 0
             reportScrollProgress(false)
             updateTocActive(false)
+            dropNoteOffscreen()
           })
         }
       },

@@ -115,25 +115,35 @@ private struct FocusBarTriggers: View {
   let focus: FocusStore
 
   var body: some View {
-    let center = NotificationCenter.default
-    FocusMouseTracker { focus.mouseMoved(fromTop: $0) }
-      .onReceive(center.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in focus.popupChanged(open: true) }
-      .onReceive(center.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focus.popupChanged(open: false) }
-      .onReceive(center.publisher(for: NSWindow.willBeginSheetNotification)) { _ in focus.popupChanged(open: true) }
-      .onReceive(center.publisher(for: NSWindow.didEndSheetNotification)) { _ in focus.popupChanged(open: false) }
+    EdgeMouseTracker { top, _ in focus.mouseMoved(fromTop: top) }
+      .modifier(FocusPopupWatcher(focus: focus))
       .onReceive(NSWorkspace.shared.publisher(for: \.isVoiceOverEnabled)) { focus.voiceOverChanged($0) }
   }
 }
 
-/// 垫在正文后面，只看鼠标在哪，不接点击
-private struct FocusMouseTracker: NSViewRepresentable {
-  let onMove: (CGFloat?) -> Void
+/// 菜单、面板开着时工具栏不收
+struct FocusPopupWatcher: ViewModifier {
+  let focus: FocusStore
+
+  func body(content: Content) -> some View {
+    let center = NotificationCenter.default
+    content
+      .onReceive(center.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in focus.popupChanged(open: true) }
+      .onReceive(center.publisher(for: NSMenu.didEndTrackingNotification)) { _ in focus.popupChanged(open: false) }
+      .onReceive(center.publisher(for: NSWindow.willBeginSheetNotification)) { _ in focus.popupChanged(open: true) }
+      .onReceive(center.publisher(for: NSWindow.didEndSheetNotification)) { _ in focus.popupChanged(open: false) }
+  }
+}
+
+/// 垫在正文后面，只看鼠标在哪（离顶、离底多远；nil = 移出去了），不接点击
+struct EdgeMouseTracker: NSViewRepresentable {
+  let onMove: (_ fromTop: CGFloat?, _ fromBottom: CGFloat?) -> Void
 
   func makeNSView(context: Context) -> TrackingView { TrackingView() }
   func updateNSView(_ nsView: TrackingView, context: Context) { nsView.onMove = onMove }
 
   final class TrackingView: NSView {
-    var onMove: (CGFloat?) -> Void = { _ in }
+    var onMove: (CGFloat?, CGFloat?) -> Void = { _, _ in }
 
     override func updateTrackingAreas() {
       super.updateTrackingAreas()
@@ -146,10 +156,13 @@ private struct FocusMouseTracker: NSViewRepresentable {
     override func mouseExited(with event: NSEvent) {
       // 系统全屏时鼠标顶到最上面，菜单栏和标题栏会盖下来、鼠标就算移出去了：工具栏留着
       if window?.styleMask.contains(.fullScreen) == true, fromTop(event) <= FocusStore.revealZone { return }
-      onMove(nil)
+      onMove(nil, nil)
     }
 
-    private func report(_ event: NSEvent) { onMove(fromTop(event)) }
+    private func report(_ event: NSEvent) {
+      let top = fromTop(event)
+      onMove(top, bounds.height - top)
+    }
     private func fromTop(_ event: NSEvent) -> CGFloat { bounds.height - convert(event.locationInWindow, from: nil).y }
   }
 }

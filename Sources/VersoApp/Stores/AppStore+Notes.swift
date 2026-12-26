@@ -51,13 +51,14 @@ extension AppStore {
   }
 
   /// 退出前：笔记页和阅读页高亮面板里还在 500ms 防抖中的保存都存掉，并等它们写完（AppDelegate.applicationShouldTerminate）
-  var hasPendingSaves: Bool { notes.hasPendingSaves || readerNotes.hasPendingSaves || articleNotes.hasPendingSaves || reader.hasUnsavedPosition }
+  var hasPendingSaves: Bool { notes.hasPendingSaves || readerNotes.hasPendingSaves || articleNotes.hasPendingSaves || reader.hasUnsavedPosition || bookHasUnsaved }
 
   func flushBeforeQuit() async {
     await notes.flushBeforeQuit()
     await readerNotes.flushBeforeQuit()
     await articleNotes.flushBeforeQuit()
     await reader.flushPosition()
+    await flushBooks()
   }
 
   /// §4.11 升级为卡片 = 搬家：建卡片之前，笔记页、高亮面板、本文笔记抽屉三处排队的想法存掉，并等正在写的写完
@@ -66,6 +67,7 @@ extension AppStore {
     await notes.noteSaver.settle()
     await readerNotes.noteSaver.settle()
     await articleNotes.noteSaver.settle()
+    await settleBookThoughts()
   }
 
   /// 摘录的想法已经搬进卡片：三处的想法草稿 / 想法框跟着清空，阅读页重画高亮（去掉「有想法」小点）

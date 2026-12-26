@@ -1,6 +1,7 @@
 // 单键快捷键（S2-14，默认与 Electron 版 App.tsx 的 useGlobalHotkeys 相同）：
 // J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览、F 专注——这 10 个可在设置「快捷键」里改；
 // 空格/⇧空格 翻页、Esc 退出速览或专注、专注时 Tab 叫出工具栏、Enter 速览里打开固定不变。
+// 读书时另走一套（bookKey）：下一篇 / 上一篇换章，空格翻页、到章末换章，T 目录，F 专注，Esc 依次收起开着的东西；文章用的其余快捷键不起作用。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
 // 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
 // （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
@@ -40,6 +41,7 @@ final class KeyboardShortcuts {
       if e.keyCode == 53 { app.image = nil }   // Esc
       return e.keyCode == 53
     }
+    if let book = app.bookReader { return bookKey(e, book, app, in: window) }
     // 在「本文笔记」抽屉里打字时 Esc 也先关抽屉；输入法正在组字时归输入法
     if e.keyCode == 53, app.focus.isActive, !IMEState.composing {
       if e.isARepeat { return true }
@@ -47,6 +49,51 @@ final class KeyboardShortcuts {
     }
     if isTyping(in: window) { return false }
     return dispatch(e, app)
+  }
+
+  private func bookKey(_ e: NSEvent, _ book: BookReaderStore, _ app: AppStore, in window: NSWindow) -> Bool {
+    if e.keyCode == 53, !IMEState.composing {
+      if e.isARepeat { return true }
+      return book.escape()
+    }
+    if isTyping(in: window) { return false }
+    if book.tocOpen {
+      switch e.keyCode {
+      case 125, 126:
+        book.moveTocCursor(e.keyCode == 125 ? 1 : -1)
+        return true
+      case 36, 76:
+        book.openTocCursor()
+        return true
+      default: break
+      }
+    }
+    switch e.keyCode {
+    case 48 where book.focus.isActive && !book.focus.barVisible:
+      book.focus.pinBar()
+      return true
+    case 49:
+      if book.focus.barPinned || book.tocOpen { return false }
+      // 按住不放只翻页，不会一章接一章翻过去
+      book.space(up: e.modifierFlags.contains(.shift), turn: !e.isARepeat)
+      return true
+    default: break
+    }
+    guard let key = e.charactersIgnoringModifiers?.lowercased() else { return false }
+    let run: () -> Void
+    if key == app.settings.shortcutKey(.next) {
+      run = { book.step(1) }
+    } else if key == app.settings.shortcutKey(.previous) {
+      run = { book.step(-1) }
+    } else if key == app.settings.shortcutKey(.toggleFocus) {
+      run = { book.focus.toggle() }
+    } else if key == BookReaderStore.tocKey {
+      run = { book.toggleToc() }
+    } else {
+      return false
+    }
+    if !e.isARepeat { run() }
+    return true
   }
 
   /// ⇧⌘N 新建卡片；笔记页卡片上 ⌘S 立即保存、⌘E 切换编辑 / 预览（§4.4）。按住不放时的自动重复只吞掉、不再执行
@@ -58,9 +105,9 @@ final class KeyboardShortcuts {
     switch (mods, e.charactersIgnoringModifiers?.lowercased()) {
     case ([.command, .shift], "n"):
       run = { app.newCard() }
-    case ([.command], "s") where app.selection == .notes && app.notes.isEditingCard:
+    case ([.command], "s") where app.selection == .notes && app.notes.isEditingCard && app.bookReader == nil:
       run = { Task { await app.notes.saveCardNow() } }
-    case ([.command], "e") where app.selection == .notes && app.notes.hasOpenCard:
+    case ([.command], "e") where app.selection == .notes && app.notes.hasOpenCard && app.bookReader == nil:
       run = { Task { await app.notes.toggleCardMode() } }
     default:
       return false

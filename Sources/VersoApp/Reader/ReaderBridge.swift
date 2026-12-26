@@ -46,6 +46,10 @@ final class ReaderBridge: NSObject {
     case backToList
     /// 书：点了书内链接（含注释号，看 link.isNote）；rect 是链接的位置，注释浮层贴着它放
     case openBookLink(BookLink, rect: Rect)
+    /// 书：点了注释浮层底下的「到书末注释里看」
+    case openNote
+    /// 书：注释浮层收起了（点别处、滚远、换章）
+    case noteClosed
   }
 
   // MARK: - 文末的上一篇 / 下一篇
@@ -65,6 +69,16 @@ final class ReaderBridge: NSObject {
     var next: Link?
     /// 专注时真的读到了列表最后一篇：列表的名字
     var lastOf: String?
+    /// 「上一篇」里的「篇」换成什么：书是「章」
+    var unit: String?
+    /// 书的最后一章：代替「下一章」
+    var finished: Finished?
+    struct Finished: Encodable, Equatable {
+      var title: String
+      var text: String
+      /// 按钮，点了发 backToList
+      var action: String
+    }
   }
 
   // MARK: - 阅读位置
@@ -76,6 +90,8 @@ final class ReaderBridge: NSObject {
     var percent: Double
     var blockHash: String?
     var blockOffset: Double
+    /// 书：不是滚到的，是停了一会儿、章末就在眼前（一屏放得下）
+    var settled: Bool? = nil
   }
 
   /// 打开文章时要回到的位置
@@ -293,6 +309,23 @@ final class ReaderBridge: NSObject {
     (await call("return VersoReader.scrollToAnchor(a)", ["a": anchor]) as? Bool) ?? false
   }
 
+  /// 书：现在停在哪，不管动没动过
+  func currentPosition() async -> Position? {
+    guard isReady, let msg = await call("return VersoReader.position()") as? [String: Any] else { return nil }
+    return Self.decodeMessage(msg, as: Position.self)
+  }
+
+  /// 书：在这一章里回到一处；nil = 章的开头
+  func goTo(_ place: Restore?) async { await call("VersoReader.goTo(JSON.parse(p))", ["p": Self.json(place)]) }
+
+  /// 书：章末的「下一章」已经整个露出来
+  func atChapterEnd() async -> Bool { (await call("return VersoReader.atEnd()") as? Bool) ?? false }
+
+  /// 书：在刚点的注释号旁边弹出注释（网页里再净化一遍）；nil = 收起
+  func showNote(_ html: String?, action: String = "") async {
+    if let html { await call("VersoReader.showNote(h, a)", ["h": html, "a": action]) } else { await call("VersoReader.hideNote()") }
+  }
+
   /// 保存摘录后清掉网页里的选区
   func clearSelection() async { await call("VersoReader.clearSelection()") }
 
@@ -354,6 +387,10 @@ final class ReaderBridge: NSObject {
         var rect: Rect
       }
       if let c = Self.decodeMessage(msg, as: Click.self), let link = BookLink(url: c.url) { onMessage?(.openBookLink(link, rect: c.rect)) }
+    case "openNote":
+      onMessage?(.openNote)
+    case "noteClosed":
+      onMessage?(.noteClosed)
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":

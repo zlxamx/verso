@@ -32,7 +32,7 @@ enum ReadMode: String {
 
 @MainActor
 @Observable
-final class ReaderStore {
+final class ReaderStore: TranslationControlling {
   weak var app: AppStore?
   /// 单例 WKWebView 的桥。S5-06：不在启动时建（建 WKWebView 要占主线程几十毫秒），列表上屏后或第一次用到时才建
   @ObservationIgnored private var madeBridge: ReaderBridge?
@@ -166,6 +166,8 @@ final class ReaderStore {
   var hasSome: Bool { counts.done > 0 }
   /// 全文以中文为主时不翻（S3-17）
   private(set) var sourceIsChinese = false
+  var hasContent: Bool { article != nil }
+  var isChapter: Bool { false }
   var translatable: Bool { counts.total > 0 && !sourceIsChinese }
   var remaining: Int { estimate?.remainingBlocks ?? 0 }
   var estimatedTokens: Int { (estimate?.inputTokens ?? 0) + (estimate?.outputTokens ?? 0) }
@@ -733,9 +735,7 @@ final class ReaderStore {
   }
 
   func applyAppearance(_ s: VersoModels.Settings) {
-    let a = ReaderBridge.Appearance(
-      font: s.readerFont.rawValue, fontSize: s.readerFontSize, lineHeight: s.readerLineHeight.rawValue,
-      accent: s.accentColor.rawValue, quoteStyle: s.translationQuoteStyle, scheme: s.theme.rawValue, reduceMotion: s.reduceMotion)
+    let a = ReaderBridge.Appearance(s)
     pendingAppearance = a
     guard let b = madeBridge else { return }
     Task { await b.setAppearance(a) }
@@ -769,7 +769,7 @@ final class ReaderStore {
     case .openNeighbor(let articleId, let targetId):
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
     // 读文章的桥不会发
-    case .openBookLink: break
+    case .openBookLink, .openNote, .noteClosed: break
     case .backToList:
       app?.focus.exit()
     case .retryBlock(let id):
