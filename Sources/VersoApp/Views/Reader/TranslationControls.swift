@@ -1,12 +1,12 @@
 // 阅读页的翻译界面（路线 A）：软强调色胶囊「翻译 / 继续翻译」、不可译文章自动隐藏、
-// 紧凑「对照 / 译文 / 原文」切换、2pt 极细贴边进度线、横幅与确认框。
+// 紧凑「对照 / 译文 / 原文」切换、2pt 极细贴边进度线、横幅与确认框。文章（ReaderStore）和书的一章（ChapterTranslation）共用。
 
 import SwiftUI
 import VersoModels
 
 /// 顶栏里的翻译按钮组（放在已读、星标等按钮之前）
 struct TranslationToolbarItems: View {
-  let reader: ReaderStore
+  let reader: any TranslationControlling
   let showTokenEstimate: Bool
 
   @Environment(\.colorScheme) private var scheme
@@ -15,7 +15,7 @@ struct TranslationToolbarItems: View {
   private var isDark: Bool { scheme == .dark }
 
   var body: some View {
-    if reader.article != nil {
+    if reader.hasContent {
       HStack(spacing: 6) {
         if reader.hasSome { modeButton }
         if reader.status == .doneWithFailures { failures }
@@ -106,7 +106,7 @@ struct TranslationToolbarItems: View {
 
 /// 「更多操作」菜单里的翻译项
 struct TranslationMenuItems: View {
-  let reader: ReaderStore
+  let reader: any TranslationControlling
 
   var body: some View {
     let disabled = !reader.hasSome || reader.status == .running
@@ -118,7 +118,7 @@ struct TranslationMenuItems: View {
 
 /// 顶栏底部的 2pt 极细强调色进度线（对齐原版 h-0.5 bg-accent）
 struct TranslationProgressBar: View {
-  let reader: ReaderStore
+  let reader: any TranslationControlling
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoAccent) private var accent
   @Environment(\.versoReduceMotion) private var reduceMotion
@@ -140,7 +140,7 @@ struct TranslationProgressBar: View {
 
 /// NO_KEY（蓝）/ AUTH、BALANCE（红）横幅
 struct TranslationBanner: View {
-  let reader: ReaderStore
+  let reader: any TranslationControlling
   let error: VersoError
   @Environment(\.openSettings) private var openSettings
   @Environment(\.colorScheme) private var scheme
@@ -198,27 +198,28 @@ struct TranslationBanner: View {
 
 /// 三个确认框挂在正文栏上
 struct TranslationDialogs: ViewModifier {
-  @Bindable var reader: ReaderStore
+  let reader: any TranslationControlling
+
 
   func body(content: Content) -> some View {
     content
-      .alert("这篇文章很长", isPresented: $reader.confirmLong) {
+      .alert("\(reader.isChapter ? "这一章" : "这篇文章")很长", isPresented: Binding(get: { reader.confirmLong }, set: { reader.confirmLong = $0 })) {
         Button("取消", role: .cancel) {}
-        Button("翻译全文") { reader.start(.continue) }.keyboardShortcut(.defaultAction)
+        Button(reader.isChapter ? "翻译这一章" : "翻译全文") { reader.start(.continue) }.keyboardShortcut(.defaultAction)
       } message: {
         Text("还有 \(reader.remaining) 段没翻，预计消耗约 \(TokenText.format(reader.estimatedTokens)) tokens。翻译过程中可以随时停止，已翻好的段落会保留。")
       }
-      .alert("重新翻译整篇", isPresented: $reader.confirmRetranslate) {
+      .alert(reader.isChapter ? "重新翻译这一章" : "重新翻译整篇", isPresented: Binding(get: { reader.confirmRetranslate }, set: { reader.confirmRetranslate = $0 })) {
         Button("取消", role: .cancel) {}
         Button("重新翻译") { reader.start(.retranslate) }.keyboardShortcut(.defaultAction)
       } message: {
         Text("已有的译文会被替换，预计消耗约 \(TokenText.format(reader.retranslateTokens)) tokens。")
       }
-      .alert("清除译文", isPresented: $reader.confirmClear) {
+      .alert("清除译文", isPresented: Binding(get: { reader.confirmClear }, set: { reader.confirmClear = $0 })) {
         Button("保留", role: .cancel) {}
         Button("清除译文", role: .destructive) { reader.clearTranslation() }
       } message: {
-        Text("这篇文章已翻好的译文会被删除。想再看译文，需要重新翻译，会再次消耗 tokens。")
+        Text("\(reader.isChapter ? "这一章" : "这篇文章")已翻好的译文会被删除。想再看译文，需要重新翻译，会再次消耗 tokens。")
       }
   }
 }

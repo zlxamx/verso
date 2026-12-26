@@ -15,16 +15,9 @@ struct MainView: View {
   private var isDark: Bool { scheme == .dark }
 
   var body: some View {
-    HStack(spacing: 0) {
-      if !app.sidebarCollapsed && !app.focus.isActive {
-        SidebarView(app: app)
-          .frame(width: sidebarWidth)
-        ColumnResizer(
-          width: $sidebarWidth, minWidth: 190, maxWidth: 360, defaultWidth: 256, storageKey: "verso.sidebarWidth"
-        )
-      }
-
-      contentColumns
+    ZStack {
+      columns.modifier(ParkedWhileReadingBook(parked: app.bookReader != nil))
+      if let book = app.bookReader { BookReaderView(app: app, book: book).id(ObjectIdentifier(book)) }
     }
     .ignoresSafeArea(.all, edges: .top)
     .background(VersoPalette.bg(isDark))
@@ -43,7 +36,7 @@ struct MainView: View {
     .tint(app.settings.accentColor.color(dark: isDark))
     .environment(\.versoAccent, app.settings.accentColor)
     .environment(\.versoReduceMotion, app.settings.reduceMotion)
-    .modifier(FocusTrafficLights(hidden: app.focus.isActive && !app.focus.barVisible))
+    .modifier(FocusTrafficLights(hidden: app.isFocused && !app.currentFocus.barVisible))
     .modifier(FeedSheets(app: app))
     .modifier(ShareSheetHost(app: app))
     .sheet(isPresented: Binding(
@@ -58,6 +51,20 @@ struct MainView: View {
       KeyboardShortcuts.shared.mainWindow = window
       Self.configureWindow(window)
     })
+  }
+
+  private var columns: some View {
+    HStack(spacing: 0) {
+      if !app.sidebarCollapsed && !app.focus.isActive {
+        SidebarView(app: app)
+          .frame(width: sidebarWidth)
+        ColumnResizer(
+          width: $sidebarWidth, minWidth: 190, maxWidth: 360, defaultWidth: 256, storageKey: "verso.sidebarWidth"
+        )
+      }
+
+      contentColumns
+    }
   }
 
   /// 侧栏右边的栏：笔记页 / 速览 / 列表 + 正文

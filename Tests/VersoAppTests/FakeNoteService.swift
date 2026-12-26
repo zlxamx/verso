@@ -46,6 +46,8 @@ actor FakeNoteService: NoteService {
     return id
   }
 
+  func setBook(_ id: Int64, _ b: ExcerptBook) { excerptsById[id]?.book = b }
+
   @discardableResult
   func seedCard(_ title: String, body: String = "") -> Int64 {
     let id = newId()

@@ -27,6 +27,7 @@ struct VersoApp: App {
         .onAppear {
           delegate.app = app
           KeyboardShortcuts.shared.install(app)
+          app.openBookFromEnvironment()
           if let path = app.env.smokePath { Task { await Smoke.run(app: app, output: path) } }
         }
     }
@@ -66,7 +67,7 @@ struct AppCommands: Commands {
       Divider()
       Button("导出 PDF…") { app.exportPDF() }
         .keyboardShortcut("e", modifiers: [.command, .shift])
-        .disabled(app.reader.article == nil || app.exportingPDF)
+        .disabled(app.reader.article == nil || app.exportingPDF || app.bookReader != nil)
       Button("导出全部卡片为 Markdown…") { Task { await app.exportAllCardsMarkdown() } }
         .disabled(app.noteService == nil || app.exportingMarkdown)
     }
@@ -78,13 +79,13 @@ struct AppCommands: Commands {
     CommandGroup(after: .toolbar) {
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.control, .command])
-        .disabled(app.focus.isActive)
+        .disabled(app.focus.isActive || app.bookReader != nil)
       // 单键快捷键不能设成菜单的按键（打字时也会触发），写在标题里
-      Button((app.focus.isActive ? "退出专注阅读" : "专注阅读") + app.settings.shortcutHint(.toggleFocus)) { app.focus.toggle() }
-        .disabled(app.selection == .notes)
+      Button((app.isFocused ? "退出专注阅读" : "专注阅读") + app.settings.shortcutHint(.toggleFocus)) { app.currentFocus.toggle() }
+        .disabled(app.selection == .notes && app.bookReader == nil)
       Button("切换编辑 / 预览") { Task { await app.notes.toggleCardMode() } }
         .keyboardShortcut("e")
-        .disabled(!(app.selection == .notes && app.notes.hasOpenCard))
+        .disabled(!(app.selection == .notes && app.notes.hasOpenCard && app.bookReader == nil))
     }
     CommandGroup(after: .help) {
       Button("生成诊断快照") { app.writeDiagnosticSnapshot() }.keyboardShortcut("d", modifiers: [.command, .shift])

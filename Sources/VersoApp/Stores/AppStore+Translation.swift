@@ -16,6 +16,7 @@ extension AppStore {
     guard let svc = env.settings else { throw Self.notReady }
     let status = try await svc.setApiKey(key)
     reader.dismissBanner()
+    bookReader?.translation.dismissBanner()
     list.requestTitles()
     return status
   }

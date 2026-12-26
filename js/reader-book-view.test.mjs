@@ -117,6 +117,17 @@ describe.concurrent('图书阅读视图', () => {
     expect(ctx.reader.position()).toMatchObject({ blockHash: 'h1', blockOffset: 0.25 })
   })
 
+  it('在这一章里回到一处、回到开头：都不当成读到那儿', async () => {
+    const ctx = setup()
+    ctx.load(5)
+    ctx.reader.goTo({ percent: 40, blockHash: 'h2', blockOffset: 0.5 })
+    expect(ctx.y).toBe(1000)
+    ctx.reader.goTo(null)
+    expect(ctx.y).toBe(0)
+    await wait(450)
+    expect(ctx.of('readingPosition')).toEqual([])
+  })
+
   it('章名只画标题；没有常驻的目录刻度', () => {
     const ctx = setup()
     ctx.load(1, { header: { title: '退潮之后', dateText: '今天', feedTitle: '源' }, segmentedHtml: '<h2>一</h2><h2>二</h2><h2>三</h2>' })

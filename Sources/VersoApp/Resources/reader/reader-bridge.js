@@ -2451,6 +2451,14 @@
       return positionMessage(currentPosition(), scrollTop() >= contentMax() - POS_END_PX)
     },
 
+    /** 书：在这一章里回到一处（同 loadArticle 的 restore）；null = 章的开头。是程序滚动，不上报 */
+    goTo: function (t) {
+      endRestore()
+      if (t) return beginRestore(t)
+      window.scrollTo(0, 0)
+      ignorePositionAt(0)
+    },
+
     /** 书：章末的「下一章」已经整个露出来，再按空格就换章 */
     atEnd: function () {
       if (!endNav || endNav.hidden) return false

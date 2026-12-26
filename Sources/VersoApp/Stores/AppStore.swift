@@ -18,6 +18,8 @@ final class AppStore {
   /// 阅读页「本文笔记」抽屉（N3-01）
   let articleNotes: ArticleNotesStore
   let focus = FocusStore()
+  /// 主窗口里正在读的书（AppStore+Book）
+  let bookWindow = BookWindow()
   let updater = AppUpdater()
   /// 分享为图片的面板（N5-01 / N5-02）
   let share = ShareStore()
@@ -94,7 +96,7 @@ final class AppStore {
     notes.app = self
     readerNotes.app = self
     articleNotes.app = self
-    focus.app = self
+    focus.host = self
     share.toast = { [weak self] in self?.show($0) }
     wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
@@ -137,7 +139,7 @@ final class AppStore {
       } catch {
         Log.error("每日备份失败：\(error.detail ?? error.message)")
         // 专注时先不打断，下一次再说
-        if !warned, !focus.isActive {
+        if !warned, !isFocused {
           show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8))
           warned = true
         }
@@ -166,6 +168,7 @@ final class AppStore {
     if old.listTitleMode != s.listTitleMode || old.showThumbnails != s.showThumbnails { list.feedsChanged(feedsById) }
     if !old.autoTranslateTitles, s.autoTranslateTitles { list.requestTitles() }
     reader.applyAppearance(s)
+    bookReader?.applyAppearance(s)
     DockBadge.update(unread: counts.unread, enabled: s.showDockBadge)
     if old.refreshIntervalMin != s.refreshIntervalMin || !scheduleStarted { applySchedule(s) }
     if s.feedSortOrder == .mostRead { updateReadingScores(force: old.feedSortOrder != .mostRead) }
@@ -200,6 +203,7 @@ final class AppStore {
   // MARK: - 范围
 
   func select(_ item: SidebarItem) {
+    closeBook()
     guard item != selection else { return }
     focus.exit()
     // 离开笔记页：卡片里还没存的正文、改了的标题先存掉
@@ -318,7 +322,7 @@ final class AppStore {
       let manual = manualRefresh
       manualRefresh = false
       let found = summary.added > 0 ? "新增 \(summary.added) 篇文章" : "已是最新"
-      if !manual, focus.isActive { break }
+      if !manual, isFocused { break }
       if !summary.failed.isEmpty {
         show("\(manual ? "\(found)；" : "")\(summary.failed.count) 个订阅源刷新失败，已在侧栏标出")
       } else if manual {
@@ -455,4 +459,6 @@ struct ImageViewerItem: Identifiable, Equatable {
   let id = UUID()
   let src: URL
   let fallback: URL?
+  /// 书内图片：数据已经取好，不再去下载
+  var data: Data? = nil
 }

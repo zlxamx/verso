@@ -1,12 +1,32 @@
 // 专注模式：收起侧栏、列表、顶栏和红绿灯，只剩正文。这里管进出、Esc 的先后、工具栏何时出现、前几次的提示。
 // 只在内存里，重新打开 App 时总是平时的样子；侧栏的收起 / 展开不动，退出后自然是原来那样。
 
+// 文章用 AppStore.focus；图书阅读视图每本书自己有一个。各自的不同（能不能进、Esc 先关什么）在 FocusHost 里。
+
 import AppKit
+
+@MainActor
+protocol FocusHost: AnyObject {
+  /// 现在能不能进；不能进时自己提示
+  func canEnterFocus() -> Bool
+  /// 刚改完状态，界面还没重排：先通知网页
+  func focusChanged(_ on: Bool)
+  /// Esc 先关打开着的东西
+  func escapeInFocus() -> FocusEscape
+}
+
+enum FocusEscape {
+  /// 关掉了一样
+  case closed
+  /// 有东西开着，但它自己接 Esc
+  case leaveIt
+  case nothingOpen
+}
 
 @MainActor
 @Observable
 final class FocusStore {
-  weak var app: AppStore?
+  weak var host: (any FocusHost)?
   private(set) var isActive = false
   /// 浮在正文上方的工具栏正显示着
   private(set) var barVisible = false
@@ -35,14 +55,9 @@ final class FocusStore {
   func toggle() { isActive ? exit() : enter() }
 
   func enter() {
-    guard !isActive, let app, app.selection != .notes else { return }
-    let reader = app.reader
-    guard reader.article != nil || reader.loadingId != nil else { return app.show(Self.needArticle) }
-    if app.toast?.message == Self.needArticle { app.dismissToast() }
-    // 速览里选中的文章已经在后台打开了，露出正文栏就行
-    app.skimMode = false
+    guard !isActive, let host, host.canEnterFocus() else { return }
     isActive = true
-    reader.focusChanged(true)
+    host.focusChanged(true)
     showHint()
   }
 
@@ -56,20 +71,23 @@ final class FocusStore {
     hintTask?.cancel()
     hintVisible = false
     updateBar()
-    app?.reader.focusChanged(false)
+    host?.focusChanged(false)
   }
 
   /// Esc：先收起打开着的东西，再按才退出。返回 false = 没有归这里管的，按键照常往下传
   /// （大图、弹窗在自己的窗口里接 Esc；划词浮层和高亮面板有自己的按键监视器）
   func escape() -> Bool {
-    guard isActive, let app, !app.readerNotes.hasOverlay else { return false }
-    if app.articleNotes.isOpen {
-      app.articleNotes.close()
-    } else if barPinned {
-      barPinned = false
-      updateBar()
-    } else {
-      exit()
+    guard isActive, let host else { return false }
+    switch host.escapeInFocus() {
+    case .leaveIt: return false
+    case .closed: break
+    case .nothingOpen:
+      if barPinned {
+        barPinned = false
+        updateBar()
+      } else {
+        exit()
+      }
     }
     return true
   }
@@ -115,5 +133,30 @@ final class FocusStore {
       try? await Task.sleep(for: .seconds(4))
       if !Task.isCancelled { self?.hintVisible = false }
     }
+  }
+}
+
+// MARK: - 读文章时
+
+extension AppStore: FocusHost {
+  func canEnterFocus() -> Bool {
+    guard selection != .notes else { return false }
+    guard reader.article != nil || reader.loadingId != nil else {
+      show(FocusStore.needArticle)
+      return false
+    }
+    if toast?.message == FocusStore.needArticle { dismissToast() }
+    // 速览里选中的文章已经在后台打开了，露出正文栏就行
+    skimMode = false
+    return true
+  }
+
+  func focusChanged(_ on: Bool) { reader.focusChanged(on) }
+
+  func escapeInFocus() -> FocusEscape {
+    if readerNotes.hasOverlay { return .leaveIt }
+    guard articleNotes.isOpen else { return .nothingOpen }
+    articleNotes.close()
+    return .closed
   }
 }
