@@ -74,7 +74,7 @@ enum SmokeFocus {
     app.focus.enter()
     try? await Task.sleep(for: .milliseconds(1200))
     let inside = await spot(app, before.id)
-    Smoke.check(abs(inside.fromBottom - before.fromBottom) < 2, "\(name)：进入时 \(before.id) 不动 \(before.fromBottom) → \(inside.fromBottom)")
+    Smoke.check(abs(inside.fromBottom - before.fromBottom) < 1, "\(name)：进入时 \(before.id) 不动 \(before.fromBottom) → \(inside.fromBottom)")
     let content = window.contentView?.bounds.size ?? .zero
     Smoke.check(web.frame.size == content && web.frame.width > normalWidth, "\(name)：正文铺满窗口 \(web.frame.size)")
     Smoke.check(lights(window) == 0 && !app.focus.barVisible, "\(name)：红绿灯和工具栏收起")
@@ -82,7 +82,7 @@ enum SmokeFocus {
     app.focus.exit()
     try? await Task.sleep(for: .milliseconds(1200))
     let after = await spot(app, before.id)
-    Smoke.check(abs(after.fromBottom - before.fromBottom) < 2, "\(name)：退出时 \(before.id) 不动 → \(after.fromBottom)")
+    Smoke.check(abs(after.fromBottom - before.fromBottom) < 1, "\(name)：退出时 \(before.id) 不动 → \(after.fromBottom)")
     Smoke.check(web.frame.width == normalWidth && lights(window) == 1 && app.sidebarCollapsed == sidebar, "\(name)：三栏和红绿灯都回来")
     Smoke.check((try? await app.env.positions?.progress([id]))?[id] == saved, "\(name)：没有误存阅读位置")
     Smoke.check(web === app.reader.bridge.webView && web.window === window, "\(name)：WKWebView 没重建")
@@ -125,14 +125,20 @@ enum SmokeFocus {
     await opened(app, id)
     await reader.bridge.call("window.dispatchEvent(new Event('wheel')); window.scrollTo(0, 600)")
     reader.start(.continue)
-    await Smoke.waitUntil { reader.counts.done >= 3 }
+    // 等眼前这一屏翻完再量：译文插进来本身就会推动正文，那不算进出专注造成的
+    for _ in 0..<50 {
+      let waiting = await reader.bridge.call(
+        "return Array.from(document.querySelectorAll('.verso-zh-pending')).some(function (e) { return e.getBoundingClientRect().top < innerHeight + 300 })") as? Bool
+      if reader.counts.done >= 3, waiting == false { break }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
     for on in [true, false] {
       let before = await spot(app)
       on ? app.focus.enter() : app.focus.exit()
       try? await Task.sleep(for: .milliseconds(150))
       let after = await spot(app, before.id)
       Smoke.check(reader.status == .running, "翻译途中\(on ? "进入" : "退出")：翻译还在进行（\(reader.counts.done)/\(reader.counts.total)）")
-      Smoke.check(abs(after.fromBottom - before.fromBottom) < 2, "翻译途中\(on ? "进入" : "退出")：\(before.id) 不动 \(before.fromBottom) → \(after.fromBottom)")
+      Smoke.check(abs(after.fromBottom - before.fromBottom) < 1, "翻译途中\(on ? "进入" : "退出")：\(before.id) 不动 \(before.fromBottom) → \(after.fromBottom)")
     }
     for _ in 0..<300 where reader.status == .running { try? await Task.sleep(for: .milliseconds(100)) }
     try? await Task.sleep(for: .milliseconds(500))

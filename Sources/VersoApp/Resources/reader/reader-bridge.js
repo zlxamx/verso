@@ -1249,7 +1249,8 @@
     var rep = (focusHold.id && representative(focusHold.id)) || root
     var r = rep.getBoundingClientRect()
     var want = focusHold.y + (window.innerHeight || 0) - focusHold.height
-    var y = Math.max(0, scrollTop() + r.top + r.height * focusHold.part - want)
+    // 滚动距离只认整数，自己取整，免得每次都往一个方向少一点
+    var y = Math.max(0, Math.round(scrollTop() + r.top + r.height * focusHold.part - want))
     // 文末的导航去掉后下面不够长：垫着，免得正文被拽下来；换文章时去掉
     if (y > (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)) page.style.minHeight = Math.ceil(y + (window.innerHeight || 0)) + 'px'
     window.scrollTo(0, y)

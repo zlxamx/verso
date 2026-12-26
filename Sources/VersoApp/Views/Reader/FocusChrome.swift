@@ -12,11 +12,16 @@ struct FocusChrome: ViewModifier {
   private var focus: FocusStore { app.focus }
 
   func body(content: Content) -> some View {
+    // 动画只挂在叠加层上：挂到 content 上会连正文的宽高一起做动画，每一帧都重新换行
     content
-      .overlay(alignment: .bottom) { if focus.isActive { FocusBottom(app: app) } }
-      .overlay(alignment: .top) { if focus.barVisible { FocusBar(app: app).transition(.opacity) } }
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focus.barVisible)
-      .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: focus.hintVisible)
+      .overlay(alignment: .bottom) {
+        ZStack { if focus.isActive { FocusBottom(app: app) } }
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: focus.hintVisible)
+      }
+      .overlay(alignment: .top) {
+        ZStack { if focus.barVisible { FocusBar(app: app).transition(.opacity) } }
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focus.barVisible)
+      }
       .background { if focus.isActive { FocusBarTriggers(focus: focus) } }
   }
 }
