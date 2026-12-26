@@ -9,6 +9,7 @@
 // VERSO_SMOKE_CHAIN=1（make smoke-chain）：笔记改版与思维链连读（卡片阅读 / 连读 / 待整理，浅色和深色截图），见 SmokeChain。
 // VERSO_SMOKE_SHARE=<目录>（make smoke-share）：分享为图片，各种组合直接写成 PNG、截两种面板，见 SmokeShare。
 // VERSO_SMOKE_FULLTEXT=1（make smoke-fulltext）：翻译途中换成全文、网页进程退出后恢复，见 SmokeFullText。
+// VERSO_SMOKE_READING=1（make smoke-reading）：文末上一篇 / 下一篇、阅读位置的保存与恢复、缩略图开关，见 SmokeReading。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -45,6 +46,7 @@ enum Smoke {
     if env["VERSO_SMOKE_SYSTEM"] != nil { await SmokeSystem.run(app) }
     if env["VERSO_SMOKE_NOTES"] != nil { await SmokeNotes.run(app) }
     if env["VERSO_SMOKE_CARDS"] != nil { await SmokeCards.run(app) }
+    if env["VERSO_SMOKE_READING"] != nil { await SmokeReading.run(app) }
     if env["VERSO_SMOKE_QUIT"] != nil { await SmokeCards.quit(app) }
     if env["VERSO_SMOKE_P3"] != nil { await SmokeP3.run(app) }
     if env["VERSO_SMOKE_CHAIN"] != nil { await SmokeChain.run(app) }
