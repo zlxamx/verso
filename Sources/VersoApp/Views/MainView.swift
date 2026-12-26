@@ -65,7 +65,7 @@ struct MainView: View {
       // 连读是沉浸式长文：收起中栏，把宽度留给路线和正文
       if !(app.notes.segment == .cards && app.notes.chain != nil) {
         NotesListColumn(app: app)
-          .frame(width: listWidth)
+          .modifier(ListFrame(width: listWidth))
         ColumnResizer(
           width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
         )
@@ -77,7 +77,7 @@ struct MainView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
       ArticleListColumn(app: app, skim: false)
-        .frame(width: listWidth)
+        .modifier(ListFrame(width: listWidth))
       ColumnResizer(
         width: $listWidth, minWidth: 280, maxWidth: 520, defaultWidth: 340, storageKey: "verso.listWidth"
       )
@@ -107,6 +107,15 @@ struct MainView: View {
     window.styleMask.insert(.fullSizeContentView)
     window.isMovableByWindowBackground = false
     window.toolbar = nil
+  }
+}
+
+/// 列表栏平时是拖好的宽度；窗口窄、侧栏又宽时先压缩它，免得三栏加起来超出窗口、两边被裁掉。
+/// 278 = 最窄窗口 1000 − 最宽侧栏 360 − 正文最少 360 − 两条分隔线
+private struct ListFrame: ViewModifier {
+  let width: CGFloat
+  func body(content: Content) -> some View {
+    content.frame(minWidth: 278, maxWidth: width).layoutPriority(1)
   }
 }
 
