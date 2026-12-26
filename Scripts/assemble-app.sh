@@ -24,6 +24,7 @@ if [ "$CONFIG" = "debug" ] || [ -n "${VERSO_DEV_ID:-}" ]; then
 fi
 cp Sources/VersoDOM/Resources/dom-worker.js "$APP/Contents/Resources/"
 cp -R Sources/VersoApp/Resources/reader/* "$APP/Contents/Resources/reader/"
+cp Sources/VersoApp/Resources/whats-new.md "$APP/Contents/Resources/"
 cp Config/AppIcon.icns "$APP/Contents/Resources/"
 
 # 签名身份：VERSO_SIGN_IDENTITY 可覆盖；默认优先用钥匙串里的 Apple Development 证书（有 Team ID，

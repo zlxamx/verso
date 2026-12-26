@@ -12,6 +12,8 @@ struct UpdateSettingsSection: View {
       UpdateStatusRow(updater: updater)
       if let release = updater.state.release {
         UpdateReleaseNotesRow(release: release)
+      } else if let notes = WhatsNew.current {
+        WhatsNewRow(notes: notes)
       }
       Toggle("启动时自动检查更新", isOn: $updater.autoCheckOnLaunch)
     }
@@ -226,6 +228,38 @@ private struct UpdateReleaseNotesRow: View {
       }
     }
     .padding(.vertical, 2)
+  }
+}
+
+/// 当前版本更新了什么：默认收起，点开才看；发现新版本时让位给新版本的说明。
+/// 用按钮不用 DisclosureGroup：实测分组表单里它对辅助功能的按下（AXPress）没有反应
+private struct WhatsNewRow: View {
+  let notes: String
+  @State private var expanded = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Button { expanded.toggle() } label: {
+        HStack {
+          Text("\(AppInfo.shortVersion) 更新了什么")
+          Spacer()
+          Image(systemName: "chevron.right")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(expanded ? 90 : 0))
+            .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(expanded ? "已展开" : "已收起")
+      if expanded {
+        MarkdownView(markdown: notes)
+          .equatable()
+        Link("在 GitHub 查看历史版本", destination: URL(string: "https://github.com/zlxamx/verso/releases")!)
+          .font(.caption)
+      }
+    }
   }
 }
 

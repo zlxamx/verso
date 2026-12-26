@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset VERSO_DEV_ID
+# 关于页的「更新了什么」随包带上，第一行必须是这次的版本号
+VERSION="$(plutil -extract CFBundleShortVersionString raw Config/Info.plist)"
+[ "$(head -1 Sources/VersoApp/Resources/whats-new.md)" = "# $VERSION" ] || { echo "✗ Sources/VersoApp/Resources/whats-new.md 还不是 $VERSION 的更新说明" >&2; exit 1; }
 # 公开的安装包用自建证书「Verso Local Dev」：Apple Development 证书的名字里有邮箱，会随安装包发出去。没有这张证书（别人从源码构建）时用 ad-hoc
 IDENTITY="${VERSO_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
