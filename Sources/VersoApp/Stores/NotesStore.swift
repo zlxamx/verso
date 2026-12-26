@@ -469,7 +469,7 @@ final class NotesStore {
       focusedBook = nil
     }
     if openedBook != nil {
-      if selectedId == nil, wantedId == nil { return }
+      if selectedId == nil, wantedId.map(ids.contains) != true { return }
       if searchChanged, let id = selectedId, !ids.contains(id) { return select(nil) }
     }
     if let w = wantedId, let i = ids.firstIndex(of: w) {
@@ -981,6 +981,7 @@ final class NotesStore {
       app?.show(error.message)
     }
     await reload()
+    if openedBook != nil { wantedId = nil }
   }
 
   // MARK: - 跳回原文（§4.3 的三种情况；书里的摘录是「回到书里」）

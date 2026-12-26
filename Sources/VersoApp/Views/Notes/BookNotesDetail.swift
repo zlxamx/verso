@@ -11,7 +11,9 @@ struct BookNotesDetail: View {
   var body: some View {
     VStack(spacing: 0) {
       BookNotesToolbar(app: app, book: book)
-      if let text = app.notes.emptyText {
+      if let error = app.notes.error {
+        PlaceholderView(systemImage: "exclamationmark.triangle", text: error, actionTitle: "重试") { Task { await app.notes.reload() } }
+      } else if let text = app.notes.emptyText {
         PlaceholderView(systemImage: "note.text", text: text)
       } else {
         BookNotesFlow(app: app, book: book)

@@ -23,7 +23,7 @@ struct NoteSourceFilterBar: View {
             .padding(.horizontal, 12)
             .frame(height: 26)
             .background(on ? VersoPalette.ink(dark) : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? .clear : VersoPalette.line(dark), lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(on ? .clear : VersoPalette.line(dark), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
