@@ -18,6 +18,8 @@ final class AppStore {
   /// 阅读页「本文笔记」抽屉（N3-01）
   let articleNotes: ArticleNotesStore
   let focus = FocusStore()
+  /// 书架和导入书（EB2A）
+  let shelf: ShelfStore
   let updater = AppUpdater()
   /// 分享为图片的面板（N5-01 / N5-02）
   let share = ShareStore()
@@ -89,6 +91,7 @@ final class AppStore {
     notes = NotesStore(service: env.notes)
     readerNotes = ReaderNotesStore(service: env.notes)
     articleNotes = ArticleNotesStore(service: env.notes)
+    shelf = ShelfStore(service: env.books, defaults: env.sideDefaults)
     list.app = self
     reader.app = self
     notes.app = self
@@ -96,6 +99,8 @@ final class AppStore {
     articleNotes.app = self
     focus.app = self
     share.toast = { [weak self] in self?.show($0) }
+    shelf.importer.onFinish = { [weak self] in self?.booksImported($0) }
+    if shelf.startsOnShelf { selection = .shelf }
     wireNotes()
     // S5-06：不等窗口第一帧画完（.task 要到那之后才开始），设置、侧栏树、第一页列表在建窗口的同时就去取
     Task { await self.observeAll() }
@@ -123,6 +128,7 @@ final class AppStore {
       group.addTask { for await s in settingsService.observe() { await self.apply(settings: s) } }
       group.addTask { for await e in self.env.events.stream() { await self.handle(e) } }
       group.addTask { await self.observeNotes() }
+      group.addTask { await self.observeBooks() }
       group.addTask { await self.backupLoop() }
     }
   }
@@ -152,6 +158,10 @@ final class AppStore {
     list.feedsChanged(feedsById)
     if case .feed(let id) = selection, !t.feeds.contains(where: { $0.id == id }) { select(.all) }
     if case .folder(let id) = selection, !t.folders.contains(where: { $0.id == id }) { select(.all) }
+    if let s = lastArticleScope.feedOrFolder, !t.feeds.contains(where: { .feed($0.id) == s }), !t.folders.contains(where: { .folder($0.id) == s }) {
+      lastArticleScope = .all
+    }
+    settleSelection()
   }
 
   private func apply(counts c: Counts) {
@@ -208,14 +218,17 @@ final class AppStore {
       Task { await notes.flushCardEdits() }
     }
     // 正文栏马上拆掉，网页不一定还能按时报位置：现在就取来存
-    if item == .notes { Task { await reader.flushPosition() } }
+    if item.scope == nil { Task { await reader.flushPosition() } }
+    // 从书架回到同一个范围：列表原样留着，只补上新文章
+    let back = selection == .shelf && list.isShowing(item)
     selection = item
+    shelf.rememberSide(item)
     reader.navChanged()
     if item == .notes {
       notes.activate()
-    } else {
+    } else if item != .shelf {
       lastArticleScope = item
-      list.reload()
+      if back { list.mergeNewArticles() } else { list.reload() }
     }
   }
 
@@ -232,6 +245,7 @@ final class AppStore {
     case .folder(let id): tree.folders.first { $0.id == id }?.name ?? "文件夹"
     case .feed(let id): tree.feeds.first { $0.id == id }?.title ?? "订阅"
     case .notes: "笔记"
+    case .shelf: "书架"
     }
   }
 

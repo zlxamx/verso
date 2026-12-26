@@ -3,6 +3,7 @@
   make-book.py sample <out.epub>   图片、注释、书内链接、远程图片、脚本都有的小书（make smoke-book 用）
   make-book.py big <out.epub>      约 50 万字、100 章（量导入和打开时间）
   make-book.py big-txt <out.txt>   同样内容的 TXT（GB18030）
+  make-book.py shelf <out 目录>    一批书和坏文件（make smoke-shelf 用）
 """
 import random
 import struct
@@ -82,4 +83,27 @@ def big_txt(path):
             f.write((t + "\r\n" + "\r\n".join("　　" + p for p in ps) + "\r\n\r\n").encode("gb18030"))
 
 
-{"sample": sample, "big": big, "big-txt": big_txt}[sys.argv[1]](sys.argv[2])
+def small(path, title, author, n, cover=None):
+    files = [(f"c{i}.xhtml", page(f"第{i}章", f"<h1>第{i}章</h1>" + f"<p>{title}，第 {i} 章的正文，内容是现编的。</p>" * 40)) for i in range(1, n + 1)]
+    nav = "".join(f'<li><a href="c{i}.xhtml">第{i}章</a></li>' for i in range(1, n + 1))
+    epub(path, title, author, files, nav, [("images/cover.png", png(60, 90, cover), ' properties="cover-image"')] if cover else ())
+
+
+def shelf(out):
+    small(f"{out}/长夜行船.epub", "长夜行船", "顾南", 24)
+    small(f"{out}/潮汐表.epub", "潮汐表", "林舟", 12)
+    small(f"{out}/潮汐表 副本.epub", "潮汐表", "林舟", 12)
+    small(f"{out}/small-rooms.epub", "Small Rooms", "E. Marlow", 9, (240, 236, 224))
+    with open(f"{out}/旧城故事.txt", "w", encoding="utf-8") as f:
+        f.write("".join(f"第{i}章 旧城{i}\n" + "　　这一章的正文是现编的，说的是旧城里的一条街。\n" * 30 for i in range(1, 49)))
+    with open(f"{out}/雨夜札记.txt", "wb") as f:
+        f.write(("雨落在屋檐上，声音很轻，没有章节标题的随笔就这样一直写下去。\n" * 3000).encode("gb18030"))
+    with open(f"{out}/损坏.epub", "wb") as f:
+        f.write(b"PK\x03\x04 broken")
+    with open(f"{out}/订阅.opml", "w") as f:
+        f.write('<opml version="2.0"><body/></opml>')
+    for i, (t, a) in enumerate([("厨房里的时间", "沈一粟"), ("山中手记", "周禾"), ("机器简史", "何砚"), ("The Quiet Map", "A. Lind"), ("慢慢来", "方野")]):
+        small(f"{out}/more-{i}.epub", t, a, 6)
+
+
+{"sample": sample, "big": big, "big-txt": big_txt, "shelf": shelf}[sys.argv[1]](sys.argv[2])

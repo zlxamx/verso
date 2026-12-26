@@ -59,6 +59,7 @@ struct AppCommands: Commands {
     }
     CommandGroup(replacing: .newItem) {
       Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
+      Button("导入书…") { app.importBooks() }.keyboardShortcut("o").disabled(app.env.books == nil)
       Button("新建卡片") { app.newCard() }.keyboardShortcut("n", modifiers: [.command, .shift])
       Divider()
       Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
@@ -76,12 +77,17 @@ struct AppCommands: Commands {
         .disabled(!(app.selection == .notes && app.notes.isEditingCard))
     }
     CommandGroup(after: .toolbar) {
+      if app.hasBooks {
+        Button("订阅") { app.showSubscriptions() }.keyboardShortcut("1").disabled(!app.hasSubscriptions)
+        Button("书架") { app.showShelf() }.keyboardShortcut("2")
+        Divider()
+      }
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }
         .keyboardShortcut("s", modifiers: [.control, .command])
         .disabled(app.focus.isActive)
       // 单键快捷键不能设成菜单的按键（打字时也会触发），写在标题里
       Button((app.focus.isActive ? "退出专注阅读" : "专注阅读") + app.settings.shortcutHint(.toggleFocus)) { app.focus.toggle() }
-        .disabled(app.selection == .notes)
+        .disabled(app.selection.scope == nil)
       Button("切换编辑 / 预览") { Task { await app.notes.toggleCardMode() } }
         .keyboardShortcut("e")
         .disabled(!(app.selection == .notes && app.notes.hasOpenCard))

@@ -66,6 +66,11 @@ final class ArticleListStore {
     return ListQuery(scope: scope, unreadOnly: app.effectiveUnreadOnly)
   }
 
+  /// 列表里就是这个范围的内容，也没有已退订的源留下的文章：从书架回来不用重取
+  func isShowing(_ item: SidebarItem) -> Bool {
+    loadedOnce && !loading && error == nil && item.scope != nil && item.scope == loadedScope && items.allSatisfy { feeds[$0.feedId] != nil }
+  }
+
   // MARK: - 加载
 
   func reload() {
@@ -506,7 +511,7 @@ final class ArticleListStore {
     case .starred: it.isStarred
     case .feed(let id): it.feedId == id
     case .folder(let id): feeds[it.feedId]?.folderId == id
-    case .notes: false
+    case .notes, .shelf: false
     }
   }
 }

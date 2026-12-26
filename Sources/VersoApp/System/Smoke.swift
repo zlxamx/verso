@@ -12,6 +12,7 @@
 // VERSO_SMOKE_READING=1（make smoke-reading）：文末上一篇 / 下一篇、阅读位置的保存与恢复、缩略图开关，见 SmokeReading。
 // VERSO_SMOKE_FOCUS=1（make smoke-focus）：专注模式，见 SmokeFocus。
 // VERSO_SMOKE_BOOK=<epub>（make smoke-book）：图书阅读页的图片通道、CSP、书内链接、章内定位，见 SmokeBook。
+// VERSO_SMOKE_SHELF=both|only|restore（make smoke-shelf）：书架、侧栏、导入、首次打开，见 SmokeShelf。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -22,6 +23,7 @@ enum Smoke {
   static func run(app: AppStore, output: String) async {
     let env = ProcessInfo.processInfo.environment
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
+    if let mode = env["VERSO_SMOKE_SHELF"] { await SmokeShelf.run(app, mode: mode) }
     await waitUntil { app.list.loadedOnce && app.treeLoaded }
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
     // VERSO_SMOKE_IDLE=1（S5 迁移演练）：只等列表上屏就退出，不打开文章（打开会标已读，改变计数）

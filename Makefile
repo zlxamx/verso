@@ -5,7 +5,7 @@ WORK_DB := $(CURDIR)/.local/work.db
 # make dev DEV_DB=.local/s2.db 可以换成别的库副本（不能是正在使用的库）
 DEV_DB ?= $(WORK_DB)
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -56,6 +56,15 @@ smoke-book: app        ## 图书阅读页（临时库 + 脚本生成的书，不
 	@python3 Scripts/mock-deepseek.py 8768 & PID=$$!; sleep 0.5; \
 	VERSO_DB="$(CURDIR)/.local/smoke-book/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-book.png" VERSO_SMOKE_BOOK="$(CURDIR)/.local/smoke-book/sample.epub" \
 	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8768 build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
+
+smoke-shelf: app       ## 书架（真实库副本 + 空库，脚本生成的书，不联网）：导入 EPUB / TXT / 重复 / 损坏、书架首次出现、筛选、改状态、删除、三种侧栏、首次打开、拖放、重启回到书架；截图在 build/smoke-shelf/
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	@D=.local/smoke-shelf; rm -rf $$D build/smoke-shelf && mkdir -p $$D/books-in $$D/both $$D/only $$D/trash build/smoke-shelf && python3 Scripts/make-book.py shelf $$D/books-in && \
+	  sqlite3 .local/rss.db ".backup $$D/both/rss.db" && sqlite3 $$D/both/rss.db "select 1" >/dev/null
+	@set -e; for m in both:both restore:both only:only; do echo "== smoke-shelf $${m%%:*}"; \
+	  VERSO_DB="$(CURDIR)/.local/smoke-shelf/$${m##*:}/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-shelf/end.png" VERSO_SMOKE_SHELF=$${m%%:*} \
+	  VERSO_SMOKE_SHELF_BOOKS="$(CURDIR)/.local/smoke-shelf/books-in" VERSO_TRASH_DIR="$(CURDIR)/.local/smoke-shelf/trash" VERSO_NO_KEYCHAIN=1 \
+	  build/debug/Verso.app/Contents/MacOS/Verso; done
 
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso

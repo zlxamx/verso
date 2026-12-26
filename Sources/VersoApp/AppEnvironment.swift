@@ -48,7 +48,7 @@ final class AppEnvironment {
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
     positions = db.map { LiveReadingProgressService($0) }
-    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir) } }
+    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir, trash: Self.bookTrash) } }
     self.books = books
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
@@ -85,6 +85,19 @@ final class AppEnvironment {
     startupError = problems.isEmpty ? nil : problems.joined(separator: "\n")
     Log.info("启动：版本 \(AppInfo.version) db=\(location?.dbPath ?? "-") \(startupError ?? "")")
     Log.info(String(format: "启动：进程启动后 %.0f ms 装配完成", msSinceProcessStart()))
+  }
+
+  /// VERSO_TRASH_DIR（make smoke-shelf）：删书时移到这里，不往用户的废纸篓里放测试文件
+  private static var bookTrash: LiveBookService.Trash {
+    guard let dir = ProcessInfo.processInfo.environment["VERSO_TRASH_DIR"] else { return LiveBookService.moveToTrash }
+    return { try FileManager.default.moveItem(at: $0, to: URL(filePath: dir).appending(path: "\(UUID().uuidString.prefix(8))-\($0.lastPathComponent)")) }
+  }
+
+  /// 记「上次停在书架还是订阅」的地方。没打开库时不记；自查时不读写平时的（make smoke-shelf 用单独的一份）
+  var sideDefaults: UserDefaults? {
+    guard kit != nil else { return nil }
+    if smokePath == nil { return .standard }
+    return ProcessInfo.processInfo.environment["VERSO_SMOKE_SHELF"].flatMap { _ in UserDefaults(suiteName: "local.verso.reader.smoke-shelf") }
   }
 
   /// 今天还没备份过就备份一份（后台执行）；失败时抛出，由界面提示
