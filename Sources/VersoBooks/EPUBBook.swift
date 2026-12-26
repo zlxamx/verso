@@ -118,6 +118,8 @@ struct EPUBStructureBuilder {
     var count: TextCount
     var hasContent: Bool
     var heading: String
+    /// 目录里有「注释」时才算
+    var notes = BookMarkup.NoteShare()
   }
   private struct Entry {
     var level: Int
@@ -157,7 +159,9 @@ struct EPUBStructureBuilder {
     s.firstMatch(of: /^(第.{1,9}[章回节節话話]|(?i:chapter)\b|[0-9]{1,3}[\s.、:：])/) != nil
   }
   static func isNotesTitle(_ s: String) -> Bool {
-    s.wholeMatch(of: /(全书|本书)?(注释|註釋|尾注|脚注|腳註|注解)|(?i:notes|footnotes|endnotes)/) != nil
+    let words = s.split(whereSeparator: \.isWhitespace)
+    return words.joined().wholeMatch(of: /(全书|本书|书末|书后|各章|章节)?(注释|註釋|尾注|尾註|脚注|脚註|腳註|注解|註解|附注|附註)/) != nil
+      || words.joined(separator: " ").wholeMatch(of: /(?i:(chapter )?notes|foot ?notes|end ?notes)/) != nil
   }
 
   mutating func build() throws(VersoError) -> BookStructure {
@@ -176,6 +180,7 @@ struct EPUBStructureBuilder {
       entries = []
       split = .files
     }
+    let notesFrom = entries.filter { Self.isNotesTitle($0.title) }.map(\.file).min() ?? .max
     let byFile = Dictionary(grouping: entries.indices, by: { entries[$0].file })
     var fallback: [(piece: Int, title: String)] = []
     for f in files {
@@ -213,7 +218,7 @@ struct EPUBStructureBuilder {
         let r = c.token..<(k + 1 < kept.count ? kept[k + 1].token : m.tokens.count)
         while nextHeading < m.headings.count, m.headings[nextHeading] < r.lowerBound { nextHeading += 1 }
         let h = nextHeading < m.headings.count && r.contains(m.headings[nextHeading]) ? m.heading(m.headings[nextHeading]) : ""
-        pieces.append(Piece(file: f, mark: c.mark, token: c.token, count: m.count(r), hasContent: m.hasContent(r), heading: h))
+        pieces.append(Piece(file: f, mark: c.mark, token: c.token, count: m.count(r), hasContent: m.hasContent(r), heading: h, notes: f >= notesFrom ? m.noteShare(r) : .init()))
       }
       if useToc {
         for i in byFile[f] ?? [] {
@@ -241,8 +246,10 @@ struct EPUBStructureBuilder {
     var starts: [Int: String] = [:]
     // 「第一部」这种短短的分组页：并进它后面的一章
     var leads = Set<Int>()
+    // 目录里列着的书末注释：照样列着、能打开，但不算正文
+    var noteStarts = Set<Int>()
     if useToc {
-      classify(&entries, pieces)
+      noteStarts = classify(&entries, pieces)
       for e in entries {
         if e.startsChapter { starts[e.piece] = starts[e.piece] ?? e.title } else if e.isPart { leads.insert(e.piece) }
       }
@@ -254,7 +261,7 @@ struct EPUBStructureBuilder {
     var units: [Unit] = []
     for p in main {
       if let title = starts[p] ?? (leads.contains(p) ? "" : nil) {
-        units.append(Unit(pieces: [], title: title))
+        units.append(Unit(pieces: [], title: title, linear: !noteStarts.contains(p)))
       } else if units.isEmpty {
         units.append(Unit(pieces: [], title: useToc ? "开头" : ""))
       }
@@ -277,6 +284,12 @@ struct EPUBStructureBuilder {
       if (!content || lead) && i < units.count - 1 { carry = u } else { merged.append(u) }
     }
     if let last = merged.last, !last.pieces.contains(where: { pieces[$0].hasContent }), merged.count > 1 { merged.removeLast() }
+    // 附属内容排在正文后面。全书只剩注释（少见）时都当正文
+    if merged.contains(where: { u in u.linear && u.pieces.contains { pieces[$0].hasContent } }) {
+      merged = merged.filter(\.linear) + merged.filter { !$0.linear }
+    } else {
+      for i in merged.indices { merged[i].linear = true }
+    }
     for f in extras {
       let mine = pieces.indices.filter { pieces[$0].file == f }
       guard mine.contains(where: { pieces[$0].hasContent }) else { continue }
@@ -315,8 +328,9 @@ struct EPUBStructureBuilder {
     return out
   }
 
-  /// 目录可以有好几级：哪些是「章」，哪些只是分组或小节
-  private func classify(_ entries: inout [Entry], _ pieces: [Piece]) {
+  /// 目录可以有好几级：哪些是「章」，哪些只是分组或小节。返回书末注释从哪几个切口开始
+  private func classify(_ entries: inout [Entry], _ pieces: [Piece]) -> Set<Int> {
+    var noteStarts = Set<Int>()
     // 某个条目自己的内容 = 到下一个切口为止；含下级 = 到同级下一条为止
     var sums = [0]
     for p in pieces { sums.append(sums[sums.count - 1] + p.count.chars) }
@@ -330,6 +344,16 @@ struct EPUBStructureBuilder {
       let e = entries[i]
       var end = i + 1
       while end < entries.count, entries[end].level > e.level { end += 1 }
+      // 名字叫「注释」、内容也多半是一条条注释，才算附属内容；下面按章分的小节都归它
+      if Self.isNotesTitle(e.title), !entries[..<i].contains(where: { $0.piece == e.piece && !$0.isPart }) {
+        let outside = (entries[..<i] + entries[end...]).lazy.map(\.piece).filter { $0 > e.piece }.min() ?? pieces.count
+        if pieces[e.piece..<outside].reduce(BookMarkup.NoteShare(), { $0 + $1.notes }).mostlyNotes {
+          noteStarts.insert(e.piece)
+          entries[i].startsChapter = true
+          i = end
+          continue
+        }
+      }
       let children = entries[(i + 1)..<end].filter { $0.level == entries[i + 1].level }
       let part: Bool
       if children.isEmpty {
@@ -360,6 +384,7 @@ struct EPUBStructureBuilder {
         i = end
       }
     }
+    return noteStarts
   }
 
   /// 没有目录：大文件里按标题切，没有标题按长度切

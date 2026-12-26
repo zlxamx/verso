@@ -80,7 +80,7 @@ struct AppCommands: Commands {
     CommandGroup(after: .toolbar) {
       if app.hasBooks {
         Button("订阅") { app.showSubscriptions() }.keyboardShortcut("1").disabled(!app.hasSubscriptions)
-        Button("书架") { app.showShelf() }.keyboardShortcut("2")
+        Button("书架") { app.switchToShelf() }.keyboardShortcut("2")
         Divider()
       }
       Button(app.sidebarCollapsed ? "展开侧栏" : "收起侧栏") { app.toggleSidebar() }

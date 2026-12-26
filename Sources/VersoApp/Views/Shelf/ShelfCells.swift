@@ -52,7 +52,7 @@ struct ShelfResume: View {
     }
     .frame(height: 3)
     .accessibilityElement()
-    .accessibilityLabel("全书读到 \(Int(model.fraction * 100))%")
+    .accessibilityLabel("全书读到 \(ShelfText.percent(model.fraction * 100))%")
   }
 }
 

@@ -35,7 +35,7 @@ struct BookTopBar: View {
   private var leading: some View {
     HStack(spacing: 6) {
       if book.focus.isActive { ExitFocusButton(app: app, focus: book.focus) }
-      BookBackButton(title: book.fromNotes ? "笔记" : "书架") { app.leaveBook() }
+      BookBackButton(title: book.origin.title) { app.leaveBook() }
       VersoIconButton(
         systemImage: "list.bullet", helpText: "目录（\(BookReaderStore.tocKey.uppercased())）", active: book.tocOpen
       ) { book.toggleToc() }
@@ -146,7 +146,6 @@ private struct BookMoreMenu: View {
       .disabled(book.book?.state == .finished)
       if let uid = book.book?.uid {
         Button("在笔记页看这本书的笔记") {
-          app.closeBook()
           app.showBookNotes(uid: uid)
         }
       }

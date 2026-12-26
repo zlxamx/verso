@@ -126,7 +126,7 @@ final class KeyboardShortcuts {
     guard e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, app.hasBooks, app.hasSubscriptions else { return false }
     switch e.charactersIgnoringModifiers {
     case "1": app.showSubscriptions()
-    case "2": app.showShelf()
+    case "2": app.switchToShelf()
     default: return false
     }
     return true

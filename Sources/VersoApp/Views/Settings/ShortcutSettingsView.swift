@@ -25,6 +25,19 @@ struct ShortcutSettingsView: View {
     ("打开设置", "⌘,")
   ]
 
+  /// 换章和专注跟着上面改过的键走
+  private var book: [(String, String)] {
+    let s = app.settings
+    return [
+      ("下一章 / 上一章", "\(s.shortcutKey(.next).uppercased()) / \(s.shortcutKey(.previous).uppercased())"),
+      ("翻页，章末换到下一章", "空格"),
+      ("目录", BookReaderStore.tocKey.uppercased()),
+      ("在目录里选 / 打开", "↑↓ / Enter"),
+      ("专注阅读", s.shortcutKey(.toggleFocus).uppercased()),
+      ("依次收起浮层、目录、专注", "Esc"),
+    ]
+  }
+
   var body: some View {
     Form {
       Section {
@@ -35,6 +48,11 @@ struct ShortcutSettingsView: View {
         Text("单键快捷键")
       } footer: {
         footer
+      }
+      Section("读书时") {
+        ForEach(book, id: \.0) { title, key in
+          LabeledContent(title) { Text(key).foregroundStyle(.secondary) }
+        }
       }
       Section("固定快捷键") {
         ForEach(Self.fixed, id: \.0) { title, key in
@@ -99,6 +117,10 @@ struct ShortcutSettingsView: View {
     let key = e.charactersIgnoringModifiers?.lowercased() ?? ""
     guard mods.isEmpty, ShortcutAction.isAllowedKey(key) else {
       message = "只能用不带修饰键的字母、数字或符号。"
+      return
+    }
+    if key == BookReaderStore.tocKey, [.next, .previous, .toggleFocus].contains(action) {
+      message = "「\(key.uppercased())」读书时用来打开目录。"
       return
     }
     if let other = ShortcutAction.allCases.first(where: { $0 != action && app.settings.shortcutKey($0) == key }) {

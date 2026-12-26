@@ -63,7 +63,7 @@ final class BookReaderStore {
     var chapterId: Int64
     var title: String
     var progress: ReadingProgress
-    var percent: Int { Int(progress.percent.rounded()) }
+    var percent: Int { ShelfText.percent(progress.percent) }
   }
 
   static let tocKey = "t"
@@ -81,16 +81,18 @@ final class BookReaderStore {
   let translation: ChapterTranslation
   let notes: BookNotesStore
   let focus = FocusStore()
-  /// 顶栏最左边那个按钮：从笔记页点进来的回笔记，其余回书架
-  let fromNotes: Bool
+  /// 顶栏最左边那个按钮回哪
+  let origin: BookOrigin
 
   private(set) var outline: BookOutline?
   /// 网页上画着的一章
   private(set) var chapter: BookChapter?
   private(set) var loading = false
   private(set) var error: String?
-  /// 本章读到百分之几
+  /// 本章读到百分之几（往下取整）
   private(set) var chapterPercent = 0
+  /// 带小数的，和存进库的是同一个数：全书百分比用它算，才和书架上写的一样
+  private var exactPercent = 0.0
   private(set) var returnPoint: ReturnPoint?
 
   private(set) var tocOpen = false
@@ -123,7 +125,7 @@ final class BookReaderStore {
 
   init(
     bookId: Int64, page: any BookPage, books: any BookService, positions: any ReadingProgressService, translation: any TranslationService,
-    notes: (any NoteService)?, events: any EventBus, blockHashes: @escaping (Int64) async -> [String: String]?, fromNotes: Bool = false
+    notes: (any NoteService)?, events: any EventBus, blockHashes: @escaping (Int64) async -> [String: String]?, origin: BookOrigin = .shelf
   ) {
     self.bookId = bookId
     self.page = page
@@ -132,7 +134,7 @@ final class BookReaderStore {
     self.content = translation
     self.events = events
     self.blockHashes = blockHashes
-    self.fromNotes = fromNotes
+    self.origin = origin
     self.translation = ChapterTranslation(page: page, service: translation)
     self.notes = BookNotesStore(service: notes, page: page)
     self.notes.book = self
@@ -238,6 +240,7 @@ final class BookReaderStore {
       let first = chapter == nil
       // 从这里起网页上就是这一章：中途被别的跳转取消也不改回去
       chapter = c.chapter
+      exactPercent = restore?.percent ?? 0
       // 「开头」是解析时给书名页、版权页起的名字，书里没有，不当标题画
       let title = c.showsTitle || ["", "开头"].contains(c.chapter.title) ? nil : c.chapter.title
       await page.loadArticle(
@@ -292,7 +295,7 @@ final class BookReaderStore {
     return ReaderBridge.Nav(
       prev: link(outline.previous(before: c.id)), next: link(next), unit: "章",
       finished: next == nil
-        ? .init(title: "读完了", text: "《\(outline.book.title)》到这里就结束了。", action: fromNotes ? "回到笔记" : "回到书架") : nil)
+        ? .init(title: "读完了", text: "《\(outline.book.title)》到这里就结束了。", action: "回到\(origin.title)") : nil)
   }
 
   /// 从头换到这一章：接着往下读，不留「回到刚才读的地方」
@@ -422,6 +425,7 @@ final class BookReaderStore {
       commitHere()
     }
     let progress = Self.progress(from: p)
+    exactPercent = progress.percent
     place = .saved(progress)
     save(c.id, progress)
     // 从目录跳到最后一页看看，也不算读完
@@ -468,8 +472,8 @@ final class BookReaderStore {
   /// 全书百分比。看注释这类附属内容时，仍是正文读到的地方
   var bookPercent: Int {
     guard let outline else { return 0 }
-    let p = chapter.map { $0.linear ? outline.percent(chapterId: $0.id, chapterPercent: Double(chapterPercent)) : outline.book.percent } ?? outline.book.percent
-    return Int(p.rounded())
+    let p = chapter.map { $0.linear ? outline.percent(chapterId: $0.id, chapterPercent: exactPercent) : outline.book.percent } ?? outline.book.percent
+    return ShelfText.percent(p)
   }
 
   /// 「本章还有约 7 分钟」
@@ -633,6 +637,8 @@ final class BookReaderStore {
     case .scrollProgress(_, let percent):
       guard chapterPercent != percent else { return }
       chapterPercent = percent
+      // 停下来报的更准：差不到 1 就是同一处
+      if !(0...1).contains(exactPercent - Double(percent)) { exactPercent = Double(percent) }
       positionPending = true
     case .openNeighbor(let from, let target):
       if chapter?.id == from, !loading { turn(to: target) }

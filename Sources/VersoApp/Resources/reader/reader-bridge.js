@@ -943,7 +943,9 @@
     // 有文末导航时百分比只算正文，不把导航卡片算进去
     var max = nav || bookImages ? contentMax() : (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
     var sticky = y > 88
-    var pct = max > 4 ? Math.min(100, Math.max(0, Math.round((y / max) * 100))) : 100
+    var part = (y / max) * 100
+    // 书往下取整，和书架上的百分比一致；到底了才是 100
+    var pct = max > 4 ? Math.min(100, Math.max(0, !bookImages ? Math.round(part) : y >= max - 1 ? 100 : Math.floor(part))) : 100
     if (force || sticky !== lastSticky || pct !== lastPct) {
       lastSticky = sticky
       lastPct = pct

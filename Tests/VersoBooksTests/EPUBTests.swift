@@ -72,6 +72,80 @@ struct EPUBTests {
     #expect(s.toc.count == 2)
   }
 
+  // MARK: - 目录里列着的书末注释
+
+  /// 两章正文 + 一个列在目录里的文件；返回最后那个文件算不算正文
+  private func lastIsLinear(_ title: String, _ body: String) throws -> Bool {
+    let kit = EPUBKit(
+      files: [("a.xhtml", "<h1>甲</h1><p>一二三</p>"), ("b.xhtml", "<h1>乙</h1><p>四五</p>"), ("n.xhtml", "<h1>\(title)</h1>" + body)],
+      nav: EPUBKit.li("a.xhtml", "甲") + EPUBKit.li("b.xhtml", "乙") + EPUBKit.li("n.xhtml", title))
+    let s = try structure(kit).s
+    #expect(s.chapters.map(\.title) == ["甲", "乙", title] && s.toc.map(\.title) == ["甲", "乙", title], "都列在目录里")
+    #expect(s.toc.map(\.chapter) == [0, 1, 2] && s.chapters[0].linear && s.chapters[1].linear)
+    return s.chapters[2].linear
+  }
+
+  @Test("目录里列着的注释：各种写法都不算正文", arguments: [
+    ("注释", "<p>[1] 大干：退潮。</p><p>[2] 见前。</p>"),
+    ("注 释", "<p>①大干：退潮。</p><p>②见前。</p>"),
+    ("尾注", "<p><a href=\"a.xhtml#r1\">1</a>大干：退潮。</p><p><a href=\"a.xhtml#r2\">2</a>见前。</p>"),
+    ("Notes", "<ol><li id=\"n1\"><p>A dry spell.</p><p>And more about it.</p></li><li id=\"n2\">Ibid.</li></ol>"),
+    ("Endnotes", "<section epub:type=\"endnotes\"><p>A dry spell.</p><p>Ibid.</p></section>"),
+    ("NOTES", "<h2>Chapter One</h2><p>1. See Smith.</p><p>2. Ibid.</p><h2>Chapter Two</h2><p>1. See Jones.</p>"),
+    ("全书注释", "<p>第一章</p><p>〔1〕大干：当地渔民的说法，指一年里潮水退得最低的几天。</p><p>第二章</p><p>〔2〕同上，多在春分和秋分前后。</p>"),
+    ("脚注", "<p>[1]</p><p>大干：退潮。</p><p>[2]</p><p>见前。</p>"),
+    ("注释", "<p>[1] 大干：退潮。<br/>[2] 见前。<br/>[3] 同上。</p>"),
+  ]) func listedNotes(_ title: String, _ body: String) throws {
+    #expect(try !lastIsLinear(title, body))
+  }
+
+  @Test("正文章不误判：名字里带「注」、名字就叫 Notes 但写的是正文、带少量脚注", arguments: [
+    ("注释的艺术", "<p>[1] 甲。</p><p>[2] 乙。</p>"),
+    ("关注", "<p>[1] 甲。</p><p>[2] 乙。</p>"),
+    ("Notes from Underground", "<p>1. I am a sick man.</p><p>2. I am spiteful.</p>"),
+    ("Notes", "<p>I kept a notebook that winter.</p><p>1980 was cold.</p><p>Nobody wrote back.</p>"),
+    ("注释", "<p>他一生都在给别人的书作注。</p><p>3个人走进来。</p><p>他没有抬头，继续写。</p><p>夜里灯还亮着。</p><p>[1] 见前。</p>"),
+    ("乙的注释本", "<p>正文正文。</p><p>[1] 见前。</p>"),
+    ("第三章 注释", "<p>[1] 甲。</p>"),
+  ]) func proseIsNotNotes(_ title: String, _ body: String) throws {
+    #expect(try lastIsLinear(title, body))
+  }
+
+  @Test("注释下面按章分小节、后面还有别的章：注释排到最后，小节归它，不多出章；跳得到")
+  func notesWithSections() throws {
+    let kit = EPUBKit(
+      files: [
+        ("a.xhtml", "<h1>甲</h1><p>正文<a href=\"n1.xhtml#x1\">[1]</a></p>"), ("b.xhtml", "<h1>乙</h1><p>四五</p>"), ("n.xhtml", "<h1>注释</h1>"),
+        ("n1.xhtml", "<h2>甲</h2><p><a id=\"x1\" href=\"a.xhtml\">[1]</a> 退潮。</p>"), ("n2.xhtml", "<h2>乙</h2><p>[1] 见前。</p>"),
+        ("z.xhtml", "<h1>后记</h1><p>写完了。</p>"),
+      ],
+      nav: EPUBKit.li("a.xhtml", "甲") + EPUBKit.li("b.xhtml", "乙")
+        + EPUBKit.li("n.xhtml", "注释", EPUBKit.li("n1.xhtml", "甲") + EPUBKit.li("n2.xhtml", "乙")) + EPUBKit.li("z.xhtml", "后记"))
+    let (book, s) = try structure(kit)
+    #expect(s.chapters.map(\.title) == ["甲", "乙", "后记", "注释"])
+    #expect(s.chapters.map(\.linear) == [true, true, true, false])
+    #expect(s.toc.map(\.title) == ["甲", "乙", "注释", "甲", "乙", "后记"])
+    #expect(s.toc.map(\.chapter) == [0, 1, 3, 3, 3, 2])
+    #expect(s.toc[4].anchor == "4:")
+    #expect(try s.html(3, book).contains("退潮") && s.html(3, book).contains("见前") && !s.html(3, book).contains("写完了"))
+    let sources = try s.chapters.map { try JSONDecoder().decode(EPUBSource.self, from: Data($0.source.utf8)) }
+    #expect(try book.resolve(BookLink(file: 3, fragment: "x1"), in: sources)?.chapter == 3)
+  }
+
+  @Test("一章自己的注释小节还在那一章里；整本只有注释的书照样能读")
+  func notesInsideChapter() throws {
+    let a = try structure(
+      EPUBKit(
+        files: [("a.xhtml", "<h1>甲</h1><p>一二三</p><h2 id=\"n\">注释</h2><p>[1] 退潮。</p>"), ("b.xhtml", "<h1>乙</h1><p>四</p>")],
+        nav: EPUBKit.li("a.xhtml", "甲", EPUBKit.li("a.xhtml#n", "注释")) + EPUBKit.li("b.xhtml", "乙"))).s
+    #expect(a.chapters.map(\.title) == ["甲", "乙"] && a.chapters.allSatisfy(\.linear))
+    let b = try structure(
+      EPUBKit(
+        files: [("a.xhtml", "<h1>注释</h1><p>[1] 一。</p>"), ("b.xhtml", "<h1>尾注</h1><p>[1] 二。</p>")],
+        nav: EPUBKit.li("a.xhtml", "注释") + EPUBKit.li("b.xhtml", "尾注"))).s
+    #expect(b.chapters.map(\.linear) == [true, true])
+  }
+
   @Test("没有目录也没有标题的一整个大文件：按长度切，不丢字")
   func hugeSingleFile() throws {
     let body = (0..<1_000).map { "<p>第\($0)段\(text("字", 60))</p>" }.joined()

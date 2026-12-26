@@ -1,7 +1,6 @@
 // 笔记页中栏里书的部分（设计稿 books/Notes、BookNotes.dc.html）：「全部 / 文章 / 书」筛选、一本书一行、
 // 打开一本书后的左栏（封面、作者、读到多少、摘录数、按章跳转）。
 
-import NukeUI
 import SwiftUI
 import VersoModels
 
@@ -35,44 +34,6 @@ struct NoteSourceFilterBar: View {
   }
 }
 
-/// 封面；没有时用书名生成一张（同名的书颜色总是一样）
-struct NoteBookCover: View, Equatable {
-  let title: String
-  let url: URL?
-  let width: CGFloat
-
-  private static let colors: [UInt32] = [0x1F3A5F, 0x9D174D, 0x0F766E, 0x7C2D12, 0x374151, 0x5B3FD1, 0xA16207]
-  private var height: CGFloat { (width * 1.4).rounded() }
-
-  var body: some View {
-    Group {
-      if let url {
-        LazyImage(url: url) { state in
-          if let image = state.image { image.resizable().aspectRatio(contentMode: .fill) } else { generated }
-        }
-      } else {
-        generated
-      }
-    }
-    .frame(width: width, height: height)
-    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-    .accessibilityHidden(true)
-  }
-
-  private var generated: some View {
-    let seed = title.unicodeScalars.reduce(UInt32(0)) { $0 &* 31 &+ $1.value }
-    return Color(hex: Self.colors[Int(seed % UInt32(Self.colors.count))])
-      .overlay(alignment: .topLeading) {
-        Text(title)
-          .font(NoteType.serif(width * 0.22, .semibold))
-          .foregroundStyle(.white)
-          .padding(.leading, width * 0.18)
-          .padding([.top, .trailing], width * 0.1)
-      }
-      .overlay(alignment: .leading) { Color.black.opacity(0.28).frame(width: 4) }
-  }
-}
-
 /// 列表里的一本书：封面、书名、「23 条摘录 · 昨天」、最近一条
 struct BookListRow: View, Equatable {
   let row: BookRowModel
@@ -85,7 +46,7 @@ struct BookListRow: View, Equatable {
   var body: some View {
     let dark = scheme == .dark
     HStack(spacing: 13) {
-      NoteBookCover(title: row.title, url: row.coverURL, width: 44)
+      BookCover(model: BookCoverModel(title: row.title, url: row.coverURL), size: CGSize(width: 44, height: 62))
       VStack(alignment: .leading, spacing: 4) {
         Text(row.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(VersoPalette.ink(dark))
         Text("\(row.count) · \(row.date)").font(.system(size: 11.5)).foregroundStyle(VersoPalette.muted(dark))
@@ -151,7 +112,7 @@ private struct BookNotesHeader: View {
   var body: some View {
     let dark = scheme == .dark
     HStack(spacing: 14) {
-      NoteBookCover(title: book.title, url: book.coverURL, width: 56)
+      BookCover(model: BookCoverModel(title: book.title, url: book.coverURL), size: CGSize(width: 56, height: 78))
       VStack(alignment: .leading, spacing: 4) {
         Text(book.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(VersoPalette.ink(dark)).lineLimit(2)
           .accessibilityAddTraits(.isHeader)

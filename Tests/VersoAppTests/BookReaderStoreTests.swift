@@ -16,10 +16,10 @@ struct BookReaderStoreTests {
   let events = LocalEventBus()
 
   /// 章 1、2、3 是正文，4 是书末注释
-  private func make(fromNotes: Bool = false) -> BookReaderStore {
+  private func make(origin: BookOrigin = .shelf) -> BookReaderStore {
     let r = BookReaderStore(
       bookId: 7, page: page, books: books, positions: books, translation: translation, notes: notes, events: events,
-      blockHashes: { _ in ["b0": "h0", "b1": "h1"] }, fromNotes: fromNotes)
+      blockHashes: { _ in ["b0": "h0", "b1": "h1"] }, origin: origin)
     r.app = app
     return r
   }

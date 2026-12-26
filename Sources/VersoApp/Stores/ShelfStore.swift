@@ -94,7 +94,9 @@ nonisolated struct ShelfSidebarRow: Identifiable, Hashable {
 
 nonisolated enum ShelfText {
   /// 往下取整：没读完就不会显示 100%
-  static func percent(_ b: Book) -> Int { Int(min(100, max(0, b.percent))) }
+  static func percent(_ b: Book) -> Int { percent(b.percent) }
+  /// 所有地方的百分比都用它。小数误差（56.9999…）不能少算 1
+  static func percent(_ p: Double) -> Int { Int(min(100, max(0, p)) + 1e-6) }
 
   static func status(_ b: Book) -> String {
     switch b.state {

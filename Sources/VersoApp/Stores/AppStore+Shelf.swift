@@ -19,8 +19,18 @@ extension AppStore {
 
   // MARK: - 切换
 
-  /// 回到书架（⌘2、侧栏、图书阅读页的「书架」）
-  func showShelf() { select(.shelf) }
+  /// 回到书架这一页（侧栏、提示条）
+  func showShelf() {
+    select(.shelf)
+    forgetResumeBook()
+  }
+
+  /// ⌘2：回到书架这边停着的地方。读书途中去了别处的，回到那本书；正在读书时回书架
+  func switchToShelf() {
+    let id = bookReader == nil ? bookWindow.resumeId : nil
+    showShelf()
+    if let id, shelf.book(id) != nil { openBook(id) }
+  }
 
   /// 回到订阅（⌘1）：上次的范围、文章都还在
   func showSubscriptions() { select(lastArticleScope) }
@@ -34,8 +44,9 @@ extension AppStore {
   }
 
   /// 停着的那一边没有内容了（删掉最后一本书、退掉最后一个订阅），或者只有书：换到有内容的那边
+  /// 正在读书时先不换，离开书时再看
   func settleSelection() {
-    guard treeLoaded, shelf.loaded else { return }
+    guard treeLoaded, shelf.loaded, bookReader == nil else { return }
     if selection == .shelf, !hasBooks {
       select(lastArticleScope)
     } else if selection.scope != nil, !hasSubscriptions, hasBooks {
@@ -91,6 +102,7 @@ extension AppStore {
 
   func restartBook(_ id: Int64) {
     withBooks { [weak self] b throws(VersoError) in
+      await self?.flushClosing(id)
       try await b.restart(id)
       self?.openBook(id)
     }
@@ -98,7 +110,9 @@ extension AppStore {
 
   func deleteBook(_ book: Book) {
     shelf.confirmDelete = nil
+    if bookReader?.bookId == book.id { leaveBook() }
     withBooks { [weak self] b throws(VersoError) in
+      await self?.flushClosing(book.id)
       await self?.stopTranslating(book.id, b)
       try await b.delete(book.id)
       self?.show("《\(book.title)》已移到废纸篓，笔记还在")

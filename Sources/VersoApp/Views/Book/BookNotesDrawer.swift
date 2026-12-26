@@ -56,7 +56,6 @@ struct BookNotesDrawer: View {
   private func footer(_ dark: Bool) -> some View {
     Button("在笔记页打开") {
       guard let uid = book.book?.uid else { return }
-      app.closeBook()
       app.showBookNotes(uid: uid)
     }
     .buttonStyle(.plain)

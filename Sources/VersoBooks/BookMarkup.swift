@@ -194,6 +194,87 @@ struct BookMarkup: Sendable {
     return r
   }
 
+  // MARK: - 像不像注释
+
+  /// 一段范围里有几段、几个字是注释（不算标题）
+  struct NoteShare: Sendable {
+    var paragraphs = 0, notes = 0, chars = 0, noteChars = 0
+    static func + (a: Self, b: Self) -> Self {
+      Self(paragraphs: a.paragraphs + b.paragraphs, notes: a.notes + b.notes, chars: a.chars + b.chars, noteChars: a.noteChars + b.noteChars)
+    }
+    /// 多数是注释。按段数或字数都行：有的注释一条好几段，有的夹着一行行章名
+    var mostlyNotes: Bool { notes > 0 && (notes * 5 >= paragraphs * 3 || noteChars * 5 >= chars * 3) }
+  }
+
+  /// 注释的样子：以 [1]、1.、① 这样的号开头；号在链接或上标里；编号列表里能被链接指到的项；或者书里标明了
+  func noteShare(_ r: Range<Int>) -> NoteShare {
+    var out = NoteShare()
+    var headings = 0, lists: [(ordered: Bool, note: Bool)] = []
+    // 书里标明是注释的元素：同名的层数归零时出来
+    var marked: (name: String, depth: Int)?
+    var text = "", chars = 0, linked = false, led = false, inMark = 0, pending = false
+
+    func flush() {
+      defer { (text, chars, linked, led) = ("", 0, false, false) }
+      guard chars > 0, headings == 0 else { return }
+      let start = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      // 号单独一段、内容在下一段
+      if start.count <= 6, chars <= 6, Self.noteMark(start, led: true) == start.count {
+        pending = true
+        return
+      }
+      let item = lists.last.map { $0.ordered && ($0.note || linked) } ?? false
+      out.paragraphs += 1
+      out.chars += chars
+      if pending || marked != nil || item || Self.noteMark(start, led: led) != nil {
+        out.notes += 1
+        out.noteChars += chars
+      }
+      pending = false
+    }
+
+    for t in tokens[r] {
+      if t.kind == .text {
+        let n = TextCount(t.text).chars
+        if n > 0, chars == 0 { led = inMark > 0 }
+        chars += n
+        if text.count < 24 { text += t.text }
+        continue
+      }
+      let block = Self.blockTags.contains(t.name)
+      if block || t.name == "br" { flush() }
+      let step = t.selfClosing || Self.void.contains(t.name) ? 0 : t.kind == .open ? 1 : -1
+      if let m = marked, m.name == t.name { marked = m.depth + step <= 0 ? nil : (m.name, m.depth + step) }
+      if t.kind == .open, step == 1, marked == nil {
+        let type = (t.attrs["epub:type"] ?? "") + " " + (t.attrs["role"] ?? "")
+        if block, type.contains("footnote") || type.contains("endnote") || type.contains("rearnote") { marked = (t.name, 1) }
+      }
+      switch t.name {
+      case "h1", "h2", "h3", "h4", "h5", "h6": headings = max(0, headings + step)
+      case "ol", "ul":
+        if step == 1 { lists.append((t.name == "ol", false)) } else if step == -1 { _ = lists.popLast() }
+      case "li": if step == 1, !lists.isEmpty { lists[lists.count - 1].note = Self.id(t) != nil }
+      case "a", "sup":
+        inMark = max(0, inMark + step)
+        if t.kind == .open, t.name == "a", t.attrs["href"]?.contains("#") == true { linked = true }
+      default: break
+      }
+    }
+    flush()
+    return out
+  }
+
+  /// 开头的注释号有几个字符；不是注释号时为 nil。led = 号在链接或上标里，后面不用再有标点
+  private static func noteMark(_ s: String, led: Bool) -> Int? {
+    let mark = /[\[(（【〔［]?(注|註)?\s?([0-9]{1,4}|[*＊†‡]{1,3})(?<end>[\])）】〕］.．、:：]|\s|$)?|[\[(（【〔［]?[①-⑳㉑-㉟㊱-㊿][\])）】〕］]?|[\[(（【〔［](注|註)[\])）】〕］]/
+    guard let m = s.prefixMatch(of: mark) else { return nil }
+    // 只有数字的可能是正文：「3个人」「1980 was …」
+    let core = m.output.0.filter { !$0.isWhitespace }
+    let digits = core.allSatisfy { $0.isNumber && $0.isASCII }
+    let plain = digits ? core.count == 4 || core.count == m.output.0.count && core.count < s.count : false
+    return plain && !led ? nil : m.output.0.count
+  }
+
   // MARK: - 写回 HTML
 
   struct Context {

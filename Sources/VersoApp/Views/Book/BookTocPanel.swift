@@ -57,7 +57,7 @@ private struct BookTocHeader: View {
     let dark = scheme == .dark
     if let b = book.book {
       HStack(spacing: 14) {
-        BookTocCover(book: b)
+        BookCover(model: BookCoverModel(title: b.title, url: b.coverURL), size: CGSize(width: 50, height: 70))
         VStack(alignment: .leading, spacing: 3) {
           Text(b.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(VersoPalette.ink(dark)).lineLimit(2)
           Text([b.author, "共 \(b.chapterCount) 章", "读到 \(book.bookPercent)%"].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -75,33 +75,6 @@ private struct BookTocHeader: View {
       }
       .padding(EdgeInsets(top: 18, leading: 20, bottom: 16, trailing: 20))
     }
-  }
-}
-
-/// 封面；没有的用书名
-private struct BookTocCover: View {
-  let book: Book
-
-  var body: some View {
-    Group {
-      if let url = book.coverURL, let image = NSImage(contentsOf: url) {
-        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-      } else {
-        Text(book.title)
-          .font(.system(size: 10, weight: .semibold, design: .serif))
-          .foregroundStyle(.white)
-          .lineLimit(4)
-          .padding(.vertical, 7)
-          .padding(.leading, 7)
-          .padding(.trailing, 3)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .background(Color(hex: 0x1F3A5F))
-          .overlay(alignment: .leading) { Rectangle().fill(.black.opacity(0.28)).frame(width: 4) }
-      }
-    }
-    .frame(width: 50, height: 70)
-    .clipShape(RoundedRectangle(cornerRadius: 4))
-    .accessibilityHidden(true)
   }
 }
 

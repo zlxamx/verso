@@ -115,7 +115,7 @@ struct OpenedBook: Equatable {
   static func progress(of b: Book) -> String? {
     switch b.state {
     case .finished: "读完"
-    default: b.position == nil ? nil : "读到 \(Int(b.percent.rounded(.down)))%"
+    default: b.position == nil ? nil : "读到 \(ShelfText.percent(b))%"
     }
   }
 
