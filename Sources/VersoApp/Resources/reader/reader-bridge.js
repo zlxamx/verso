@@ -1203,6 +1203,7 @@
     if (!posOn) return
     // 开始观察时会先回调一次，那时入场动画还没走完，坐标是偏的：高度没变就不动
     if (bodyHeight() === posHeight) return
+    if (focusHold) return holdSpot()
     if (posTarget) applyTarget()
     else if (positionMoved()) schedulePosition()
   }
@@ -1215,7 +1216,9 @@
   // 所以视口高了多少，同一处文字离视口顶就该远多少。App 先调 setFocus 再改布局，改布局时网页收到 resize，再对一次。
 
   var FOCUS_TOP = 52
-  var FOCUS_HOLD_MS = 500
+  // 布局什么时候变不一定：退出时要重建侧栏和列表，可能要好几百毫秒。等到第一次 resize，再稳定一会儿才算完
+  var FOCUS_WAIT_MS = 3000
+  var FOCUS_SETTLE_MS = 300
 
   /** 盯住哪里：屏幕上第一个露出开头的段落；没有就取占着屏幕的那段，按段内比例 */
   function readingSpot() {
@@ -1271,7 +1274,7 @@
       if (!posTarget) reportPosition()
       var spot = readingSpot()
       focusHold = { id: spot.id, part: spot.part, y: spot.y, height: window.innerHeight, done: false }
-      focusHoldTimer = setTimeout(endHold, FOCUS_HOLD_MS)
+      focusHoldTimer = setTimeout(endHold, FOCUS_WAIT_MS)
     }
     focusOn = on
     setNav(n)
@@ -1279,7 +1282,12 @@
     holdSpot()
     reportScrollProgress(false)
   }
-  window.addEventListener('resize', holdSpot)
+  window.addEventListener('resize', function () {
+    if (!focusHold) return
+    holdSpot()
+    clearTimeout(focusHoldTimer)
+    focusHoldTimer = setTimeout(endHold, FOCUS_SETTLE_MS)
+  })
   ;['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (name) {
     window.addEventListener(name, endHold, { capture: true, passive: true })
   })

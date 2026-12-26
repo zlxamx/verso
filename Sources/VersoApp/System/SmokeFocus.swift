@@ -28,7 +28,7 @@ enum SmokeFocus {
     await enterAndLeave(app, window, "窄窗口（重新换行）")
     window.setContentSize(NSSize(width: 1280, height: 820))
     await neighbors(app)
-    await lastArticle(app, window, kit.articles)
+    await lastArticle(app, window)
     UserDefaults.standard.set(hints, forKey: FocusStore.hintKey)
     Smoke.exitIfFailed()
   }
@@ -127,8 +127,7 @@ enum SmokeFocus {
     reader.start(.continue)
     await Smoke.waitUntil { reader.counts.done >= 3 }
     for on in [true, false] {
-      let r = await reader.bridge.call("return VersoReader.anchor()") as? [String: Any]
-      let before = await spot(app, r?["id"] as? String)
+      let before = await spot(app)
       on ? app.focus.enter() : app.focus.exit()
       try? await Task.sleep(for: .milliseconds(150))
       let after = await spot(app, before.id)
@@ -170,28 +169,30 @@ enum SmokeFocus {
     Smoke.check(gone.isEmpty, "退出后去掉文末导航")
   }
 
-  private static func lastArticle(_ app: AppStore, _ window: NSWindow, _ articles: any ArticleService) async {
-    for feed in app.tree.feeds {
-      guard let page = try? await articles.list(ListQuery(scope: .feed(feed.id), unreadOnly: false)), page.items.count > 2, page.nextCursor == nil,
-        let last = page.items.last
-      else { continue }
-      app.select(.feed(feed.id))
-      await Smoke.waitUntil { !app.list.loading && app.list.rows.first?.feedId == feed.id }
-      app.list.select(last.id)
-      await opened(app, last.id)
-      app.focus.enter()
-      try? await Task.sleep(for: .milliseconds(800))
-      await app.reader.bridge.call("window.dispatchEvent(new Event('wheel')); window.scrollTo(0, 1e7)")
-      try? await Task.sleep(for: .milliseconds(500))
-      let text = await endText(app)
-      Smoke.check(text == "后面没有了这是“\(feed.title)”列表的最后一篇。回到列表", text)
-      Smoke.check(app.reader.scrollPercent == 100, "读到底进度 100%")
-      await app.reader.bridge.call("document.querySelector('.verso-end-last button').click()")
-      await Smoke.waitUntil { !app.focus.isActive }
-      try? await Task.sleep(for: .milliseconds(800))
-      Smoke.check(!app.focus.isActive && app.reader.article?.id == last.id && selectedRowVisible(window), "回到列表：退出专注，选中这篇")
-      return
+  /// 工作库里每个源都有上百篇：挑最小的，一页一页取到头
+  private static func lastArticle(_ app: AppStore, _ window: NSWindow) async {
+    guard let feed = app.tree.feeds.min(by: { app.unread(feed: $0) < app.unread(feed: $1) }) else { return Smoke.fail("没有源") }
+    app.select(.feed(feed.id))
+    await Smoke.waitUntil { !app.list.loading && app.list.rows.first?.feedId == feed.id }
+    var count = 0
+    while app.list.rows.count > count {
+      count = app.list.rows.count
+      app.list.loadMore()
+      await Smoke.waitUntil { !app.list.loading }
     }
-    Smoke.fail("没有合适的源")
+    guard let last = app.list.rows.last?.id else { return Smoke.fail("列表是空的") }
+    app.list.select(last)
+    await opened(app, last)
+    app.focus.enter()
+    try? await Task.sleep(for: .milliseconds(800))
+    await app.reader.bridge.call("window.dispatchEvent(new Event('wheel')); window.scrollTo(0, 1e7)")
+    try? await Task.sleep(for: .milliseconds(500))
+    let text = await endText(app)
+    Smoke.check(text == "后面没有了这是“\(feed.title)”列表的最后一篇。回到列表", text)
+    Smoke.check(app.reader.scrollPercent == 100, "读到底进度 100%")
+    await app.reader.bridge.call("document.querySelector('.verso-end-last button').click()")
+    await Smoke.waitUntil { !app.focus.isActive }
+    try? await Task.sleep(for: .milliseconds(800))
+    Smoke.check(!app.focus.isActive && app.reader.article?.id == last && selectedRowVisible(window), "回到列表：退出专注，选中这篇")
   }
 }

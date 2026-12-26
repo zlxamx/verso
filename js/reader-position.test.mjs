@@ -405,6 +405,26 @@ describe.concurrent('专注模式', () => {
     expect(ctx.y).toBe(600)
   })
 
+  it('退出时布局变得慢（重建列表）、图片又撑开正文：仍然不动', async () => {
+    const ctx = setup()
+    load(ctx, five)
+    ctx.reader.setFocus(true, null)
+    ctx.resize(FULL)
+    await wait(350)
+    scroll(ctx, 600)
+    await wait(450)
+    const at = ctx.onScreen('b2')
+    ctx.reader.setFocus(false, null)
+    await wait(1000)
+    ctx.resize(VIEW, five.map(() => 500))
+    expect(ctx.onScreen('b2')).toBe(at)
+    ctx.heights = [700, 500, 500, 500, 500]
+    ctx.resized()
+    expect(ctx.onScreen('b2')).toBe(at)
+    await wait(950)
+    expect(ctx.positions().length).toBe(1)
+  })
+
   it('在文末退出：导航没了，正文也不被拽下来；换文章后不留空白', () => {
     const ctx = setup()
     load(ctx, five)
