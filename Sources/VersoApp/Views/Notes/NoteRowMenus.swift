@@ -4,7 +4,7 @@
 import SwiftUI
 import VersoModels
 
-/// 摘录行：升级为卡片、关联卡片…、跳回原文（原文章已删除时「在浏览器打开」，都没有时禁用）、分享为图片、删除
+/// 摘录行：升级为卡片、关联卡片…、跳回原文（原文章已删除时「在浏览器打开」，书里的是「回到书里」，都没有时禁用）、分享为图片、删除
 struct ExcerptRowMenu: View {
   let app: AppStore
   let id: Int64
@@ -17,8 +17,8 @@ struct ExcerptRowMenu: View {
       Button("升级为卡片") { Task { await notes.upgradeToCard(e) } }.disabled(notes.upgrading)
       Button("关联卡片…") { notes.requestExcerptToolbar(.linkCard, for: id) }
       Divider()
-      Button(jump.isBrowser ? "在浏览器打开" : "跳回原文") { app.jumpToSource(e) }
-        .disabled(jump == .unavailable)
+      Button(jump.title) { app.jumpToSource(e) }
+        .disabled(!jump.available)
       Button("分享为图片") { notes.shareExcerpt(e) }
       Divider()
       Button("删除", role: .destructive) { Task { await notes.requestDelete(e) } }

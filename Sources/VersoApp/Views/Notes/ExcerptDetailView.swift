@@ -20,8 +20,8 @@ struct ExcerptDetailView: View {
             color: excerpt.color, quote: excerpt.anchor.quoteText, translation: excerpt.quoteTranslated,
             languageMode: app.notes.excerptLanguage, leadTranslation: excerpt.leadsWithTranslation, source: excerpt.sourceText(withTime: true),
             quoteSize: long ? 19 : 24, quoteLineHeight: long ? 1.6 : 1.5, translationSize: 15,
-            onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
-            sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文"))
+            onSource: !jump.available ? nil : { app.jumpToSource(excerpt) },
+            sourceHelp: jump.sourceHelp)
           HStack(spacing: 12) {
             NoteColorDots(current: excerpt.color) { c in Task { await app.notes.setColor(excerpt, c) } }
             Spacer(minLength: 12)
@@ -51,9 +51,6 @@ struct ExcerptDetailView: View {
 private struct ExcerptToolbar: View {
   let app: AppStore
   let excerpt: Excerpt
-  @State private var picking = false
-  @State private var pickerQuery = ""
-  @State private var pickerNote = ""
   @Environment(\.colorScheme) private var scheme
 
   private var notes: NotesStore { app.notes }
@@ -61,9 +58,7 @@ private struct ExcerptToolbar: View {
 
   var body: some View {
     HStack(spacing: 6) {
-      Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
-        .buttonStyle(.verso(.soft))
-        .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
+      LinkCardButton(notes: notes, excerpt: excerpt)
       Button { Task { await notes.upgradeToCard(excerpt) } } label: { Text("升级为卡片").fontWeight(.medium) }
         .buttonStyle(.verso(.ghost))
         .foregroundStyle(VersoPalette.ink(scheme == .dark))
@@ -72,13 +67,13 @@ private struct ExcerptToolbar: View {
       Spacer(minLength: 8)
       Button { app.jumpToSource(excerpt) } label: {
         HStack(spacing: 5) {
-          Text(jump.isBrowser ? "在浏览器打开" : "跳回原文")
+          Text(jump.title)
           Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .semibold))
         }
       }
       .buttonStyle(.verso(.ghost))
-      .disabled(jump == .unavailable)
-      .help(jump == .unavailable ? NotesStore.unavailableHelp : "")
+      .disabled(!jump.available)
+      .help(jump.available ? "" : jump.sourceHelp)
       VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片") { notes.shareExcerpt(excerpt) }
       VersoIconButton(systemImage: "trash", helpText: "删除摘录") { Task { await notes.requestDelete(excerpt) } }
     }
@@ -86,10 +81,25 @@ private struct ExcerptToolbar: View {
     .padding(.trailing, 14)
     .frame(height: 52)
     .background(WindowDragArea())
-    // 摘录行右键菜单的「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
-    .onChange(of: notes.excerptToolbarRequest, initial: true) { _, _ in
-      if notes.takeExcerptToolbarRequest(for: excerpt.id) == .linkCard { DispatchQueue.main.async { openPicker() } }
-    }
+  }
+}
+
+/// 「关联卡片」按钮和它的选择器（摘录详情、一本书的笔记共用）
+struct LinkCardButton: View {
+  let notes: NotesStore
+  let excerpt: Excerpt
+  @State private var picking = false
+  @State private var pickerQuery = ""
+  @State private var pickerNote = ""
+
+  var body: some View {
+    Button { openPicker() } label: { Label("关联卡片", systemImage: "link") }
+      .buttonStyle(.verso(.soft))
+      .popover(isPresented: $picking, arrowEdge: .bottom) { picker }
+      // 摘录行右键菜单的「关联卡片…」：选中这一条后由这里接住，走和按钮相同的入口（N6-03）
+      .onChange(of: notes.excerptToolbarRequest, initial: true) { _, _ in
+        if notes.takeExcerptToolbarRequest(for: excerpt.id) == .linkCard { DispatchQueue.main.async { openPicker() } }
+      }
   }
 
   private var picker: some View {
@@ -115,12 +125,8 @@ private struct ExcerptToolbar: View {
   }
 }
 
-extension NotesStore.SourceJump {
-  var isBrowser: Bool { if case .browser = self { true } else { false } }
-}
-
 /// 换色：4 个 14pt 小圆点，当前色外面一圈白边加墨色描边（改版稿 inbox 场景）
-private struct NoteColorDots: View {
+struct NoteColorDots: View {
   let current: HighlightColor
   let onPick: (HighlightColor) -> Void
   @Environment(\.colorScheme) private var scheme
@@ -149,7 +155,7 @@ private struct NoteColorDots: View {
 /// 我的想法：像正文一样直接书写（衬线、无边框），下面一条细线，右上角「已保存」。
 /// 草稿和自动保存在 NotesStore（停顿 500ms 保存，切到别的摘录或分段时立即保存）。
 /// 编辑器与卡片正文同一个原生 NSTextView（随内容长高、外层只有一个滚动；输入法组字时不同步草稿、占位文字隐藏）
-private struct ExcerptNoteEditor: View {
+struct ExcerptNoteEditor: View {
   let notes: NotesStore
   @State private var focused = false
   @Environment(\.colorScheme) private var scheme
@@ -162,7 +168,7 @@ private struct ExcerptNoteEditor: View {
         Spacer()
         Text(notes.noteSaved ? "已保存" : "自动保存").font(.system(size: 11)).foregroundStyle(NoteColors.faintest(dark))
       }
-      ThoughtTextEditor(text: notes.noteDraft, ink: NoteColors.body(dark), notes: notes) { focused = $0 }
+      ThoughtTextEditor(text: notes.noteDraft, ink: NoteColors.body(dark), notes: notes, focusRequest: notes.focusThought) { focused = $0 }
         .overlay(alignment: .topLeading) {
           if notes.showsNotePlaceholder {
             Text("写下你的回应…").font(NoteType.serif(NoteType.bodySize)).foregroundStyle(NoteColors.faint(dark)).allowsHitTesting(false)
@@ -180,6 +186,8 @@ private struct ThoughtTextEditor: NSViewRepresentable {
   let text: String
   let ink: Color
   let notes: NotesStore
+  /// 为 true 时把焦点放进来（一本书的笔记里按 ↩）
+  let focusRequest: Bool
   let onFocusChange: (Bool) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -192,7 +200,17 @@ private struct ThoughtTextEditor: NSViewRepresentable {
     tv.string = text
     tv.applyNoteBodyStyle(ink: NSColor(ink))
     context.coordinator.styledInk = NSColor(ink)
+    takeFocus(tv)
     return tv
+  }
+
+  private func takeFocus(_ tv: CardTextView) {
+    guard focusRequest else { return }
+    DispatchQueue.main.async {
+      guard notes.focusThought else { return }
+      notes.focusThought = false
+      tv.focusAtEnd()
+    }
   }
 
   func updateNSView(_ tv: CardTextView, context: Context) {
@@ -209,6 +227,7 @@ private struct ThoughtTextEditor: NSViewRepresentable {
       c.styledInk = ink
       tv.applyNoteBodyStyle(ink: ink)
     }
+    takeFocus(tv)
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: CardTextView, context: Context) -> CGSize? {

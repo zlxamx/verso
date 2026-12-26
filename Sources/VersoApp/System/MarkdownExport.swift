@@ -15,14 +15,35 @@ extension AppStore {
     defer { exportingMarkdown = false }
     // 正在编辑的正文、标题，各处防抖中的摘录想法先存掉，并等已经发出的保存写完：导出的是最新的
     await flushBeforeQuit()
+    await saveMarkdown(to: preset, name: { () async throws(VersoError) in try await NoteExporter.suggestedFileName(cardId: cardId, service: svc) }) {
+      (url) async throws(VersoError) in try await NoteExporter.exportCard(cardId, to: url, service: svc)
+    }
+  }
+
+  /// 一本书的全部笔记导出成一个文件（一本书的笔记页「导出 Markdown」）
+  func exportBookMarkdown(_ uid: String, to preset: URL? = nil) async {
+    guard let svc = noteService, !exportingMarkdown else { return }
+    exportingMarkdown = true
+    defer { exportingMarkdown = false }
+    await flushBeforeQuit()
+    await saveMarkdown(to: preset, name: { () async throws(VersoError) in
+      guard let book = try await svc.excerpts(forBook: uid).first?.book else { throw VersoError(.validation, "这本书还没有笔记。") }
+      return CardMarkdown.bookFileName(book)
+    }) { (url) async throws(VersoError) in try await NoteExporter.exportBook(uid, to: url, service: svc) }
+  }
+
+  /// 选好位置、写一个 .md 文件、提示结果
+  private func saveMarkdown(
+    to preset: URL?, name: () async throws(VersoError) -> String, write: (URL) async throws(VersoError) -> Void
+  ) async {
     do throws(VersoError) {
-      let name = try await NoteExporter.suggestedFileName(cardId: cardId, service: svc)
+      let name = try await name()
       var url = preset
       if url == nil { url = await Self.askMarkdownFile(name) }
       guard let url else { return }
       if url == Self.unconfirmedOverwrite { return show("已有同名的 .md 文件，没有覆盖。请换个文件名再导出。") }
-      try await NoteExporter.exportCard(cardId, to: url, service: svc)
-      Log.info("导出卡片 Markdown：\(url.lastPathComponent)", "notes")
+      try await write(url)
+      Log.info("导出 Markdown：\(url.lastPathComponent)", "notes")
       show("已导出 Markdown", action: "在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     } catch {
       show(error.message)

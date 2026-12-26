@@ -138,17 +138,23 @@ struct ExcerptQuote<Accessory: View>: View {
   }
 }
 
-private struct ExcerptQuoteBlocks: View {
+struct ExcerptQuoteBlocks: View {
   let blocks: [BilingualBlock]
   let quoteSize: CGFloat
   let quoteLineHeight: CGFloat
   let translationSize: CGFloat
   let dark: Bool
+  /// 能选中文字的地方点了不会触发外层的点击
+  var selectable = true
 
   var body: some View {
+    if selectable { content.textSelection(.enabled) } else { content.textSelection(.disabled) }
+  }
+
+  private var content: some View {
     let blockGap: CGFloat = quoteSize >= 18 ? 14 : 10
     let trTop: CGFloat = quoteSize >= 18 ? 6 : 4
-    VStack(alignment: .leading, spacing: blockGap) {
+    return VStack(alignment: .leading, spacing: blockGap) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
         let isSectionBreak = idx > 0 && block.original == nil && blocks[idx - 1].original != nil
         VStack(alignment: .leading, spacing: 0) {
@@ -157,7 +163,6 @@ private struct ExcerptQuoteBlocks: View {
               .font(NoteType.serif(quoteSize))
               .lineSpacing(NoteType.lineSpacing(quoteSize, quoteLineHeight))
               .foregroundStyle(VersoPalette.ink(dark))
-              .textSelection(.enabled)
               .fixedSize(horizontal: false, vertical: true)
           }
           if let tr = block.translation {
@@ -165,7 +170,6 @@ private struct ExcerptQuoteBlocks: View {
               .font(.system(size: translationSize))
               .lineSpacing(translationSize * 0.55)
               .foregroundStyle(NoteColors.secondary(dark))
-              .textSelection(.enabled)
               .fixedSize(horizontal: false, vertical: true)
               .padding(.top, block.original != nil ? trTop : 0)
           }
@@ -245,12 +249,13 @@ extension Excerpt {
     }
   }
 
-  /// 「文章标题 · 订阅源 · 日期」（原文章已删除时注明）
+  /// 「文章标题 · 订阅源 · 日期」，书里的是「书名 · 作者 · 章名 · 日期」（原文章或书已删除时注明）
   func sourceText(withTime: Bool = false) -> String {
-    var parts = [sourceTitle.isEmpty ? "未命名文章" : sourceTitle]
-    if !feedTitle.isEmpty { parts.append(feedTitle) }
+    let names = sourceNames
+    var parts = [names.title.isEmpty ? "未命名文章" : names.title]
+    if !names.detail.isEmpty { parts.append(names.detail) }
     parts.append(NoteDate.short(createdAt, withTime: withTime))
-    if articleId == nil { parts.append("原文已删除") }
+    if source == nil { parts.append(book == nil ? "原文已删除" : "这本书已删除") }
     return parts.joined(separator: " · ")
   }
 }

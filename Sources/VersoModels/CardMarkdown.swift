@@ -146,7 +146,7 @@ public enum CardMarkdown {
     return lines.joined(separator: "\n") + "\n"
   }
 
-  static func excerptLines(_ e: Excerpt, _ tz: TimeZone) -> [String] {
+  static func excerptLines(_ e: Excerpt, _ tz: TimeZone, source: String? = nil) -> [String] {
     var out: [String] = []
     let original = e.anchor.quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
     let translated = (e.quoteTranslated ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -162,7 +162,7 @@ public enum CardMarkdown {
       out.append(note)
       out.append("")
     }
-    out.append("— " + sourceLine(e, tz))
+    out.append("— " + (source ?? sourceLine(e, tz)))
     out.append("")
     return out
   }
@@ -171,10 +171,18 @@ public enum CardMarkdown {
     s.split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? ">" : "> \($0)" }
   }
 
-  /// 出处：[文章标题](原文链接) · 订阅源 · 摘录日期；没有链接时只写标题
+  /// 折掉换行：标题里的换行会折断 [标题](链接) 和 Markdown 标题
+  static func oneLine(_ s: String) -> String {
+    s.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+  }
+
+  static func day(_ ms: EpochMillis, _ tz: TimeZone) -> String { String(isoTime(ms, tz).prefix(10)) }
+
+  /// 出处：[文章标题](原文链接) · 订阅源 · 摘录日期；没有链接时只写标题。书里的摘录是 书名 · 作者 · 章名 · 日期
   static func sourceLine(_ e: Excerpt, _ tz: TimeZone) -> String {
-    // 标题里的换行会折断 [标题](链接)：折成空格；全是空白时当没有标题
-    let folded = e.sourceTitle.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    // 全是空白时当没有标题
+    let names = e.sourceNames
+    let folded = oneLine(names.title)
     let title = folded.isEmpty ? "未命名文章" : folded
     var parts: [String] = []
     if let u = e.sourceUrl, let url = URL(string: u), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
@@ -183,8 +191,8 @@ public enum CardMarkdown {
     } else {
       parts.append(title)
     }
-    if !e.feedTitle.isEmpty { parts.append(e.feedTitle) }
-    parts.append(String(isoTime(e.createdAt, tz).prefix(10)))
+    if !names.detail.isEmpty { parts.append(e.book == nil ? names.detail : oneLine(names.detail)) }
+    parts.append(day(e.createdAt, tz))
     return parts.joined(separator: " · ")
   }
 

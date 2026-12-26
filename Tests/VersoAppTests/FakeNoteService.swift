@@ -46,6 +46,21 @@ actor FakeNoteService: NoteService {
     return id
   }
 
+  /// 书里的摘录。chapter 是章的序号，章 id 固定为 序号 + 100
+  @discardableResult
+  func seedBookExcerpt(
+    _ quote: String, book uid: String = "tide", title: String = "潮汐表", author: String = "林舟", chapter: Int, chapterTitle: String,
+    block: Int? = nil, note: String = "", deleted: Bool = false
+  ) -> Int64 {
+    let id = seedExcerpt(quote, note: note, articleId: nil)
+    excerptsById[id]?.sourceTitle = chapterTitle
+    excerptsById[id]?.feedTitle = title
+    excerptsById[id]?.book = ExcerptBook(
+      uid: uid, bookId: deleted ? nil : 5, chapterId: deleted ? nil : Int64(chapter + 100), title: title, author: author,
+      chapterTitle: chapterTitle, chapterIndex: chapter, blockIndex: block)
+    return id
+  }
+
   @discardableResult
   func seedCard(_ title: String, body: String = "") -> Int64 {
     let id = newId()
@@ -62,7 +77,10 @@ actor FakeNoteService: NoteService {
     let t = now()
     let e = Excerpt(
       id: id, articleId: input.articleId, sourceTitle: "文章", sourceUrl: nil, feedTitle: "源", anchor: input.anchor,
-      quoteTranslated: input.quoteTranslated, note: input.note, color: input.color, status: .inbox, createdAt: t, updatedAt: t, cards: [])
+      quoteTranslated: input.quoteTranslated, note: input.note, color: input.color, status: .inbox, createdAt: t, updatedAt: t, cards: [],
+      book: input.source.chapterId.map {
+        ExcerptBook(uid: "tide", bookId: 5, chapterId: $0, title: "潮汐表", author: "林舟", chapterTitle: "重建的章", chapterIndex: Int($0) - 100, blockIndex: input.blockIndex)
+      })
     excerptsById[id] = e
     return e
   }
@@ -95,7 +113,11 @@ actor FakeNoteService: NoteService {
   }
 
   func excerpts(forChapter chapterId: Int64) async throws(VersoError) -> [Excerpt] { excerptsById.values.filter { $0.book?.chapterId == chapterId } }
-  func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt] { excerptsById.values.filter { $0.book?.uid == uid } }
+  func excerpts(forBook uid: String) async throws(VersoError) -> [Excerpt] {
+    excerptsById.values.filter { $0.book?.uid == uid }
+      .sorted { ($0.book!.chapterIndex, $0.book!.blockIndex ?? .max, $0.id) < ($1.book!.chapterIndex, $1.book!.blockIndex ?? .max, $1.id) }
+      .map(withCards)
+  }
 
   func excerpts(_ segment: NoteSegment) async throws(VersoError) -> [Excerpt] {
     try await search(segment, "").compactMap { if case .excerpt(let e) = $0 { e } else { nil } }
@@ -302,7 +324,7 @@ actor FakeNoteService: NoteService {
       }.map { .card($0) }
     case .excerpts:
       return excerptsById.values
-        .filter { hit([$0.anchor.quoteText, $0.quoteTranslated ?? "", $0.note, $0.sourceTitle]) }
+        .filter { hit([$0.anchor.quoteText, $0.quoteTranslated ?? "", $0.note, $0.sourceTitle, $0.book?.title ?? "", $0.book?.author ?? ""]) }
         .sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
         .map { .excerpt(withCards($0)) }
     }

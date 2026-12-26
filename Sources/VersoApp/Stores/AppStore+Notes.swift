@@ -11,6 +11,7 @@ extension AppStore {
     articleNotes.blockOrder = { [weak reader] hash in
       reader?.blockHashMap.firstBlockId(ofHash: hash).flatMap { Int($0.dropFirst()) }
     }
+    notes.bookService = env.books
     guard let svc = env.notes else { return }
     reader.highlightSource = { articleId in
       let list = (try? await svc.excerpts(forArticle: articleId)) ?? []
@@ -41,6 +42,10 @@ extension AppStore {
       NSWorkspace.shared.open(url)
     case .unavailable:
       show(NotesStore.unavailableHelp)
+    case .book(let bookId, let chapterId):
+      openBook(bookId, chapterId: chapterId, excerptId: e.id)
+    case .bookDeleted:
+      show(OpenedBook.deletedText)
     }
   }
 

@@ -387,18 +387,18 @@ public enum ShareContent {
     }
   }
 
-  /// 摘录图出处：标题与订阅源分成两个字段，视图按两行分层排版
+  /// 摘录图出处：标题与订阅源（书是书名与「作者 · 章名」）分成两个字段，视图按两行分层排版
   public static func excerptSource(_ e: Excerpt) -> ShareSource {
-    let title = e.sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-    let feed = e.feedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = e.sourceNames.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let feed = e.sourceNames.detail.trimmingCharacters(in: .whitespacesAndNewlines)
     return ShareSource(title: title.isEmpty ? "未命名文章" : title, feed: feed.isEmpty ? nil : feed)
   }
 
   /// 卡片和连读附带的摘录出处：只写文章标题，不加书名号
   public static func source(_ e: Excerpt, withFeed: Bool) -> String {
-    let title = e.sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = e.sourceNames.title.trimmingCharacters(in: .whitespacesAndNewlines)
     let display = title.isEmpty ? "未命名文章" : title
-    let feed = e.feedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let feed = e.sourceNames.detail.trimmingCharacters(in: .whitespacesAndNewlines)
     return withFeed && !feed.isEmpty ? "\(display) · \(feed)" : display
   }
 

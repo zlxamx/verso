@@ -120,7 +120,7 @@ private struct NoteRowBackground: ViewModifier {
 }
 
 extension View {
-  fileprivate func noteRowBackground(selected: Bool, hovered: Bool) -> some View {
+  func noteRowBackground(selected: Bool, hovered: Bool) -> some View {
     modifier(NoteRowBackground(selected: selected, hovered: hovered))
   }
 }
