@@ -2360,7 +2360,8 @@
       }
       if (posOn && restore) beginRestore(restore)
       if (posOn && bookImages) bookSettleTimer = setTimeout(settleBook, POS_SETTLE_MS)
-      if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
+      // 书不放入场动画：动画里坐标是偏的，图片这时载入会让恢复的位置差几个像素
+      if (page && !bookImages && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
         page.classList.remove('verso-page-enter')
         void page.offsetWidth
         page.classList.add('verso-page-enter')

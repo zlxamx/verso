@@ -32,6 +32,7 @@ enum SmokeBookReader {
       await keys(app, window, o)
       try await finishing(app, books, book, o)
       await backToList(app, rss)
+      try await writingACard(app, book)
     } catch {
       Smoke.fail("\(error)")
     }
@@ -381,6 +382,20 @@ enum SmokeBookReader {
     await shown(app, o.chapters[3].id)
     await press(app.settings.shortcutKey(.previous), 40)
     await shown(app, o.chapters[2].id)
+  }
+
+  /// 抽屉里「写成卡片」：收起书，到笔记页编辑这张卡片；想法搬过去
+  private static func writingACard(_ app: AppStore, _ book: Book) async throws {
+    guard let svc = app.env.notes else { return Smoke.fail("没有笔记服务") }
+    app.openBook(book.id)
+    await Smoke.waitUntil { app.bookReader?.notes.excerpts.count == 2 }
+    guard let e = reader(app).notes.excerpts.last else { return Smoke.check(false, "书里有摘录") }
+    reader(app).notes.writeCard(e)
+    await Smoke.waitUntil { app.notes.hasOpenCard }
+    let after = try await svc.excerpt(e.id)
+    Smoke.check(app.bookReader == nil && app.selection == .notes && app.notes.hasOpenCard, "写成卡片：到了笔记页，卡片打开着")
+    let body = try await svc.card(after.cards.first?.id ?? -1).card.body
+    Smoke.check(after.note.isEmpty && body.contains("回一句"), "想法搬进卡片：\(body)")
   }
 
   private static func finishing(_ app: AppStore, _ books: any BookService, _ book: Book, _ o: BookOutline) async throws {

@@ -141,6 +141,7 @@ describe.concurrent('图书阅读视图', () => {
     expect(ctx.document.getElementById('verso-header').innerHTML).toBe('<h1 class="verso-title">退潮之后</h1>')
     expect(ctx.document.getElementById('verso-toc').hidden).toBe(true)
     expect(ctx.document.documentElement.classList.contains('verso-book')).toBe(true)
+    expect(ctx.document.getElementById('verso-page').className).toBe('')
     ctx.load(1, { book: null, header: { title: 'T', dateText: '今天' }, segmentedHtml: '<h2>一</h2><h2>二</h2>' })
     expect(ctx.document.getElementById('verso-header').textContent).toContain('今天')
     expect(ctx.document.getElementById('verso-toc').hidden).toBe(false)
