@@ -19,6 +19,7 @@ struct SidebarView: View {
     .frame(maxHeight: .infinity)
     .background(VersoPalette.side(isDark))
     .modifier(SidebarDialogs(app: app))
+    .accessibilityElement(children: .contain)
     .accessibilityLabel("订阅")
   }
 
