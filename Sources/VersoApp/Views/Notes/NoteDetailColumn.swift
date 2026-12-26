@@ -41,7 +41,9 @@ struct NoteDetailColumn: View {
 
   private var placeholder: String {
     if !notes.isExcerptSegment { return "选择一张卡片" }
-    return notes.sourceFilter == .books || notes.focusedBook != nil ? "打开一本书，看它的笔记" : "选择一条摘录"
+    // 停在一本书上，或列表里只有书
+    let onlyBooks = !notes.listItems.isEmpty && notes.listItems.allSatisfy { if case .book = $0 { true } else { false } }
+    return notes.focusedBook != nil || onlyBooks ? "打开一本书，看它的笔记" : "选择一条摘录"
   }
 
   private var confirming: Binding<Bool> {
