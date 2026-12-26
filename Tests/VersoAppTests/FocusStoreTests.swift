@@ -127,6 +127,26 @@ struct FocusStoreTests {
     #expect(!focus.barVisible)
   }
 
+  @Test func popoversCloseWhenTheTextMoves() {
+    app.reader.open(1)
+    let sel = ReaderBridge.Selection(rect: .init(x: 0, y: 0, width: 10, height: 10), quoteText: "a", prefixText: "", suffixText: "")
+    app.readerNotes.selectionChanged(sel, articleId: 1)
+    #expect(app.readerNotes.hasOverlay)
+    focus.enter()
+    #expect(focus.isActive && !app.readerNotes.hasOverlay)
+  }
+
+  @Test func exitingWithAPopupOpenDoesNotStickTheBar() {
+    enter()
+    focus.mouseMoved(fromTop: 10)
+    focus.popupChanged(open: true)
+    focus.exit()   // 面板关掉的通知要等退出之后，那时已经没人听了
+    enter()
+    focus.mouseMoved(fromTop: 10)
+    focus.mouseMoved(fromTop: 300)
+    #expect(!focus.barVisible)
+  }
+
   @Test func keyboardAndVoiceOverCanReachTheBar() {
     enter()
     focus.pinBar()

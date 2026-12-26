@@ -456,6 +456,25 @@ describe.concurrent('专注模式', () => {
     expect(skim.document.documentElement.classList.contains('verso-focus')).toBe(true)
   })
 
+  it('惯性滚动没停就进入 / 退出：盯住滚到的地方，滚过的位置照样上报', async () => {
+    const ctx = setup()
+    load(ctx, five)
+    ctx.reader.setFocus(true, null)
+    ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
+    scroll(ctx, 652) // 布局还没变，惯性接着滚
+    const at = ctx.onScreen('b2')
+    ctx.resize(FULL, five.map(() => 300))
+    expect(ctx.onScreen('b2')).toBe(at)
+    await wait(450)
+    expect(ctx.positions().length).toBe(1)
+    ctx.reader.setFocus(false, null)
+    ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
+    scroll(ctx, ctx.y + 40)
+    const back = ctx.onScreen('b2')
+    ctx.resize(VIEW, five.map(() => 400))
+    expect(ctx.onScreen('b2')).toBe(back)
+  })
+
   it('文末标出订阅；最后一篇只有「回到列表」', () => {
     const ctx = setup()
     load(ctx, five)

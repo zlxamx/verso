@@ -1254,10 +1254,24 @@
     var y = Math.max(0, Math.round(scrollTop() + r.top + r.height * focusHold.part - want))
     // 文末的导航去掉后下面不够长：垫着，免得正文被拽下来；换文章时去掉
     if (y > (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)) page.style.minHeight = Math.ceil(y + (window.innerHeight || 0)) + 'px'
+    // 不是用户滚的，不算读到这儿（followScroll 也靠它认出这一下）
+    posBaseY = y
     window.scrollTo(0, y)
-    // 不是用户滚的，不算读到这儿
-    posBaseY = scrollTop()
+    posBaseY = focusHold.scrolled ? -Infinity : scrollTop()
     posHeight = bodyHeight()
+  }
+  /** 布局还没变，用户又滚了（触控板的惯性、刚按了空格）：改盯滚到的地方。滚过的位置等布局稳了照样上报 */
+  function followScroll() {
+    if (!focusHold || focusHold.resized || window.innerHeight !== focusHold.height || Math.abs(scrollTop() - posBaseY) <= POS_MOVED_PX) return
+    var spot = readingSpot()
+    focusHold.id = spot.id
+    focusHold.part = spot.part
+    focusHold.y = spot.y
+    focusHold.scrolled = true
+  }
+  /** 用户动手了：布局已经变过就不再对位；还没变的，等它变完 */
+  function userTookOver() {
+    if (focusHold && focusHold.resized) endHold()
   }
   function endHold() {
     if (!focusHold) return
@@ -1275,7 +1289,7 @@
     if (visible) {
       if (!posTarget) reportPosition()
       var spot = readingSpot()
-      focusHold = { id: spot.id, part: spot.part, y: spot.y, height: window.innerHeight, done: false }
+      focusHold = { id: spot.id, part: spot.part, y: spot.y, height: window.innerHeight, resized: false, scrolled: false, done: false }
       focusHoldTimer = setTimeout(endHold, FOCUS_WAIT_MS)
     }
     focusOn = on
@@ -1286,12 +1300,14 @@
   }
   window.addEventListener('resize', function () {
     if (!focusHold) return
+    focusHold.resized = true
     holdSpot()
+    if (focusHold.scrolled) schedulePosition()
     clearTimeout(focusHoldTimer)
     focusHoldTimer = setTimeout(endHold, FOCUS_SETTLE_MS)
   })
   ;['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (name) {
-    window.addEventListener(name, endHold, { capture: true, passive: true })
+    window.addEventListener(name, userTookOver, { capture: true, passive: true })
   })
 
   // ---------- 摘录：原文纯文本、选区上报、高亮（N1-02，设计方案 §3.1 / §3.3） ----------
@@ -2320,7 +2336,7 @@
     },
 
     scrollPage: function (dir) {
-      endHold()
+      userTookOver()
       endRestore()
       var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
       window.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.round(window.innerHeight * 0.82), behavior: smooth ? 'smooth' : 'auto' })
@@ -2423,6 +2439,7 @@
         }
         flashScrollbar()
         onScrollForSelection()
+        followScroll()
         schedulePosition()
         if (!scrollRaf) {
           var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16) }

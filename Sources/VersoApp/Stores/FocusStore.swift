@@ -51,6 +51,8 @@ final class FocusStore {
     isActive = false
     barPinned = false
     mouseNearTop = false
+    // 结束的通知可能要等退出之后才来，那时已经没人听了
+    popupOpen = false
     hintTask?.cancel()
     hintVisible = false
     updateBar()

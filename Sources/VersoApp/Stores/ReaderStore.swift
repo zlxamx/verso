@@ -669,8 +669,12 @@ final class ReaderStore {
 
   /// 进入 / 退出专注（FocusStore 刚改完状态，界面还没重排）
   func focusChanged(_ on: Bool) {
+    // 正文要左右移动，浮层按老位置摆着就对不上了；草稿照旧留着
+    app?.readerNotes.dismissForOutsideAction()
     if let id = article?.id, loadingId == nil { shownNav = app?.list.nav(for: id) }
     madeBridge?.setFocus(on, nav: shownNav)
+    // 列表收起后键盘焦点会落空：交给正文，方向键、PageDown 才能滚
+    if on, let web = madeBridge?.webView { web.window?.makeFirstResponder(web) }
     navChanged()
   }
 

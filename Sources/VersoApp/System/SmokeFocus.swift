@@ -81,6 +81,8 @@ enum SmokeFocus {
     Smoke.check(lights(window) == 0 && !app.focus.barVisible, "\(name)：红绿灯和工具栏收起")
     if let out = app.env.smokePath { _ = await Smoke.snapshot(app: app, output: out.replacingOccurrences(of: ".png", with: "-\(name.prefix(4)).png")) }
 
+    Smoke.check(window.firstResponder === web, "\(name)：键盘焦点在正文上")
+
     app.focus.exit()
     try? await Task.sleep(for: .milliseconds(1200))
     let after = await spot(app, before.id)
