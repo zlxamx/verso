@@ -242,6 +242,8 @@ final class ReaderBridge: NSObject {
     return Self.decodeMessage(msg, as: Position.self)
   }
 
+  func forgetPosition() async { await call("VersoReader.forgetPosition()") }
+
   func setPrintMode(_ on: Bool) async { await call("return VersoReader.setPrintMode(o)", ["o": on]) }
 
   /// 画高亮（重复调用先清掉旧的）；返回本文里找不到原句的 excerptId

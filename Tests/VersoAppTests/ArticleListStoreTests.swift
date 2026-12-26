@@ -50,8 +50,10 @@ struct ArticleListStoreTests {
     try await open(count: 5)
     #expect(list.nav(for: 5)?.prev == nil)
     await articles.set((1...6).map { item($0) })
+    await positions.set([6: 40])
     list.mergeNewArticles()
     try await wait { list.rows.count == 6 }
+    #expect(list.rows[0].progressText == "读到 40%", "并进来的文章也标出读到哪")
     #expect(list.nav(for: 5)?.prev?.id == 6)
   }
 

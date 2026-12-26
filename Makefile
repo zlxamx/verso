@@ -44,7 +44,7 @@ smoke-fulltext: app    ## 翻译途中自动抓到全文，译文不错位；网
 	@Scripts/smoke-fulltext.sh
 
 smoke-reading: app work-db ## 文末上一篇 / 下一篇、阅读位置（切走、去笔记、进速览、杀网页进程、退出前）、缩略图开关（改 .local/work.db）
-	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-reading.png" VERSO_SMOKE_READING=1 build/debug/Verso.app/Contents/MacOS/Verso
+	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-reading.png" VERSO_SMOKE_READING=1 VERSO_NO_KEYCHAIN=1 build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso

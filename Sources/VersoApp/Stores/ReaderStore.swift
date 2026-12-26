@@ -671,7 +671,7 @@ final class ReaderStore {
   func clearPosition(_ id: Int64) {
     setPosition(id, nil) { [weak self] in
       guard let self, let madeBridge, article?.id == id else { return }
-      _ = await madeBridge.takePosition()
+      await madeBridge.forgetPosition()
       positionPending = false
     }
   }

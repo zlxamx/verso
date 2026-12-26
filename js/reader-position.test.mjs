@@ -211,6 +211,33 @@ describe.concurrent('阅读位置', () => {
     expect(ctx.positions()).toEqual([])
   })
 
+  it('手动标为已读后：图片撑开正文不再上报，接着滚才报', async () => {
+    const ctx = setup()
+    load(ctx, five)
+    scroll(ctx, 600)
+    await wait(450)
+    ctx.reader.forgetPosition()
+    ctx.heights = [500, 400, 400, 400, 400]
+    ctx.resized()
+    await wait(450)
+    expect(ctx.positions()).toHaveLength(1)
+    scroll(ctx, 700)
+    await wait(450)
+    expect(ctx.positions()).toHaveLength(2)
+  })
+
+  it('跳回原文滚到高亮：不改读到哪；跳之前没报的先报', async () => {
+    const ctx = setup()
+    Object.defineProperty(ctx.document.documentElement, 'scrollHeight', { get: () => 2400 })
+    load(ctx, five)
+    scroll(ctx, 1000)
+    ctx.reader.setHighlights([{ excerptId: 7, color: 'yellow', startBlockId: 'b0', startOffset: 0, endBlockId: 'b0', endOffset: 2, exact: 'h0', prefix: '', suffix: '' }])
+    expect(ctx.reader.scrollToHighlight(7)).toBe(true)
+    await wait(450)
+    expect(ctx.y).toBeLessThan(600)
+    expect(ctx.positions()).toMatchObject([{ percent: expect.closeTo(66.7, 1) }])
+  })
+
   it('同一篇换成全文：留在原来那段，按新正文重报百分比', async () => {
     const ctx = setup()
     load(ctx, ['h0', 'h1', 'h2'])
@@ -260,6 +287,14 @@ describe('文末的上一篇 / 下一篇', () => {
     expect(ctx.posted.at(-1)).toEqual({ type: 'openNeighbor', articleId: 1, targetId: 13 })
     end(ctx).querySelector('.verso-end-prev').click()
     expect(ctx.posted.at(-1)).toEqual({ type: 'openNeighbor', articleId: 1, targetId: 11 })
+  })
+
+  it('正文里带同名属性的链接照常当链接', () => {
+    const ctx = setup()
+    ctx.reader.loadArticle({ articleId: 1, segmentedHtml: '<p data-block-id="b0"><a href="https://a.test/" data-verso-nav="5">x</a></p>', nav, track: true })
+    ctx.document.querySelector('#verso-article a').dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(ctx.posted.filter((m) => m.type === 'openNeighbor')).toEqual([])
+    expect(ctx.posted.at(-1)).toMatchObject({ type: 'openLink', url: 'https://a.test/' })
   })
 
   it('没有的那一侧不显示；换成 null、换到没有导航的文章后去掉', () => {

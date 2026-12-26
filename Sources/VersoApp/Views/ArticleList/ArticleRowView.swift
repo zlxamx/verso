@@ -91,8 +91,10 @@ struct ArticleRowView: View, Equatable {
           .accessibilityHidden(true)
       }
 
+      // 放不下时先截源名，再截日期（窄列表里日期、翻译标记、读到哪可能同时有）
       Text(row.timeText)
-        .fixedSize(horizontal: true, vertical: false)
+        .lineLimit(1)
+        .layoutPriority(1)
         .help(row.fullDateText)
 
       if let badge = row.badge {
@@ -100,8 +102,10 @@ struct ArticleRowView: View, Equatable {
           Image(systemName: VersoSymbols.translate)
             .font(.system(size: 10))
             .accessibilityHidden(true)
-          Text(badge)
+          // 有「读到 40%」时只留图标，把地方让给日期
+          if row.progressText == nil { Text(badge) }
         }
+        .help(badge)
         .fixedSize(horizontal: true, vertical: false)
         .padding(.leading, 2)
       }

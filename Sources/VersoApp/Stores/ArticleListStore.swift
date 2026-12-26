@@ -146,7 +146,10 @@ final class ArticleListStore {
     guard let articles, let q = query else { return }
     let seq = requestSeq
     Task {
-      guard let page = try? await articles.list(q), seq == requestSeq else { return }
+      guard let page = try? await articles.list(q) else { return }
+      let read = await fetchProgress(page.items)
+      guard seq == requestSeq else { return }
+      progress.merge(read) { old, _ in old }
       let byId = Dictionary(uniqueKeysWithValues: page.items.map { ($0.id, $0) })
       var updatedExisting = false
       for i in items.indices {

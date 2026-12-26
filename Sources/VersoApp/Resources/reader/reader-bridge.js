@@ -1136,6 +1136,13 @@
       post({ type: 'readingPosition', articleId: articleId, end: true, percent: 100, blockHash: null, blockOffset: 0 })
     }, POS_SETTLE_MS)
   }
+  /** 停在 y 不算用户读到这儿（程序滚动、刚清掉位置）：从这里再滚动才记 */
+  function ignorePositionAt(y) {
+    clearTimeout(posTimer)
+    posTimer = 0
+    posBaseY = y
+    posReported = false
+  }
   /** 图片载入、译文插入让正文变高：恢复中的跟着修正；已经滚动过的，眼前换了内容，按新布局重报 */
   function onBodyResize() {
     if (!posOn) return
@@ -1845,8 +1852,12 @@
     var bottom = targets[targets.length - 1].getBoundingClientRect().bottom
     var y = (window.scrollY || document.documentElement.scrollTop || 0) + (top + bottom) / 2 - (window.innerHeight || 0) / 2
     var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+    y = Math.max(0, Math.round(y))
+    // 跳去看一条摘录，不改「读到哪」；跳之前还没报的先报掉
     endRestore()
-    window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
+    reportPosition()
+    ignorePositionAt(Math.min(y, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)))
+    window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'auto' })
     pulse(targets, cls)
     return true
   }
@@ -1984,7 +1995,8 @@
         return
       }
       var neighbor = t.closest && t.closest('[data-verso-nav]')
-      if (neighbor) {
+      // 正文里的 data-* 属性是订阅源给的，不算
+      if (neighbor && endNav && endNav.contains(neighbor)) {
         e.preventDefault()
         post({ type: 'openNeighbor', articleId: articleId, targetId: Number(neighbor.getAttribute('data-verso-nav')) })
         return
@@ -2185,6 +2197,12 @@
     /** 退出 App 前取还没上报的阅读位置；没有返回 null */
     takePosition: function () {
       return takePosition()
+    },
+
+    /** 手动标为已读：现在停的位置作废 */
+    forgetPosition: function () {
+      endRestore()
+      ignorePositionAt(scrollTop())
     },
 
     scrollPage: function (dir) {
