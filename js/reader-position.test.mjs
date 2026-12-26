@@ -16,13 +16,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 function setup() {
   const dom = new JSDOM(shell, { runScripts: 'outside-only', url: 'https://reader.invalid/reader-shell.html' })
   const { window } = dom
-  const ctx = { window, document: window.document, posted: [], y: 0, heights: [], resized: null }
+  const ctx = { window, document: window.document, posted: [], y: 0, view: VIEW, heights: [], resized: null }
   window.webkit = { messageHandlers: { verso: { postMessage: (m) => ctx.posted.push(m) } } }
-  Object.defineProperty(window, 'innerHeight', { value: VIEW })
+  Object.defineProperty(window, 'innerHeight', { get: () => ctx.view })
   Object.defineProperty(window, 'scrollY', { get: () => ctx.y })
   const total = () => ctx.heights.reduce((a, b) => a + b, 0)
+  // 专注时顶上多 52；文末有导航时多 150；minHeight 是退出专注后垫的
+  const top = () => TOP + (window.document.documentElement.classList.contains('verso-focus') ? 52 : 0)
+  const height = () => {
+    const end = window.document.getElementById('verso-end')
+    const min = parseFloat(window.document.getElementById('verso-page').style.minHeight) || 0
+    return Math.max(min, top() + total() + 300 + (end && !end.hidden ? 150 : 0))
+  }
+  Object.defineProperty(window.document.documentElement, 'scrollHeight', { get: height, configurable: true })
   window.scrollTo = (a, b) => {
-    ctx.y = Math.max(0, Math.min(TOP + total() + 300 - VIEW, typeof a === 'object' ? a.top : b))
+    ctx.y = Math.max(0, Math.min(height() - ctx.view, typeof a === 'object' ? a.top : b))
     window.document.dispatchEvent(new window.Event('scroll'))
   }
   window.scrollBy = (a, b) => window.scrollTo(0, ctx.y + (typeof a === 'object' ? a.top : b))
@@ -34,15 +42,24 @@ function setup() {
   const rect = (top, height) => ({ top, bottom: top + height, height, left: 0, right: 600, width: 600 })
   window.Element.prototype.getClientRects = () => [1]
   window.Element.prototype.getBoundingClientRect = function () {
-    if (this.id === 'verso-article') return rect(TOP - ctx.y, total())
+    if (this.id === 'verso-article') return rect(top() - ctx.y, total())
     const id = this.getAttribute('data-block-id')
     if (!id) return rect(0, 0)
     const i = [...this.parentNode.children].indexOf(this)
-    return rect(TOP - ctx.y + ctx.heights.slice(0, i).reduce((a, b) => a + b, 0), ctx.heights[i])
+    return rect(top() - ctx.y + ctx.heights.slice(0, i).reduce((a, b) => a + b, 0), ctx.heights[i])
   }
   scripts.forEach((s) => window.eval(s))
   window.document.dispatchEvent(new window.Event('DOMContentLoaded'))
   ctx.reader = window.VersoReader
+  // App 改布局：网页上沿移动 52，下沿不动；宽度变了的话段落高度也变
+  ctx.resize = (view, heights = ctx.heights) => {
+    ctx.view = view
+    ctx.heights = heights
+    ctx.y = Math.min(ctx.y, Math.max(0, height() - view))
+    window.dispatchEvent(new window.Event('resize'))
+  }
+  /** 某段在屏幕（不是视口）上的位置：窗口底不动，以它为准 */
+  ctx.onScreen = (id) => window.document.querySelector(`[data-block-id="${id}"]`).getBoundingClientRect().top - ctx.view
   ctx.positions = () => ctx.posted.filter((m) => m.type === 'readingPosition')
   return ctx
 }
@@ -316,5 +333,120 @@ describe('文末的上一篇 / 下一篇', () => {
     scroll(ctx, 1500)
     await wait(30)
     expect(ctx.posted.filter((m) => m.type === 'scrollProgress').at(-1).percent).toBe(100)
+  })
+})
+
+describe.concurrent('专注模式', () => {
+  const nav = { prev: { id: 11, title: '前', time: '' }, next: { id: 13, title: '后', time: '3 天前', feedTitle: '夜读', feedIcon: 'https://a.test/i.png' } }
+  const end = (ctx) => ctx.document.getElementById('verso-end')
+  const FULL = VIEW + 52
+
+  it('进入、退出：正在读的那段在屏幕上不动，也不上报位置', async () => {
+    await Promise.all([0, 30, 600, 1200].map(async (y) => {
+      const ctx = setup()
+      load(ctx, five)
+      scroll(ctx, y)
+      await wait(450)
+      const reported = ctx.positions().length
+      const at = ctx.onScreen('b2')
+      ctx.reader.setFocus(true, nav)
+      expect(ctx.onScreen('b2'), `布局还没变时 ${y}`).toBe(at)
+      ctx.resize(FULL)
+      expect(ctx.onScreen('b2'), `进入 ${y}`).toBe(at)
+      await wait(950)
+      expect(ctx.onScreen('b2')).toBe(at)
+      ctx.reader.setFocus(false, null)
+      expect(ctx.onScreen('b2'), `退出、布局还没变时 ${y}`).toBe(at)
+      ctx.resize(VIEW)
+      expect(ctx.onScreen('b2'), `退出 ${y}`).toBe(at)
+      await wait(950)
+      expect(ctx.positions().length).toBe(reported)
+      expect(ctx.y).toBe(y)
+    }))
+  })
+
+  it('窄窗口里重新换行：盯住屏幕上第一个露头的段落；一段占满屏幕时按段内比例', () => {
+    const ctx = setup()
+    load(ctx, five)
+    scroll(ctx, 600) // b2 在视口 300
+    const at = ctx.onScreen('b2')
+    ctx.reader.setFocus(true, null)
+    ctx.resize(FULL, five.map(() => 250))
+    expect(ctx.onScreen('b2')).toBe(at)
+    const long = setup()
+    load(long, ['x', 'y'], { heights: [4000, 400] })
+    scroll(long, 2100) // 视口顶是第一段的正中间
+    long.reader.setFocus(true, null)
+    long.resize(FULL, [3000, 300])
+    expect(long.document.querySelector('[data-block-id="b0"]').getBoundingClientRect().top + 1500).toBe(52)
+  })
+
+  it('刚滚完就进入：先把位置报掉，专注时换行不再报', async () => {
+    const ctx = setup()
+    load(ctx, five)
+    scroll(ctx, 600)
+    ctx.reader.setFocus(true, nav)
+    expect(ctx.positions()).toMatchObject([{ percent: 40, blockHash: 'h1' }])
+    ctx.resize(FULL, five.map(() => 250))
+    ctx.resized()
+    await wait(950)
+    expect(ctx.positions().length).toBe(1)
+  })
+
+  it('专注时存的位置和平时一致，恢复也一致', async () => {
+    const ctx = setup()
+    ctx.reader.setFocus(true, null)
+    ctx.resize(FULL)
+    load(ctx, five)
+    scroll(ctx, 600)
+    await wait(450)
+    expect(ctx.positions()).toMatchObject([{ percent: 40, blockHash: 'h1', blockOffset: 0.25 }])
+    load(ctx, five, { articleId: 2, restore: { percent: 40, blockHash: 'h1', blockOffset: 0.25 } })
+    expect(ctx.y).toBe(600)
+  })
+
+  it('在文末退出：导航没了，正文也不被拽下来；换文章后不留空白', () => {
+    const ctx = setup()
+    load(ctx, five)
+    ctx.reader.setFocus(true, nav)
+    ctx.resize(FULL)
+    scroll(ctx, 99999)
+    const at = ctx.onScreen('b4')
+    ctx.reader.setFocus(false, null)
+    ctx.resize(VIEW)
+    expect(ctx.onScreen('b4')).toBe(at)
+    load(ctx, five, { articleId: 2 })
+    expect(ctx.document.getElementById('verso-page').style.minHeight).toBe('')
+  })
+
+  it('用户一滚就不再对位；速览里（没有版面）进入只加留白', () => {
+    const ctx = setup()
+    load(ctx, five)
+    ctx.reader.setFocus(true, null)
+    ctx.resize(FULL)
+    ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
+    scroll(ctx, 900)
+    ctx.resize(FULL + 10)
+    expect(ctx.y).toBe(900)
+    const skim = setup()
+    load(skim, five)
+    skim.view = 0
+    skim.reader.setFocus(true, null)
+    expect(skim.y).toBe(0)
+    expect(skim.document.documentElement.classList.contains('verso-focus')).toBe(true)
+  })
+
+  it('文末标出订阅；最后一篇只有「回到列表」', () => {
+    const ctx = setup()
+    load(ctx, five)
+    ctx.reader.setFocus(true, nav)
+    expect(end(ctx).querySelector('.verso-end-next').textContent).toBe('下一篇夜读后3 天前')
+    expect(end(ctx).querySelector('.verso-end-next img').getAttribute('src')).toBe('https://a.test/i.png')
+    ctx.reader.setNav({ lastOf: '<b>未读</b>' })
+    expect(end(ctx).textContent).toBe('后面没有了这是“<b>未读</b>”列表的最后一篇。回到列表')
+    end(ctx).querySelector('button').click()
+    expect(ctx.posted.at(-1)).toEqual({ type: 'backToList' })
+    ctx.reader.setFocus(false, null)
+    expect(end(ctx).hidden).toBe(true)
   })
 })

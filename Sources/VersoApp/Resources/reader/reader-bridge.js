@@ -132,6 +132,11 @@
   var posHeight = 0 // 上次看到的正文高度
   var posReported = false // 这次打开滚动过、报过
   var posObserver = null
+  // 专注模式（Mac 端 setFocus 才会开）
+  var focusOn = false
+  var focusPadded = false // 页面顶上多留了 FOCUS_TOP（html 带 .verso-focus）
+  var focusHold = null // 刚进入 / 退出：窗口尺寸变完之前，盯住正在读的那一段
+  var focusHoldTimer = 0
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -655,13 +660,18 @@
     var zh = inserted.get(id)
     return zh && displayed(zh.node) ? zh.node : null
   }
+  /** 正文从视口的哪里算起：专注时网页往上多伸了 52px（原来顶栏的位置），两种状态下「读到哪」要一致 */
+  function viewTop() {
+    return focusPadded ? FOCUS_TOP : 0
+  }
   /** 视口顶部第一个可见段落 */
   function topAnchor() {
+    var top = viewTop()
     var els = root.querySelectorAll('[data-block-id]')
     for (var i = 0; i < els.length; i++) {
       var id = els[i].getAttribute('data-block-id')
       var rep = representative(id)
-      if (rep && rep.getBoundingClientRect().bottom > 0) return { id: id, top: rep.getBoundingClientRect().top }
+      if (rep && rep.getBoundingClientRect().bottom > top) return { id: id, top: rep.getBoundingClientRect().top }
     }
     return null
   }
@@ -714,7 +724,7 @@
   }
 
   function scrollToHeading(heading) {
-    var y = heading.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 24
+    var y = heading.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) - 24 - viewTop()
     var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
     window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
   }
@@ -804,6 +814,16 @@
     badge.style.backgroundColor = feedFallbackColor(title || '')
     badge.setAttribute('aria-hidden', 'true')
     return badge
+  }
+
+  function makeFeedIcon(url, title) {
+    if (!url || !/^https?:\/\//i.test(url)) return makeFeedFallback(title)
+    var icon = el('img', 'verso-meta-icon')
+    icon.setAttribute('src', url)
+    icon.setAttribute('alt', '')
+    icon.setAttribute('referrerpolicy', 'no-referrer')
+    icon.onerror = function () { icon.replaceWith(makeFeedFallback(title)) }
+    return icon
   }
 
   function updateScrollbar() {
@@ -926,16 +946,7 @@
       feed.type = 'button'
       onTap(feed, function () { post({ type: 'openFeed', feedId: h.feedId }) })
       feed.title = '查看「' + h.feedTitle + '」的全部文章'
-      if (h.feedIcon && /^https?:\/\//i.test(h.feedIcon)) {
-        var icon = el('img', 'verso-meta-icon')
-        icon.setAttribute('src', h.feedIcon)
-        icon.setAttribute('alt', '')
-        icon.setAttribute('referrerpolicy', 'no-referrer')
-        icon.onerror = function () { icon.replaceWith(makeFeedFallback(h.feedTitle)) }
-        feed.appendChild(icon)
-      } else {
-        feed.appendChild(makeFeedFallback(h.feedTitle))
-      }
+      feed.appendChild(makeFeedIcon(h.feedIcon, h.feedTitle))
       feed.appendChild(el('span', 'verso-meta-feed-name', h.feedTitle))
       meta.appendChild(feed)
     }
@@ -1006,11 +1017,28 @@
     b.type = 'button'
     onTap(b, function () { post({ type: 'openNeighbor', articleId: articleId, targetId: link.id }) })
     var text = el('span', 'verso-end-text')
-    text.appendChild(el('span', 'verso-end-label', label))
+    var top = el('span', 'verso-end-label', label)
+    if (link.feedTitle) {
+      top.appendChild(makeFeedIcon(link.feedIcon, link.feedTitle))
+      top.appendChild(el('span', 'verso-end-feed', link.feedTitle))
+    }
+    text.appendChild(top)
     text.appendChild(el('span', 'verso-end-title', link.title))
     if (link.time) text.appendChild(el('span', 'verso-end-label', link.time))
     b.appendChild(text)
     return b
+  }
+
+  /** 专注时读到列表最后一篇 */
+  function endOfList(listName) {
+    var box = el('div', 'verso-end-last')
+    box.appendChild(el('h2', null, '后面没有了'))
+    box.appendChild(el('p', null, '这是“' + listName + '”列表的最后一篇。'))
+    var back = el('button', null, '回到列表')
+    back.type = 'button'
+    onTap(back, function () { post({ type: 'backToList' }) })
+    box.appendChild(back)
+    return box
   }
 
   function setNav(n) {
@@ -1025,11 +1053,15 @@
     }
     endNav.textContent = ''
     endNav.hidden = !nav
-    if (nav && nav.prev) endNav.appendChild(navLink('verso-end-prev', '上一篇', nav.prev))
-    if (nav && nav.next) {
-      var next = navLink('verso-end-next', '下一篇', nav.next)
-      next.appendChild(makeSvg([['path', { d: 'm9 6 6 6-6 6' }]], 'verso-end-arrow'))
-      endNav.appendChild(next)
+    if (nav && nav.lastOf) {
+      endNav.appendChild(endOfList(nav.lastOf))
+    } else if (nav) {
+      if (nav.prev) endNav.appendChild(navLink('verso-end-prev', '上一篇', nav.prev))
+      if (nav.next) {
+        var next = navLink('verso-end-next', '下一篇', nav.next)
+        next.appendChild(makeSvg([['path', { d: 'm9 6 6 6-6 6' }]], 'verso-end-arrow'))
+        endNav.appendChild(next)
+      }
     }
     updateScrollbar()
   }
@@ -1064,6 +1096,7 @@
   function currentPosition() {
     var max = contentMax()
     var y = scrollTop()
+    var top = viewTop()
     var out = { percent: max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100, blockHash: null, blockOffset: 0 }
     var els = root.querySelectorAll('[data-block-id]')
     var prev = null
@@ -1072,17 +1105,17 @@
       var rep = representative(id)
       if (!rep) continue
       var r = rep.getBoundingClientRect()
-      if (r.bottom <= 0) {
+      if (r.bottom <= top) {
         prev = id
         continue
       }
       // 屏幕顶上是两段之间的图或空隙：记成上一段的末尾，恢复时宁可往回一点，也不把图跳过去
-      if (r.top > POS_GAP_PX && prev) {
+      if (r.top - top > POS_GAP_PX && prev) {
         out.blockHash = posHashes[prev] || null
         out.blockOffset = 1
-      } else if (r.top <= POS_GAP_PX) {
+      } else if (r.top - top <= POS_GAP_PX) {
         out.blockHash = posHashes[id] || null
-        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(0, -r.top / r.height)) : 0
+        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(0, (top - r.top) / r.height)) : 0
       }
       return out
     }
@@ -1126,7 +1159,7 @@
         var rep = representative(id)
         if (!rep) continue
         var r = rep.getBoundingClientRect()
-        var y = r.top + scrollTop() + r.height * (t.blockOffset || 0)
+        var y = r.top - viewTop() + scrollTop() + r.height * (t.blockOffset || 0)
         if (best === null || Math.abs(y - guess) < Math.abs(best - guess)) best = y
       }
     }
@@ -1175,6 +1208,80 @@
   }
   ;['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (name) {
     window.addEventListener(name, endRestore, { capture: true, passive: true })
+  })
+
+  // ---------- 专注模式：进入、退出时正在读的那一段在屏幕上不动 ----------
+  // 顶栏收起后网页的上沿往上移 52px，两边的栏收起后变宽，窄窗口里还会重新换行。网页的下沿一直贴着窗口底，
+  // 所以视口高了多少，同一处文字离视口顶就该远多少。App 先调 setFocus 再改布局，改布局时网页收到 resize，再对一次。
+
+  var FOCUS_TOP = 52
+  var FOCUS_HOLD_MS = 500
+
+  /** 盯住哪里：屏幕上第一个露出开头的段落；没有就取占着屏幕的那段，按段内比例 */
+  function readingSpot() {
+    var top = viewTop()
+    var h = window.innerHeight || 0
+    var spot = { id: null, part: 0, y: root.getBoundingClientRect().top }
+    var els = root.querySelectorAll('[data-block-id]')
+    for (var i = 0; i < els.length; i++) {
+      var id = els[i].getAttribute('data-block-id')
+      var rep = representative(id)
+      if (!rep) continue
+      var r = rep.getBoundingClientRect()
+      if (r.bottom <= top) continue
+      if (r.top >= h) break
+      if (r.top >= top) return { id: id, part: 0, y: r.top }
+      spot = { id: id, part: r.height > 0 ? (top - r.top) / r.height : 0, y: top }
+    }
+    return spot
+  }
+  function setFocusPad(on) {
+    focusPadded = on
+    document.documentElement.classList.toggle('verso-focus', on)
+  }
+  function holdSpot() {
+    if (!focusHold) return
+    // 退出时等视口真的变矮了再收回顶上的留白，免得先往上跳一下
+    if (!focusOn && focusPadded && (focusHold.done || (window.innerHeight || 0) < focusHold.height)) setFocusPad(false)
+    var rep = (focusHold.id && representative(focusHold.id)) || root
+    var r = rep.getBoundingClientRect()
+    var want = focusHold.y + (window.innerHeight || 0) - focusHold.height
+    var y = Math.max(0, scrollTop() + r.top + r.height * focusHold.part - want)
+    // 文末的导航去掉后下面不够长：垫着，免得正文被拽下来；换文章时去掉
+    if (y > (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)) page.style.minHeight = Math.ceil(y + (window.innerHeight || 0)) + 'px'
+    window.scrollTo(0, y)
+    // 不是用户滚的，不算读到这儿
+    posBaseY = scrollTop()
+    posHeight = bodyHeight()
+  }
+  function endHold() {
+    if (!focusHold) return
+    clearTimeout(focusHoldTimer)
+    if (focusPadded !== focusOn) {
+      focusHold.done = true
+      holdSpot()
+    }
+    focusHold = null
+  }
+  function setFocus(on, n) {
+    endHold()
+    // 正文栏不在窗口里（速览）时没有版面，不用对
+    var visible = articleId != null && (window.innerHeight || 0) >= 100
+    if (visible) {
+      if (!posTarget) reportPosition()
+      var spot = readingSpot()
+      focusHold = { id: spot.id, part: spot.part, y: spot.y, height: window.innerHeight, done: false }
+      focusHoldTimer = setTimeout(endHold, FOCUS_HOLD_MS)
+    }
+    focusOn = on
+    setNav(n)
+    if (on || !visible) setFocusPad(on)
+    holdSpot()
+    reportScrollProgress(false)
+  }
+  window.addEventListener('resize', holdSpot)
+  ;['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (name) {
+    window.addEventListener(name, endHold, { capture: true, passive: true })
   })
 
   // ---------- 摘录：原文纯文本、选区上报、高亮（N1-02，设计方案 §3.1 / §3.3） ----------
@@ -1876,6 +1983,7 @@
     var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
     y = Math.max(0, Math.round(y))
     // 跳去看一条摘录，不改「读到哪」；跳之前还没报的先报掉
+    endHold()
     endRestore()
     reportPosition()
     ignorePositionAt(Math.min(y, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)))
@@ -2050,6 +2158,8 @@
         keep = { percent: keep.percent, blockHash: keep.blockHash, blockOffset: keep.blockOffset, keepY: scrollTop() }
       }
       reportPosition()
+      endHold()
+      page.style.minHeight = ''
       if (posDone && !a.reload) keep = null
       // 网页里就是这篇：以现在的位置为准，不回到库里存的（停在开头的继续停在开头）
       var restore = a.reload && articleId === a.articleId ? keep : keep || a.restore
@@ -2183,6 +2293,11 @@
       reportScrollProgress(false)
     },
 
+    /** 进入 / 退出专注，同时换文末内容；要在 App 改布局之前调 */
+    setFocus: function (on, n) {
+      setFocus(!!on, n)
+    },
+
     /** 退出 App 前取还没上报的阅读位置；没有返回 null */
     takePosition: function () {
       return takePosition()
@@ -2195,6 +2310,7 @@
     },
 
     scrollPage: function (dir) {
+      endHold()
       endRestore()
       var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
       window.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.round(window.innerHeight * 0.82), behavior: smooth ? 'smooth' : 'auto' })

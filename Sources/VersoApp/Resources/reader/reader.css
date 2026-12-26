@@ -417,6 +417,15 @@ body::-webkit-scrollbar {
   }
 }
 
+/* 专注模式：原来 52px 顶栏的位置归了网页，正文顶上照样留出来 */
+.verso-focus:not(.verso-print) #verso-page {
+  padding-top: 84px;
+}
+
+.verso-print #verso-page {
+  min-height: 0 !important;
+}
+
 /* ---------- 文章头部 ---------- */
 .verso-header {
   padding-bottom: 22px;
@@ -1297,7 +1306,7 @@ mark.verso-hl.verso-hl-pulse {
   }
 }
 
-/* ---------- 文末的上一篇 / 下一篇（Mac 端在单个源的列表里读时才有） ---------- */
+/* ---------- 文末的上一篇 / 下一篇（Mac 端在单个源的列表里读、或专注时才有） ---------- */
 #verso-end {
   margin-top: 50px;
   padding-top: 22px;
@@ -1328,6 +1337,46 @@ mark.verso-hl.verso-hl-pulse {
   font-size: 12px;
   line-height: 18px;
   color: var(--color-muted);
+}
+
+.verso-end-label .verso-meta-icon,
+.verso-end-label .verso-meta-fallback {
+  margin: -2px 6px 0 7px;
+  vertical-align: middle;
+}
+
+.verso-end-last {
+  flex: 1;
+  padding-top: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.verso-end-last h2 {
+  margin: 0;
+  font: 600 26px/1.3 var(--font-display);
+}
+
+.verso-end-last p {
+  margin: 10px 0 24px;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+#verso-end .verso-end-last button {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 18px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+#verso-end .verso-end-last button:hover {
+  background: var(--color-accent-strong);
 }
 
 .verso-end-prev {
