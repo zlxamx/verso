@@ -65,7 +65,11 @@ enum SmokeReading {
     let reader = app.reader
     guard let other = app.list.rows.first(where: { $0.id != id })?.id else { return }
     func saved() async -> Double { ((try? await service.progress([id]))?[id])?.percent ?? 0 }
-    func scroll(_ dy: Int) async { await reader.bridge.call("window.dispatchEvent(new Event('wheel')); window.scrollBy(0, dy)", ["dy": dy]) }
+    /// 按正文长度的比例滚
+    func scroll(_ part: Double) async {
+      await reader.bridge.call(
+        "window.dispatchEvent(new Event('wheel')); window.scrollBy(0, p * document.getElementById('verso-article').offsetHeight)", ["p": part])
+    }
     func anchor() async -> (id: String, top: Double) {
       let a = await reader.bridge.call("return VersoReader.anchor()") as? [String: Any]
       return (a?["id"] as? String ?? "-", (a?["top"] as? NSNumber)?.doubleValue ?? .nan)
@@ -77,7 +81,7 @@ enum SmokeReading {
     // 等自动抓全文（有的话）结束，正文不再换；再滚两次，让上方的图片先载入
     try? await Task.sleep(for: .milliseconds(800))
     await Smoke.waitUntil { !reader.fetchingFullText }
-    await scroll(1800)
+    await scroll(0.3)
     try? await Task.sleep(for: .milliseconds(1500))
     // 停到某一段中间，前后才好精确比较
     await reader.bridge.call("""
@@ -90,7 +94,7 @@ enum SmokeReading {
     try? await Task.sleep(for: .milliseconds(800))
     let before = await anchor()
     let p = await saved()
-    Smoke.check(p >= 1, String(format: "滚动停下后存了位置：%.0f%%", p))
+    Smoke.check(p > 15 && p < 80, String(format: "滚动停下后存了位置：%.0f%%", p))
     Smoke.check(app.list.rows.first { $0.id == id }?.progressText == ReadingProgress(percent: p).shownPercent.map { "读到 \($0)%" }, "列表里同步标出")
 
     app.list.select(other)
@@ -115,7 +119,7 @@ enum SmokeReading {
       ("去笔记", { app.select(.notes) }), ("进速览", { app.toggleSkim() }), ("退出", { await app.flushBeforeQuit() })
     ]
     for (name, action) in leave {
-      await scroll(250)
+      await scroll(0.04)
       await Smoke.waitUntil { reader.hasUnsavedPosition }
       await action()
       if name != "退出" { try? await Task.sleep(for: .milliseconds(300)) }
@@ -136,7 +140,7 @@ enum SmokeReading {
     let read = await saved()
     Smoke.check(unread > 0 && read == 0, "手动标为已读后清掉（标为未读时还在）")
 
-    await scroll(-300)
+    await scroll(-0.04)
     try? await Task.sleep(for: .milliseconds(800))
     let again = await saved()
     // 底部的图片滚到跟前才载入，正文会再变长：滚到真的到底
