@@ -136,7 +136,9 @@ enum SmokeReading {
     app.list.toggleRead(id)
     let unread = await saved()
     app.list.toggleRead(id)
-    try? await Task.sleep(for: .milliseconds(300))
+    // 网页在作废之前刚好发出的上报（图片载入撑开正文时会有），不能把位置又存回去
+    reader.bridge.onMessage?(.readingPosition(.init(articleId: id, end: false, percent: 40, blockHash: nil, blockOffset: 0)))
+    await Smoke.waitUntil { !reader.hasUnsavedPosition }
     let read = await saved()
     Smoke.check(unread > 0 && read == 0, "手动标为已读后清掉（标为未读时还在）")
 

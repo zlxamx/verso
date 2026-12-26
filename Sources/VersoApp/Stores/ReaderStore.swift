@@ -127,6 +127,8 @@ final class ReaderStore {
   @ObservationIgnored private var positionSaves = 0
   /// 滚动过，网页还没报来停在哪（停下 400ms 后才报）
   @ObservationIgnored private var positionPending = false
+  /// 正在作废这篇的位置：网页在那之前发出的上报不要
+  @ObservationIgnored private var forgettingPosition: Int64?
   /// 退出前要不要等
   var hasUnsavedPosition: Bool { positionPending || positionSaves > 0 }
 
@@ -692,10 +694,12 @@ final class ReaderStore {
 
   /// 手动标为已读：清掉位置。正开着这篇时，刚滚动完还没报的位置也作废
   func clearPosition(_ id: Int64) {
+    guard let madeBridge, article?.id == id else { return setPosition(id, nil) }
+    forgettingPosition = id
     setPosition(id, nil) { [weak self] in
-      guard let self, let madeBridge, article?.id == id else { return }
       await madeBridge.forgetPosition()
-      positionPending = false
+      self?.positionPending = false
+      self?.forgettingPosition = nil
     }
   }
 
@@ -760,6 +764,7 @@ final class ReaderStore {
       }
     case .readingPosition(let p):
       positionPending = false
+      guard p.articleId != forgettingPosition else { return }
       setPosition(p.articleId, Self.progress(from: p))
     case .openNeighbor(let articleId, let targetId):
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
