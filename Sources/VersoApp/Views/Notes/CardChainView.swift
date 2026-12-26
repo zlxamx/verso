@@ -307,7 +307,8 @@ private struct ChainCardSection: View {
 
   /// 「文章标题 · 另有 2 条摘录」；只有这一条时是「文章标题 · 订阅源 · 日期」
   static func source(_ e: Excerpt, more: Int) -> String {
-    more > 0 ? "\(e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle) · 另有 \(more) 条摘录" : e.sourceText()
+    let title = e.sourceNames.title
+    return more > 0 ? "\(title.isEmpty ? "未命名文章" : title) · 另有 \(more) 条摘录" : e.sourceText()
   }
 }
 

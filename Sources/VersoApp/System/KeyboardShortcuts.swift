@@ -47,6 +47,11 @@ final class KeyboardShortcuts {
       if e.isARepeat { return true }
       if app.focus.escape() { return true }
     }
+    // 一本书的笔记里写想法时 Esc 离开输入框（↑↓ 又能移动了）；输入法正在组字时归输入法
+    if e.keyCode == 53, app.selection == .notes, app.notes.openedBook != nil, window.firstResponder is CardTextView, !IMEState.composing {
+      window.makeFirstResponder(nil)
+      return true
+    }
     if isTyping(in: window) { return false }
     return dispatch(e, app)
   }
@@ -133,9 +138,22 @@ final class KeyboardShortcuts {
     return r is NSText || r is NSTextField || (r as? any NSTextInputClient)?.hasMarkedText() == true
   }
 
+  private func noteNavigation(_ e: NSEvent, _ notes: NotesStore) -> Bool {
+    guard notes.isExcerptSegment, notes.hasBookExcerpts || notes.openedBook != nil, !e.modifierFlags.contains(.shift) else { return false }
+    switch e.keyCode {
+    case 125: notes.moveSelection(1)
+    case 126: notes.moveSelection(-1)
+    case 36, 76: return !e.isARepeat && notes.activateSelection()
+    case 53 where notes.openedBook != nil: if !e.isARepeat { notes.escapeBook() }
+    default: return false
+    }
+    return true
+  }
+
   private func dispatch(_ e: NSEvent, _ app: AppStore) -> Bool {
-    // 笔记页、书架没有文章列表和正文：只留收起侧栏
+    // 笔记页、书架没有文章列表和正文：只留收起侧栏；笔记页有书的摘录时 ↑↓ 移动、↩ 打开、Esc 返回
     if app.selection.scope == nil {
+      if app.selection == .notes, noteNavigation(e, app.notes) { return true }
       guard app.settings.shortcutKey(.toggleSidebar) == e.charactersIgnoringModifiers?.lowercased() else { return false }
       app.toggleSidebar()
       return true

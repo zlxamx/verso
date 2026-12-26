@@ -12,7 +12,9 @@ struct NoteDetailColumn: View {
 
   var body: some View {
     Group {
-      if let e = notes.selectedExcerpt {
+      if let book = notes.openedBook {
+        BookNotesDetail(app: app, book: book).id(book.uid)
+      } else if let e = notes.selectedExcerpt {
         // 换一条摘录就整个重建（顶栏弹出框里的表单不会带到下一条）
         ExcerptDetailView(app: app, excerpt: e).id(e.id)
       } else if notes.segment == .cards, let c = notes.chain {
@@ -23,7 +25,7 @@ struct NoteDetailColumn: View {
       } else {
         VStack(spacing: 0) {
           Color.clear.frame(height: 52).background(WindowDragArea())
-          PlaceholderView(systemImage: "note.text", text: notes.isExcerptSegment ? "选择一条摘录" : "选择一张卡片")
+          PlaceholderView(systemImage: "note.text", text: placeholder)
         }
       }
     }
@@ -35,6 +37,13 @@ struct NoteDetailColumn: View {
     } message: { level in
       Text(NotesStore.confirmText(level).message)
     }
+  }
+
+  private var placeholder: String {
+    if !notes.isExcerptSegment { return "选择一张卡片" }
+    // 停在一本书上，或列表里只有书
+    let onlyBooks = !notes.listItems.isEmpty && notes.listItems.allSatisfy { if case .book = $0 { true } else { false } }
+    return notes.focusedBook != nil || onlyBooks ? "打开一本书，看它的笔记" : "选择一条摘录"
   }
 
   private var confirming: Binding<Bool> {

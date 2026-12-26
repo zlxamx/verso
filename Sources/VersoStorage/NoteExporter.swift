@@ -52,6 +52,13 @@ public enum NoteExporter {
     return count
   }
 
+  /// 一本书的全部笔记写成一个文件（书删掉后也能导出）
+  public static func exportBook(_ uid: String, to url: URL, service: any NoteService, timeZone: TimeZone = .current) async throws(VersoError) {
+    let all = try await service.excerpts(forBook: uid)
+    guard !all.isEmpty else { throw VersoError(.validation, "这本书还没有笔记。") }
+    try write(CardMarkdown.renderBook(all, timeZone: timeZone), to: url)
+  }
+
   static func write(_ text: String, to url: URL) throws(VersoError) {
     do {
       try Data(text.utf8).write(to: url, options: .atomic)

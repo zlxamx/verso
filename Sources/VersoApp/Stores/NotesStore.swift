@@ -21,6 +21,11 @@ final class NotesStore {
   /// 当前分段的摘录（摘录分段）
   private(set) var excerpts: [Excerpt] = []
   private(set) var excerptRows: [ExcerptRowModel] = []
+  /// 摘录列表显示的行：同一本书的摘录合成一行（NotesStore+Books.swift）；没有书摘录时就是 excerptRows
+  private(set) var listItems: [NoteListItem] = []
+  /// 有书的摘录才出现「全部 / 文章 / 书」
+  private(set) var hasBookExcerpts = false
+  private(set) var sourceFilter: NoteSourceFilter = .all
   /// 当前分段的卡片（卡片分段）
   private(set) var cards: [CardSummary] = []
   private(set) var cardRows: [CardRowModel] = []
@@ -32,6 +37,8 @@ final class NotesStore {
   // MARK: 选中
   /// 摘录分段里是摘录 id，卡片分段里是卡片 id
   private(set) var selectedId: Int64?
+  /// 列表里停着的那本书（键盘移动到它，或刚从它的笔记回来）；与 selectedId 不同时有
+  private(set) var focusedBook: String?
   /// 选中项在列表里的位置：它从列表里消失（删除）后，选同一位置上的那条（= 下一条，没有就上一条）
   @ObservationIgnored private var selectedIndex = 0
   /// 撤销后要选回的那条：等它真的出现在列表里（之前开始的重读可能还是旧数据）
@@ -39,6 +46,27 @@ final class NotesStore {
   /// 卡片分段里选中卡片的详情
   var cardDetail: CardDetail?
   @ObservationIgnored var detailSeq = 0
+
+  // MARK: 一本书的笔记（逻辑在 NotesStore+Books.swift）
+  /// 打开着的一本书：这时 excerpts 是它的摘录，按章排好
+  private(set) var openedBook: OpenedBook?
+  @ObservationIgnored private(set) var listReturn = NotesListReturn()
+  /// 书架上的书，按 uid（封面、进度）
+  @ObservationIgnored private var library: [String: Book] = [:]
+  /// 取书架和目录（AppStore 接上；测试不接时只有摘录里的快照）
+  @ObservationIgnored var bookService: (any BookService)?
+  /// 正看着的章（左栏标出）
+  var activeChapter: Int?
+  var bookScroll: BookScrollRequest?
+  @ObservationIgnored var bookScrollSeq = 0
+  @ObservationIgnored var bookJumpedAt = ContinuousClock.now
+  /// 请列表滚到这一行（键盘移动、从书里回来）
+  var listScroll: NoteListItem.ID?
+  /// 列表的行读出来以后才滚得过去：之前是 nil，读出来时变成 listScroll
+  var readyListScroll: NoteListItem.ID? { listItems.isEmpty ? nil : listScroll }
+  var readyBookScroll: BookScrollRequest? { openedBook?.items.isEmpty == false ? bookScroll : nil }
+  /// 请「我的想法」接过键盘焦点
+  var focusThought = false
 
   // MARK: 卡片编辑（N2-01 ~ N2-04，逻辑在 NotesStore+Cards.swift）
   var cardMode: CardMode = .preview
@@ -166,7 +194,7 @@ final class NotesStore {
   }
 
   /// 搜索框占位符带当前分段的总数（§4.2）
-  var placeholder: String { Self.placeholder(segment, totals) }
+  var placeholder: String { openedBook == nil ? Self.placeholder(segment, totals) : "在这本书的笔记中搜索" }
 
   static func placeholder(_ segment: NoteSegment, _ t: NoteTotals) -> String {
     switch segment {
@@ -178,8 +206,12 @@ final class NotesStore {
   /// 列表为空时的文案（§4.6）；不空时为 nil
   var emptyText: String? {
     guard loadedOnce else { return nil }
-    let isEmpty = isExcerptSegment ? excerpts.isEmpty : cards.isEmpty
+    let isEmpty = isExcerptSegment ? (openedBook == nil ? listItems.isEmpty : excerpts.isEmpty) : cards.isEmpty
     guard isEmpty else { return nil }
+    if isExcerptSegment, searchedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      if openedBook != nil { return Self.emptyBookText }
+      if sourceFilter == .articles { return Self.noArticleExcerptsText }
+    }
     return Self.emptyText(segment, totals: totals, query: searchedQuery)
   }
 
@@ -242,8 +274,14 @@ final class NotesStore {
     selectedId = nil
     selectedIndex = 0
     cardDetail = nil
+    clearBook()
+    clearRows()
+  }
+
+  private func clearRows() {
     excerpts = []
     excerptRows = []
+    listItems = []
     cards = []
     cardRows = []
     loadedOnce = false
@@ -265,23 +303,38 @@ final class NotesStore {
     let seq = reloadSeq
     let seg = segment
     let q = query
+    let uid = openedBook?.uid
+    var searchChanged = false
     do throws(VersoError) {
       let t = try await service.totals()
-      let hits = try await service.search(seg, q)
-      guard seq > appliedSeq, seg == segment else { return }
+      let searching = !q.allSatisfy(\.isWhitespace)
+      var hits = uid != nil && !searching ? [] : try await service.search(seg, q)
+      var book: OpenedBook?
+      if let uid { (book, hits) = try await loadBook(uid, hits, searching: searching, service) }
+      if seg == .excerpts, uid == nil, hits.contains(where: \.isFromBook) { await loadLibrary() }
+      guard seq > appliedSeq, seg == segment, uid == openedBook?.uid else { return }
       appliedSeq = seq
       totals = t
-      apply(hits)
+      searchChanged = q != searchedQuery
       searchedQuery = q
+      if let book {
+        openedBook = book
+        // 还没标出章，或搜索后那一章没有符合的：标第一章（指定了摘录就标它那一章）
+        if !book.chapters.contains(where: { $0.index == activeChapter }) {
+          let wanted = book.chapters.first { $0.excerpts.contains { $0.id == wantedId } }
+          activeChapter = (wanted ?? book.chapters.first)?.index
+        }
+      }
+      apply(hits)
       error = nil
     } catch {
-      guard seq > appliedSeq, seg == segment else { return }
+      guard seq > appliedSeq, seg == segment, uid == openedBook?.uid else { return }
       appliedSeq = seq
       self.error = error.message
     }
     loadedOnce = true
     if seg == .cards { Task { await refreshChainableIds() } }
-    await reselect()
+    await reselect(searchChanged: searchChanged)
   }
 
   private func apply(_ hits: [NoteSearchHit]) {
@@ -290,13 +343,135 @@ final class NotesStore {
     cards = hits.compactMap { if case .card(let c) = $0 { c } else { nil } }
     excerptRows = excerpts.map { ExcerptRowModel($0, now: now) }
     cardRows = cards.map { CardRowModel($0, now: now) }
+    guard isExcerptSegment else { return }
+    if openedBook == nil {
+      let any = excerpts.contains { $0.book != nil }
+      // 搜索时只看得到符合的：没搜到书不等于没有书的摘录
+      if any { hasBookExcerpts = true } else if searchedQuery.allSatisfy(\.isWhitespace) { hasBookExcerpts = false }
+      if !hasBookExcerpts { sourceFilter = .all }
+      rebuildListItems()
+    } else if !excerpts.isEmpty {
+      hasBookExcerpts = true
+    }
   }
 
-  private var ids: [Int64] { isExcerptSegment ? excerpts.map(\.id) : cards.map(\.id) }
+  private func rebuildListItems() {
+    listItems = NoteListItem.build(
+      excerpts, rows: excerptRows, filter: sourceFilter, library: library, searching: !searchedQuery.allSatisfy(\.isWhitespace),
+      now: EpochMillis(Date().timeIntervalSince1970 * 1000))
+  }
 
-  /// 选中项还在：记下位置；不在了：选同一位置的那条（下一条，没有就上一条，都没有就空）
-  private func reselect() async {
+  func setSourceFilter(_ f: NoteSourceFilter) async {
+    guard f != sourceFilter, openedBook == nil, isExcerptSegment else { return }
+    sourceFilter = f
+    rebuildListItems()
+    await reselect()
+  }
+
+  // MARK: - 一本书的笔记
+
+  /// 书架上的书：封面、进度。读不到就只用摘录里的快照
+  private func loadLibrary() async {
+    guard let books = try? await bookService?.books() else { return }
+    library = Dictionary(books.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+  }
+
+  /// hits 是全库的搜索结果；返回这本书里符合的，按章排好
+  private func loadBook(_ uid: String, _ hits: [NoteSearchHit], searching: Bool, _ service: any NoteService) async throws(VersoError)
+    -> (OpenedBook, [NoteSearchHit])
+  {
+    let all = try await service.excerpts(forBook: uid)
+    await loadLibrary()
+    var b = OpenedBook(uid: uid)
+    let live = library[uid]
+    b.bookId = live?.id ?? all.first?.book?.bookId
+    // 最后一条也删掉以后还停在这里：书名留着上一次的
+    b.title = all.first?.book?.displayTitle ?? live?.title ?? openedBook?.title ?? ""
+    b.author = all.first?.book?.author ?? live?.author ?? openedBook?.author ?? ""
+    b.coverURL = live?.coverURL
+    b.progress = live.flatMap(OpenedBook.progress(of:))
+    b.total = all.count
+    b.chapterTotal = BookNotesChapter.group(all).count
+    if let live, let o = try? await bookService?.outline(live.id) { b.parts = OpenedBook.parts(o) }
+    let found = Set(hits.compactMap { if case .excerpt(let e) = $0 { e.id } else { nil } })
+    let shown = searching ? all.filter { found.contains($0.id) } : all
+    b.chapters = BookNotesChapter.group(shown)
+    b.items = BookNotesItem.flatten(b.chapters)
+    b.loaded = true
+    return (b, shown.map(NoteSearchHit.excerpt))
+  }
+
+  /// 切到这本书的笔记（还没读库）；页头先用列表里已有的内容
+  func prepareBook(_ uid: String, returnTo: NotesListReturn, query q: String, excerptId: Int64?) {
+    if segment != .excerpts { resetForSegment(.excerpts) }
+    noteSaver.flushSoon()
+    var b = OpenedBook(uid: uid)
+    for case .book(let r) in listItems where r.uid == uid {
+      b.title = r.title
+      b.author = r.author
+      b.coverURL = r.coverURL
+      b.bookId = r.bookId
+    }
+    clearRows()
+    clearBook()
+    openedBook = b
+    listReturn = returnTo
+    query = q
+    searchTask?.cancel()
+    selectedId = excerptId
+    wantedId = excerptId
+    if let excerptId { scrollBook(to: .excerpt(excerptId), chapter: nil) }
+  }
+
+  private func clearBook() {
+    openedBook = nil
+    listReturn = NotesListReturn()
+    focusedBook = nil
+    activeChapter = nil
+    bookScroll = nil
+    listScroll = nil
+    focusThought = false
+  }
+
+  func leaveBook() {
+    noteSaver.flushSoon()
+    clearBook()
+    clearRows()
+  }
+
+  /// 回到列表：停在刚才那本书上，选中的摘录也恢复
+  func returnToRow(book uid: String, excerptId: Int64?) {
+    selectedId = nil
+    selectedIndex = 0
+    wantedId = nil
+    if excerptId == nil { focusedBook = uid } else { selectedId = excerptId }
+    listScroll = .book(uid)
+  }
+
+  /// 键盘停到一本书上（不打开）
+  func focusBook(_ uid: String) {
+    select(nil)
+    focusedBook = uid
+  }
+
+  private var ids: [Int64] {
+    guard isExcerptSegment else { return cards.map(\.id) }
+    if openedBook != nil { return excerpts.map(\.id) }
+    return listItems.compactMap { if case .excerpt(let r) = $0 { r.id } else { nil } }
+  }
+
+  /// 选中项还在：记下位置；不在了：选同一位置的那条（下一条，没有就上一条，都没有就空）。
+  /// 一本书的笔记里可以什么都不选；停在一本书上时也不选摘录
+  private func reselect(searchChanged: Bool = false) async {
     let ids = ids
+    if let uid = focusedBook, wantedId == nil {
+      if openedBook == nil, listItems.contains(where: { $0.id == .book(uid) }) { return await loadCardDetail() }
+      focusedBook = nil
+    }
+    if openedBook != nil {
+      if selectedId == nil, wantedId.map(ids.contains) != true { return }
+      if searchChanged, let id = selectedId, !ids.contains(id) { return select(nil) }
+    }
     if let w = wantedId, let i = ids.firstIndex(of: w) {
       selectedId = w
       selectedIndex = i
@@ -318,6 +493,7 @@ final class NotesStore {
   func select(_ id: Int64?) {
     guard id != selectedId else { return }
     wantedId = nil
+    focusedBook = nil
     if segment == .cards {
       // 从列表直接点开：没有返回历史，按上次的偏好打开
       leaveCard()
@@ -327,6 +503,7 @@ final class NotesStore {
     }
     selectedId = id
     if let id, let i = ids.firstIndex(of: id) { selectedIndex = i }
+    if openedBook != nil, let chapter = selectedExcerpt?.book?.chapterIndex { activeChapter = chapter }
     syncDraft()
     Task {
       await loadCardDetail()
@@ -498,6 +675,8 @@ final class NotesStore {
     let wasLinked: Bool
     /// 建出来时就是空卡（没有想法、也没给标题）：只有这种卡片什么都没写就离开时才自动撤掉
     let startedBlank: Bool
+    /// 书里的摘录：撤销、「回到摘录」时回到这本书的笔记
+    let bookUid: String?
   }
 
   static let upgradedText = "已升级为卡片"
@@ -529,7 +708,7 @@ final class NotesStore {
     }
     let origin = UpgradeOrigin(
       cardId: id, excerptId: e.id, thought: thought, wasLinked: !fresh.cards.isEmpty,
-      startedBlank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !explicitTitle)
+      startedBlank: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !explicitTitle, bookUid: fresh.book?.uid)
     upgradeUndoCardId = id
     offerUndo(Self.upgradedText) { [weak self] () async throws(VersoError) -> Int64? in
       try await self?.revertUpgrade(origin)
@@ -558,7 +737,15 @@ final class NotesStore {
       noteDraft = o.thought
       noteSaved = false
     }
-    if segment != .excerpts { resetForSegment(.excerpts) }
+    if segment != .excerpts { showExcerpts(of: o) }
+  }
+
+  /// 切回摘录分段，停在升级前那一条上（书里的摘录回到那本书的笔记）；还没重读列表
+  private func showExcerpts(of o: UpgradeOrigin) {
+    resetForSegment(.excerpts)
+    if let uid = o.bookUid { prepareBook(uid, returnTo: .init(), query: "", excerptId: o.excerptId) }
+    selectedId = o.excerptId
+    wantedId = o.excerptId
   }
 
   /// 删卡片、想法和状态放回摘录。同一次升级只做一次（撤销和空卡撤销撞在一起时不重复删）。
@@ -609,9 +796,7 @@ final class NotesStore {
   /// 卡片顶栏「← 回到摘录」：离开这张卡片（正文照存；空卡在这里撤掉），回到摘录分段并选中升级前那一条
   func returnToExcerpt() async {
     guard let o = upgradeOrigin else { return }
-    resetForSegment(.excerpts)
-    selectedId = o.excerptId
-    wantedId = o.excerptId
+    showExcerpts(of: o)
     // 等离开时的保存 / 空卡撤销做完再读列表，免得列表先显示一张马上要删的卡片
     await leavingTask?.value
     await reload()
@@ -626,9 +811,7 @@ final class NotesStore {
       upgradeOrigin = nil
       return
     }
-    resetForSegment(.excerpts)
-    selectedId = o.excerptId
-    wantedId = o.excerptId
+    showExcerpts(of: o)
   }
 
   /// 这条摘录的想法已经搬进卡片（库里已清空）：草稿、列表跟着清空，排队的保存作废
@@ -642,6 +825,7 @@ final class NotesStore {
     if let i = excerpts.firstIndex(where: { $0.id == excerptId }) {
       excerpts[i].note = ""
       excerptRows[i] = ExcerptRowModel(excerpts[i], now: EpochMillis(Date().timeIntervalSince1970 * 1000))
+      if openedBook == nil { rebuildListItems() }
     }
   }
 
@@ -753,13 +937,14 @@ final class NotesStore {
     confirmingTarget = nil
   }
 
-  /// 删除摘录。纯高亮可撤销：用原锚点、颜色重新建一条（新 id）；原文章已删除时无法重建，不给撤销
+  /// 删除摘录。纯高亮可撤销：用原锚点、颜色重新建一条（新 id）；原文章或书已删除时无法重建，不给撤销
   func deleteExcerpt(_ e: Excerpt) async {
     // 要删的这条还有排队的想法：不用再存
     if noteDraftId == e.id { noteSaver.cancel() }
     guard await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteExcerpt(e.id) }) else { return }
-    if Self.deleteLevel(e) == .immediate, let articleId = e.articleId {
-      let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color)
+    if Self.deleteLevel(e) == .immediate, let source = e.source {
+      let input = NewExcerpt(
+        source: source, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color, blockIndex: e.book?.blockIndex)
       offerUndo("已删除高亮") { [service] () async throws(VersoError) -> Int64? in
         guard let service else { return nil }
         let restored = try await service.createExcerpt(input)
@@ -787,16 +972,19 @@ final class NotesStore {
     do throws(VersoError) {
       // 撤销返回的都是摘录 id；已经切到卡片分段时不拿它去选卡片
       if let id = try await u.run(), isExcerptSegment {
-        selectedId = id
         wantedId = id
+        focusedBook = nil
+        // 打开着一本书时，撤销的可能是别处的摘录：不在这本书里就保持原来的选中
+        if openedBook == nil { selectedId = id }
       }
     } catch {
       app?.show(error.message)
     }
     await reload()
+    if openedBook != nil { wantedId = nil }
   }
 
-  // MARK: - 跳回原文（§4.3 的三种情况）
+  // MARK: - 跳回原文（§4.3 的三种情况；书里的摘录是「回到书里」）
 
   enum SourceJump: Equatable {
     /// 原文章还在库里：打开并滚到高亮处（找不到原句时打开文章并提示）
@@ -805,9 +993,37 @@ final class NotesStore {
     case browser(URL)
     /// 原文章已删除，也没有原文链接：按钮置灰
     case unavailable
+    /// 书里的摘录：打开那一章并滚到高亮处
+    case book(Int64, chapterId: Int64)
+    /// 书已删除
+    case bookDeleted
+
+    var available: Bool { self != .unavailable && self != .bookDeleted }
+    /// 按钮、菜单上的字
+    var title: String {
+      switch self {
+      case .browser: "在浏览器打开"
+      case .book, .bookDeleted: "回到书里"
+      case .article, .unavailable: "跳回原文"
+      }
+    }
+    /// 来源那一行的悬停说明；跳不回去时说明原因
+    var sourceHelp: String {
+      switch self {
+      case .article: "跳回原文"
+      case .browser: "在浏览器打开原文"
+      case .book: "回到书里"
+      case .bookDeleted: OpenedBook.deletedText
+      case .unavailable: NotesStore.unavailableHelp
+      }
+    }
   }
 
   static func sourceJump(_ e: Excerpt) -> SourceJump {
+    if let b = e.book {
+      guard let id = b.bookId, let chapterId = b.chapterId else { return .bookDeleted }
+      return .book(id, chapterId: chapterId)
+    }
     if let id = e.articleId { return .article(id) }
     if let s = e.sourceUrl, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") { return .browser(u) }
     return .unavailable
@@ -845,7 +1061,7 @@ struct ExcerptRowModel: Identifiable, Equatable {
     color = e.color
     quote = e.mainQuote.split(whereSeparator: \.isNewline).joined(separator: " ")
     note = e.note
-    source = e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle
+    source = e.sourceNames.title.isEmpty ? "未命名文章" : e.sourceNames.title
     date = TimeText.relative(e.createdAt, now: now)
     cardCount = e.cards.count
   }
@@ -871,4 +1087,8 @@ struct CardRowModel: Identifiable, Equatable {
   static func counts(excerpts: Int, links: Int) -> [String] {
     (excerpts > 0 ? ["\(excerpts) 条摘录"] : []) + (links > 0 ? ["链接 \(links)"] : [])
   }
+}
+
+extension NoteSearchHit {
+  fileprivate var isFromBook: Bool { if case .excerpt(let e) = self { e.book != nil } else { false } }
 }

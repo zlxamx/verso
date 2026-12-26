@@ -14,6 +14,13 @@ struct NotesListColumn: View {
   private static let segments: [(NoteSegment, String)] = [(.excerpts, "摘录"), (.cards, "卡片")]
 
   var body: some View {
+    Group {
+      if let book = notes.openedBook { BookNotesSidebar(app: app, book: book) } else { list }
+    }
+    .background(NoteColors.list(isDark))
+  }
+
+  private var list: some View {
     VStack(spacing: 0) {
       ViewThatFits(in: .horizontal) {
         header(withSegments: true)
@@ -25,10 +32,14 @@ struct NotesListColumn: View {
       NotesSearchField(notes: notes)
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
+      if notes.isExcerptSegment, notes.hasBookExcerpts {
+        NoteSourceFilterBar(selection: notes.sourceFilter) { f in Task { await notes.setSourceFilter(f) } }
+          .padding(.horizontal, 12)
+          .padding(.bottom, 8)
+      }
       NotesListContent(app: app, onNewCard: { Task { await notes.newCard() } })
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background(NoteColors.list(isDark))
   }
 
   private var segmentControl: some View {
@@ -56,8 +67,8 @@ struct NotesListColumn: View {
   }
 }
 
-/// 搜索框：只搜当前分段，占位符「在 64 条摘录中搜索」
-private struct NotesSearchField: View {
+/// 搜索框：只搜当前分段，占位符「在 64 条摘录中搜索」；打开一本书时只搜这本书
+struct NotesSearchField: View {
   @Bindable var notes: NotesStore
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoAccent) private var accent
@@ -104,27 +115,45 @@ private struct NotesListContent: View {
     } else if let empty = notes.emptyText {
       NotesEmptyView(text: empty, showNewCard: notes.segment == .cards && notes.searchedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, onNewCard: onNewCard)
     } else {
-      ScrollView(.vertical) {
-        LazyVStack(spacing: 0) {
-          if notes.isExcerptSegment {
-            ForEach(notes.excerptRows) { row in
-              ExcerptListRow(row: row, selected: row.id == notes.selectedId)
-                .onTapGesture { notes.select(row.id) }
-                .contextMenu { ExcerptRowMenu(app: app, id: row.id) }
-            }
-          } else {
-            ForEach(notes.cardRows) { row in
-              CardListRow(row: row, selected: row.id == notes.selectedId)
-                .onTapGesture { notes.select(row.id) }
-                .contextMenu { CardRowMenu(app: app, id: row.id, chainable: notes.chainableIds.contains(row.id)) }
-            }
+      ScrollViewReader { proxy in
+        rows.onChange(of: notes.readyListScroll, initial: true) { _, id in
+          if let id { proxy.scrollTo(id) }
+        }
+      }
+    }
+  }
+
+  private var rows: some View {
+    ScrollView(.vertical) {
+      LazyVStack(spacing: 0) {
+        if notes.isExcerptSegment {
+          ForEach(notes.listItems) { item in excerptRow(item) }
+        } else {
+          ForEach(notes.cardRows) { row in
+            CardListRow(row: row, selected: row.id == notes.selectedId)
+              .onTapGesture { notes.select(row.id) }
+              .contextMenu { CardRowMenu(app: app, id: row.id, chainable: notes.chainableIds.contains(row.id)) }
           }
         }
-        .padding(.bottom, 12)
-        .background(OverlayScrollEnforcer())
       }
-      // 切分段（尤其从阅读页「升级为卡片」直跳卡片）时重建列表容器，避免 LazyVStack 残留上一分段的旧行
-      .id(notes.segment)
+      .padding(.bottom, 12)
+      .background(OverlayScrollEnforcer())
+    }
+    // 切分段（尤其从阅读页「升级为卡片」直跳卡片）时重建列表容器，避免 LazyVStack 残留上一分段的旧行
+    .id(notes.segment)
+  }
+
+  @ViewBuilder private func excerptRow(_ item: NoteListItem) -> some View {
+    switch item {
+    case .excerpt(let row):
+      ExcerptListRow(row: row, selected: row.id == notes.selectedId)
+        .onTapGesture { notes.select(row.id) }
+        .contextMenu { ExcerptRowMenu(app: app, id: row.id) }
+    case .book(let row):
+      BookListRow(row: row, selected: row.uid == notes.focusedBook)
+        .onTapGesture { Task { await notes.openListedBook(row.uid) } }
+        .accessibilityAction { Task { await notes.openListedBook(row.uid) } }
+        .contextMenu { BookRowMenu(app: app, row: row) }
     }
   }
 }

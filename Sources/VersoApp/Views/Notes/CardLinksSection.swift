@@ -58,8 +58,8 @@ private struct CardExcerptRow: View {
       color: excerpt.color, quote: excerpt.anchor.quoteText, translation: excerpt.quoteTranslated,
       languageMode: app.notes.excerptLanguage, leadTranslation: excerpt.leadsWithTranslation, note: excerpt.note,
       source: excerpt.sourceText(),
-      onSource: jump == .unavailable ? nil : { app.jumpToSource(excerpt) },
-      sourceHelp: jump == .unavailable ? NotesStore.unavailableHelp : (jump.isBrowser ? "在浏览器打开原文" : "跳回原文")
+      onSource: !jump.available ? nil : { app.jumpToSource(excerpt) },
+      sourceHelp: jump.sourceHelp
     ) {
       // 悬停时才看得见、才能点；辅助功能里一直可用（VoiceOver / 键盘用户没有悬停）
       Button("解除关联") { Task { await app.notes.unlink(excerpt: excerpt, card: card) } }
@@ -255,7 +255,8 @@ private struct ExcerptPickerList: View {
   }
 
   static func meta(_ e: Excerpt) -> String {
-    var parts = [e.sourceTitle.isEmpty ? "未命名文章" : e.sourceTitle, NoteDate.short(e.createdAt)]
+    let title = e.sourceNames.title
+    var parts = [title.isEmpty ? "未命名文章" : title, NoteDate.short(e.createdAt)]
     if !e.cards.isEmpty { parts.append("已在 \(e.cards.count) 张卡片里") }
     return parts.joined(separator: " · ")
   }
