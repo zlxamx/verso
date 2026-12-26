@@ -1339,10 +1339,17 @@ mark.verso-hl.verso-hl-pulse {
   color: var(--color-muted);
 }
 
-.verso-end-label .verso-meta-icon,
-.verso-end-label .verso-meta-fallback {
-  margin: -2px 6px 0 7px;
-  vertical-align: middle;
+.verso-end-from {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.verso-end-feed {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .verso-end-last {

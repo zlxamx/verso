@@ -1019,6 +1019,7 @@
     var text = el('span', 'verso-end-text')
     var top = el('span', 'verso-end-label', label)
     if (link.feedTitle) {
+      top.className += ' verso-end-from'
       top.appendChild(makeFeedIcon(link.feedIcon, link.feedTitle))
       top.appendChild(el('span', 'verso-end-feed', link.feedTitle))
     }

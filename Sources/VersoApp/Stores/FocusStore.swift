@@ -25,6 +25,7 @@ final class FocusStore {
 
   static let hintKey = "verso.focusHintCount"
   static let hintTimes = 3
+  static let needArticle = "先打开一篇文章，再进入专注阅读"
   /// 鼠标离窗口顶多近算「移到顶部」；出来以后，离开工具栏（52pt）一点才收
   static let revealZone: CGFloat = 24
   static let keepZone: CGFloat = 60
@@ -36,7 +37,8 @@ final class FocusStore {
   func enter() {
     guard !isActive, let app, app.selection != .notes else { return }
     let reader = app.reader
-    guard reader.article != nil || reader.loadingId != nil else { return app.show("先打开一篇文章，再进入专注阅读") }
+    guard reader.article != nil || reader.loadingId != nil else { return app.show(Self.needArticle) }
+    if app.toast?.message == Self.needArticle { app.dismissToast() }
     // 速览里选中的文章已经在后台打开了，露出正文栏就行
     app.skimMode = false
     isActive = true

@@ -27,6 +27,7 @@ enum SmokeFocus {
     try? await Task.sleep(for: .milliseconds(500))
     await enterAndLeave(app, window, "窄窗口（重新换行）")
     window.setContentSize(NSSize(width: 1280, height: 820))
+    await fullScreen(app, window)
     await neighbors(app)
     await lastArticle(app, window)
     UserDefaults.standard.set(hints, forKey: FocusStore.hintKey)
@@ -78,6 +79,7 @@ enum SmokeFocus {
     let content = window.contentView?.bounds.size ?? .zero
     Smoke.check(web.frame.size == content && web.frame.width > normalWidth, "\(name)：正文铺满窗口 \(web.frame.size)")
     Smoke.check(lights(window) == 0 && !app.focus.barVisible, "\(name)：红绿灯和工具栏收起")
+    if let out = app.env.smokePath { _ = await Smoke.snapshot(app: app, output: out.replacingOccurrences(of: ".png", with: "-\(name.prefix(4)).png")) }
 
     app.focus.exit()
     try? await Task.sleep(for: .milliseconds(1200))
@@ -97,17 +99,46 @@ enum SmokeFocus {
     return table.visibleRect.contains(table.rect(ofRow: table.selectedRow))
   }
 
+  /// 不动用户的鼠标：把「鼠标移动」事件放进自己的队列，由窗口按跟踪区派发（App 不在前台时系统不派发，直接告诉 FocusStore）
+  private static func moveMouse(_ window: NSWindow, fromTop y: CGFloat) async {
+    let at = NSPoint(x: window.frame.width / 2, y: window.frame.height - y)
+    if NSApp.isActive, let e = NSEvent.mouseEvent(
+      with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+    {
+      NSApp.postEvent(e, atStart: false)
+    } else {
+      Log.info("smoke-focus：App 不在前台，没走真实的鼠标跟踪")
+      KeyboardShortcuts.shared.app?.focus.mouseMoved(fromTop: y)
+    }
+    try? await Task.sleep(for: .milliseconds(300))
+  }
+
+  private static func fullScreen(_ app: AppStore, _ window: NSWindow) async {
+    window.toggleFullScreen(nil)
+    await Smoke.waitUntil { window.styleMask.contains(.fullScreen) }
+    try? await Task.sleep(for: .milliseconds(1500))
+    await enterAndLeave(app, window, "系统全屏")
+    Smoke.check(window.styleMask.contains(.fullScreen), "进出专注不影响系统全屏")
+    // 专注着退出系统全屏：红绿灯仍收着
+    app.focus.enter()
+    window.toggleFullScreen(nil)
+    await Smoke.waitUntil { !window.styleMask.contains(.fullScreen) }
+    try? await Task.sleep(for: .milliseconds(1500))
+    Smoke.check(app.focus.isActive && lights(window) == 0 && app.reader.bridge.webView.frame.size == window.contentView?.bounds.size, "专注时退出系统全屏，仍是专注的样子")
+    app.focus.exit()
+    try? await Task.sleep(for: .milliseconds(500))
+  }
+
   private static func toolbar(_ app: AppStore, _ window: NSWindow) async {
     app.focus.enter()
     try? await Task.sleep(for: .milliseconds(700))
     let before = await spot(app)
-    app.focus.mouseMoved(fromTop: 5)
-    try? await Task.sleep(for: .milliseconds(300))
+    await moveMouse(window, fromTop: 5)
     let shown = await spot(app, before.id)
     Smoke.check(app.focus.barVisible && lights(window) == 1, "鼠标到顶部：工具栏和红绿灯出现")
     Smoke.check(shown.fromBottom == before.fromBottom, "工具栏出现时正文不动")
-    app.focus.mouseMoved(fromTop: 300)
-    try? await Task.sleep(for: .milliseconds(300))
+    await moveMouse(window, fromTop: 300)
     Smoke.check(!app.focus.barVisible && lights(window) == 0, "移开后收起")
     await app.articleNotes.open()
     Smoke.check(app.focus.escape() && !app.articleNotes.isOpen && app.focus.isActive, "Esc 先关笔记抽屉")
