@@ -1,0 +1,221 @@
+import Foundation
+import Testing
+import VersoModels
+@testable import VersoBooks
+
+@Suite("EPUB 解析")
+struct EPUBTests {
+  @Test("EPUB 3：分组并进下面的章，小节留在章里，前言单独一章")
+  func nav() throws {
+    let kit = EPUBKit(
+      files: [
+        ("cover.xhtml", "<img src=\"c.png\"/>"),
+        ("copy.xhtml", "<p>版权页文字</p>"),
+        ("p1.xhtml", "<h1>第一部 涨潮</h1>"),
+        ("c1.xhtml", "<h2>潮汐表</h2><p>一一一</p><h3 id=\"s2\">小节</h3><p>二二</p>"),
+        ("c2.xhtml", "<h2>渡口</h2><p>三三</p>"),
+        ("c2b.xhtml", "<p>跨到第二个文件</p>"),
+        ("c3.xhtml", "<h2>盐</h2><p>四</p>"),
+      ],
+      nav: EPUBKit.li("copy.xhtml", "版权") + EPUBKit.li(
+        nil, "第一部 涨潮", EPUBKit.li("c1.xhtml", "潮汐表", EPUBKit.li("c1.xhtml#s2", "小节")) + EPUBKit.li("c2.xhtml", "渡口"))
+        + EPUBKit.li("c3.xhtml", "盐"))
+    let (book, s) = try structure(kit)
+    #expect(s.chapters.map(\.title) == ["版权", "潮汐表", "渡口", "盐"])
+    #expect(s.toc.map(\.title) == ["版权", "第一部 涨潮", "潮汐表", "小节", "渡口", "盐"])
+    #expect(s.toc.map(\.level) == [0, 0, 1, 2, 1, 0])
+    #expect(s.toc.map(\.chapter) == [0, 1, 1, 1, 2, 3])
+    #expect(s.toc.map(\.isPart) == [false, true, false, false, false, false])
+    #expect(s.toc[3].anchor == "3:s2" && s.toc[2].anchor == nil)
+    #expect(s.split == .toc)
+    // 跨文件的一章两个文件都在；字数与内容一致
+    let two = try s.html(2, book)
+    #expect(two.contains("三三") && two.contains("跨到第二个文件") && !two.contains("四"))
+    #expect(s.chapters[2].charCount == 2 + 2 + 7)
+    #expect(try s.html(1, book).contains("data-verso-anchor=\"3:s2\""))
+  }
+
+  @Test("EPUB 2：NCX 多级目录，一个文件里好几章，按锚点切开；标题前的空锚点也切得准")
+  func ncx() throws {
+    let body = "<div class=\"all\"><div id=\"a\"><h2><a id=\"t1\"/>第一章</h2><p>甲甲</p></div><h2><a id=\"t2\"></a>第二章</h2><p>乙<b>乙</b></p><p id=\"t3\">第三章</p><p>丙</p></div>"
+    let (book, s) = try structure(
+      EPUBKit(
+        files: [("all.html", body)],
+        ncx: EPUBKit.point("all.html#t1", "第一章") + EPUBKit.point("all.html#t2", "第二章") + EPUBKit.point("all.html#t3", "第三章")))
+    #expect(s.chapters.map(\.title) == ["第一章", "第二章", "第三章"])
+    let html = try (0..<3).map { try s.html($0, book) }
+    #expect(html[0].contains("<h2>") && html[0].contains("甲甲") && !html[0].contains("第二章"))
+    #expect(html[1].contains("第二章") && html[1].contains("乙<b>乙</b>") && !html[1].contains("第三章"))
+    #expect(html[2].contains("第三章") && html[2].contains("丙"))
+    // 每段都自己配好对
+    for h in html { #expect(h.components(separatedBy: "<div").count == h.components(separatedBy: "</div>").count) }
+    #expect(s.chapters.map(\.charCount) == [5, 5, 4])
+  }
+
+  @Test("同一个文件解析两次，章和位置完全一样")
+  func stable() throws {
+    let kit = EPUBKit(
+      files: [("a.xhtml", "<h1>一</h1><p>x</p>"), ("b.xhtml", "<h1>二</h1><p>y</p>")], nav: EPUBKit.li("a.xhtml", "一") + EPUBKit.li("b.xhtml", "二"))
+    let a = try structure(kit), b = try structure(kit)
+    #expect(a.s.chapters.map(\.source) == b.s.chapters.map(\.source))
+    #expect(try a.s.html(0, a.book) == b.s.html(0, b.book))
+  }
+
+  @Test("没有目录：按文件和标题分；书末注释不算正文")
+  func noToc() throws {
+    let (_, s) = try structure(
+      EPUBKit(
+        files: [("1.xhtml", "<h1>起</h1><p>一</p>"), ("2.xhtml", "<p>接着上一章</p>"), ("3.xhtml", "<h1>承</h1><p>二</p>"), ("n.xhtml", "<h1>注释</h1><p>注</p>")]))
+    #expect(s.split == .files)
+    #expect(s.chapters.map(\.title) == ["起", "承", "注释"])
+    #expect(s.chapters.map(\.linear) == [true, true, false])
+    #expect(s.toc.count == 2)
+  }
+
+  @Test("没有目录也没有标题的一整个大文件：按长度切，不丢字")
+  func hugeSingleFile() throws {
+    let body = (0..<1_000).map { "<p>第\($0)段\(text("字", 60))</p>" }.joined()
+    let (book, s) = try structure(EPUBKit(files: [("a.xhtml", body)]))
+    #expect(s.chapters.count > 3)
+    #expect(s.chapters.reduce(0) { $0 + $1.charCount } == (0..<1_000).reduce(0) { $0 + 62 + String($1).count })
+    let all = try s.chapters.indices.map { try s.html($0, book) }.joined()
+    #expect(all.components(separatedBy: "<p>").count == 1_001)
+  }
+
+  @Test("书内链接：注释号、普通链接、回跳、外链；解析到章和位置；注释内容")
+  func links() throws {
+    let kit = EPUBKit(
+      files: [
+        ("a.xhtml", "<h1>甲</h1><p>正文<sup><a id=\"r1\" href=\"notes.xhtml#n1\">[1]</a></sup>和<a href=\"b.xhtml#k\">看第二章</a><a href=\"https://ok.test/x\">外链</a><a href=\"javascript:alert(1)\">坏</a><a href=\"nope.xhtml\">没有</a><a href=\"https://verso-book.invalid/0#r1\">冒充</a></p>"),
+        ("b.xhtml", "<h1>乙</h1><p>开头</p><p id=\"k\">这里</p>"),
+        ("notes.xhtml", "<h1>注释</h1><p><a id=\"n1\" href=\"a.xhtml#r1\">[1]</a> 大干：退潮。</p>"),
+      ], nav: EPUBKit.li("a.xhtml", "甲") + EPUBKit.li("b.xhtml", "乙"), nonlinear: ["notes.xhtml"])
+    let (book, s) = try structure(kit)
+    let html = try s.html(0, book)
+    #expect(html.contains("href=\"https://verso-book.invalid/2?note#n1\""))
+    #expect(html.contains("href=\"https://verso-book.invalid/1#k\""))
+    #expect(html.contains("href=\"https://ok.test/x\"") && !html.contains("javascript"))
+    #expect(html.contains("<a>没有</a>") && html.contains("<a>冒充</a>"))
+    let sources = try s.chapters.map { try JSONDecoder().decode(EPUBSource.self, from: Data($0.source.utf8)) }
+    let to = try book.resolve(BookLink(file: 1, fragment: "k"), in: sources)
+    #expect(to?.chapter == 1 && to?.anchor == "1:k")
+    #expect(try book.resolve(BookLink(file: 1, fragment: nil), in: sources)?.anchor == nil)
+    #expect(try book.resolve(BookLink(file: 2, fragment: "n1"), in: sources)?.chapter == 2)
+    #expect(try book.resolve(BookLink(file: 99, fragment: "n1"), in: sources) == nil)
+    let note = try #require(try book.footnote(BookLink(file: 2, fragment: "n1", isNote: true), bookId: 9))
+    #expect(note.contains("大干") && note.hasPrefix("<p>"))
+    // 注释里开头的号是回跳，不当注释
+    #expect(try s.html(2, book).contains("https://verso-book.invalid/0#r1"))
+    #expect(BookLink(url: BookLink(file: 3, fragment: "a#b?中", isNote: true).url) == BookLink(file: 3, fragment: "a#b?中", isNote: true))
+  }
+
+  @Test("图片只留书里有的；封面缩好；svg 包着的图也能取")
+  func images() throws {
+    let kit = EPUBKit(
+      files: [("t/a.xhtml", "<h1>甲</h1><img src=\"../i/x%20y.png\" alt=\"图&quot;\"/><img src=\"http://evil.test/a.png\"/><img src=\"data:image/png;base64,AA\"/><img src=\"../../../etc/passwd.png\"/><svg><image xlink:href=\"../i/x%20y.png\"/></svg><img src=\"../content.opf\"/>")],
+      extraManifest: "<item id=\"cv\" href=\"i/c.png\" media-type=\"image/png\" properties=\"cover-image\"/>",
+      extra: [("OEBPS/i/x y.png", tinyPNG), ("OEBPS/i/c.png", tinyPNG)])
+    let (book, s) = try structure(kit)
+    let html = try s.html(0, book)
+    #expect(html.components(separatedBy: "<img src=\"verso-reader://app/book/9/OEBPS/i/x%20y.png\"").count == 3)
+    #expect(html.components(separatedBy: "<img").count == 3 && !html.contains("evil") && !html.contains("passwd"))
+    #expect(s.warnings.contains("有 4 张图片不在书里，不会显示。"))
+    #expect(book.package.coverPath == "OEBPS/i/c.png")
+    #expect(BookParser.thumbnail(tinyPNG) != nil && BookParser.thumbnail(Data("x".utf8)) == nil)
+    let u = BookImageURL.parse("verso-reader://app/book/9/OEBPS/i/x%20y.png")
+    #expect(u?.bookId == 9 && u?.path == "OEBPS/i/x y.png")
+  }
+
+  // MARK: - 坏书和恶意的书
+
+  func message(_ data: Data) -> String {
+    do throws(VersoError) {
+      var b = EPUBStructureBuilder(try EPUBBook(data))
+      _ = try b.build()
+      return "可以导入"
+    } catch { return error.message }
+  }
+  static let encrypted = "<encryption><EncryptedData><EncryptionMethod Algorithm=\"%@\"/><CipherData><CipherReference URI=\"OEBPS/x\"/></CipherData></EncryptedData></encryption>"
+
+  @Test("DRM 说清楚；只混淆字体的照常导入")
+  func drm() {
+    var kit = EPUBKit(files: [("a.xhtml", "<p>字</p>")])
+    kit.extra = [("META-INF/encryption.xml", Data(String(format: Self.encrypted, "http://www.w3.org/2001/04/xmlenc#aes128-cbc").utf8))]
+    #expect(message(kit.data()) == "有 DRM 保护，无法导入。请换成没有保护的文件。")
+    kit.extra = [("META-INF/encryption.xml", Data(String(format: Self.encrypted, "http://www.idpf.org/2008/embedding").utf8))]
+    #expect(message(kit.data()) == "可以导入")
+    var z = ZipWriter()
+    z.add("META-INF/container.xml", "x", .init(encrypted: true))
+    #expect(message(z.finish()).contains("DRM"))
+  }
+
+  @Test("损坏、截断、空书、不是 EPUB")
+  func broken() {
+    let good = EPUBKit(files: [("a.xhtml", "<p>\(text("字", 500))</p>")]).data()
+    #expect(message(Data("not a zip".utf8)).contains("已损坏"))
+    #expect(message(good.prefix(good.count / 2)).contains("已损坏"))
+    var z = ZipWriter()
+    z.add("hello.txt", "hi")
+    #expect(message(z.finish()) == "不是有效的 EPUB 文件，可能已损坏。")
+    #expect(message(EPUBKit(files: [("a.xhtml", "<p> </p>"), ("b.xhtml", "")]).data()) == "这本书是空的，没有可以读的内容。")
+    var bad = EPUBKit(files: []).zip()
+    bad.add("OEBPS/a.xhtml", "x", .init(badCRC: true))
+    #expect((try? ZipArchive(bad.finish()).read("OEBPS/a.xhtml", limit: 100)) == nil)
+  }
+
+  @Test("解压炸弹：谎报大小、超过上限、条目太多都停下")
+  func bombs() throws {
+    let big = Data(count: 4 << 20)
+    var z = ZipWriter()
+    z.add("lie", big, .init(claimedSize: 10))
+    z.add("big", big)
+    let zip = try ZipArchive(z.finish())
+    #expect(throws: VersoError.self) { try zip.read("lie", limit: 100) }
+    #expect(throws: VersoError.self) { try zip.read("big", limit: 1 << 20) }
+    #expect(message(z.finish(claimedCount: 30_000)) == "文件里的条目太多，无法导入。")
+    #expect(ZipArchive.inflate(Data([1, 2, 3]), limit: 10) == nil)
+  }
+
+  @Test("路径穿越的条目不进清单，也取不到")
+  func traversal() throws {
+    var z = ZipWriter()
+    for n in ["../evil.png", "/etc/x.png", "a/../../b.png", "a\\b.png", "ok/a.png", "ok/./b.png"] { z.add(n, "x") }
+    #expect(try Set(ZipArchive(z.finish()).entries.keys) == ["ok/a.png"])
+    #expect(BookPath.resolve("../../x", from: "a/b.html") == nil)
+    #expect(BookPath.resolve("%2e%2e/%2e%2e/x", from: "a/b.html") == nil)
+    #expect(BookPath.resolve("//evil.test/x.png", from: "a/b.html") == nil)
+    #expect(BookPath.resolve("../c.png", from: "a/b.html")?.path == "c.png")
+  }
+
+  @Test("外部实体、实体膨胀：DTD 整个跳过，不展开也不读文件")
+  func entities() throws {
+    let dtd = "<!DOCTYPE x [<!ENTITY a \"aaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;\"><!ENTITY f SYSTEM \"file:///etc/passwd\">]>"
+    let t = MarkupTree(Data("\(dtd)<x><title>&f;&b;&amp;&#20013;</title></x>".utf8))
+    #expect(t.text(t.first("title")!) == "&f;&b;&中")
+  }
+
+  @Test("脚本、样式、事件属性、内嵌页都不写出去；假的内部属性也不行")
+  func hostileMarkup() throws {
+    let body = """
+      <h1 class="x" style="c" onclick="p()" data-block-id="b0" data-verso-for="b1">标题</h1><script>if (a < b) { "</p>" }</script><style>p{}</style>
+      <iframe src="https://evil.test"><p>里面</p></iframe><object data="x"><p>里面</p></object><form action="https://evil.test"><input/></form>
+      <video poster="https://evil.test/p.png" src="x"/><p background="https://evil.test/b.png">正文&lt;script&gt;alert(1)&lt;/script&gt;</p><link rel="stylesheet" href="https://evil.test/s.css"/><base href="https://evil.test/"/>
+      """
+    let (book, s) = try structure(EPUBKit(files: [("a.xhtml", body)]))
+    let html = try s.html(0, book)
+    for bad in ["<script", "style", "onclick", "class", "data-block-id", "data-verso-for", "iframe", "object", "form", "input", "video", "evil", "里面", "<link", "<base"] {
+      #expect(!html.contains(bad), "\(bad)")
+    }
+    #expect(html.contains("<h1>标题</h1>") && html.contains("&lt;script&gt;"))
+  }
+
+  @Test("嵌套几万层、标签不配对：不崩溃，输出的层数有上限")
+  func deepNesting() throws {
+    let (book, s) = try structure(EPUBKit(files: [("a.xhtml", text("<div>", 30_000) + "字" + text("</i>", 100) + text("<p>", 2_000) + "尾")]))
+    let html = try s.html(0, book)
+    #expect(html.contains("字") && html.contains("尾"))
+    #expect(html.components(separatedBy: "<div>").count <= 101)
+    let deep = MarkupTree(Data((text("<a>", 50_000) + "x").utf8))
+    #expect(deep.nodes.count == 50_001)
+  }
+}

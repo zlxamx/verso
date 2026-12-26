@@ -47,6 +47,9 @@ targets:
         product: VersoFeeds
       - package: Verso
         product: VersoTranslation
+      # 手机端还没有书；链上它是为了保证这个模块一直能为 iOS 编译
+      - package: Verso
+        product: VersoBooks
     settings:
       base:
         PRODUCT_NAME: VersoPhone
