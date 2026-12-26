@@ -76,8 +76,10 @@ struct ArticleRowModel: Identifiable, Equatable {
   let isStarred: Bool
   /// 「已翻译」/「部分已译」/ nil
   let badge: String?
-  /// 缩略图（播客用封面）
+  /// 缩略图（播客用封面）；关掉「显示文章缩略图」时为 nil
   let thumbnailURL: URL?
+  /// 「读到 40%」；没停在 10%–85% 时为 nil
+  let progressText: String?
 }
 
 /// 底部提示条（全部已读 + 撤销等）

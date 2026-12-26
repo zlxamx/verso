@@ -15,6 +15,7 @@ final class AppEnvironment {
   let usage: LiveUsageService?
   /// 笔记与卡片库（N1-01）；界面在 N1-03 / N1-04 接入
   let notes: LiveNoteService?
+  let positions: LiveReadingProgressService?
   let events = LocalEventBus()
   /// 阅读页切段专用（刷新用 FeedsKit 里另一个 DOMWorker，避免刷新时阻塞打开文章）
   let readerWorker: DOMWorker?
@@ -43,6 +44,7 @@ final class AppEnvironment {
     }
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
+    positions = db.map { LiveReadingProgressService($0) }
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
       kit = FeedsKit(db: db, http: URLSessionHTTPClient(), worker: refreshWorker, events: events)

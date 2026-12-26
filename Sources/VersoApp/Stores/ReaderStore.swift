@@ -117,6 +117,19 @@ final class ReaderStore {
   /// 从笔记库跳回原文：这篇文章打开、高亮画好后滚到这条摘录
   @ObservationIgnored private var pendingReveal: (articleId: Int64, excerptId: Int64)?
 
+  // MARK: 文末导航、阅读位置
+
+  private let positions: (any ReadingProgressService)?
+  /// 网页上现在画着的上一篇 / 下一篇
+  @ObservationIgnored private var shownNav: ReaderBridge.Nav?
+  /// 存、清阅读位置排成一队：先存后清不会颠倒，重新打开前等它写完
+  @ObservationIgnored private var positionTask: Task<Void, Never>?
+  @ObservationIgnored private var positionSaves = 0
+  /// 滚动过，网页还没报来停在哪（停下 400ms 后才报）
+  @ObservationIgnored private var positionPending = false
+  /// 退出前要不要等
+  var hasUnsavedPosition: Bool { positionPending || positionSaves > 0 }
+
   struct HighlightClick: Equatable {
     var excerptId: Int64
     var rect: ReaderBridge.Rect
@@ -124,11 +137,12 @@ final class ReaderStore {
 
   init(
     articles: (any ArticleService)?, translation: (any TranslationService)?,
-    blockHashes: ((Int64) async -> [String: String]?)? = nil
+    blockHashes: ((Int64) async -> [String: String]?)? = nil, positions: (any ReadingProgressService)? = nil
   ) {
     self.articles = articles
     self.translation = translation
     self.blockHashes = blockHashes
+    self.positions = positions
   }
 
   var feed: Feed? { article.flatMap { app?.feedsById[$0.item.feedId] } }
@@ -193,6 +207,7 @@ final class ReaderStore {
       var a = try await articles.get(id)
       let v = try await translation.view(id)
       let hashes = await blockHashes?(id) ?? [:]
+      let progress = await savedProgress(id)
       let segMs = millis(since: t0)
       guard !Task.isCancelled else { return }
       if markRead, !a.item.isRead {
@@ -205,17 +220,21 @@ final class ReaderStore {
         banner = nil
       }
       apply(view: v)
+      let nav = app?.list.nav(for: id)
       let payload = ReaderBridge.LoadPayload(
         articleId: a.id, segmentedHtml: v.segmentedHtml, blocks: v.blocks, running: v.status == .running, mode: mode.rawValue,
-        lang: v.counts.total > 0 ? "en" : "zh", header: header(for: a, titleZh: v.titleZh))
+        lang: v.counts.total > 0 ? "en" : "zh", header: header(for: a, titleZh: v.titleZh), nav: nav, blockHashes: hashes,
+        restore: progress.map(ReaderBridge.Restore.init), reload: !markRead)
       // 网页内容要换了：先作废旧的高亮、选区、点高亮状态，并换上新正文的段落 hash
       beginNewContent()
       blockHashMap = BlockHashMap(hashes)
       shownHtml = v.segmentedHtml
+      shownNav = nav
       await bridge.loadArticle(payload)
       guard !Task.isCancelled else { return }
       article = a
       loadingId = nil
+      navChanged()
       lastOpenMs = millis(since: t0)
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
@@ -625,6 +644,63 @@ final class ReaderStore {
     }
   }
 
+  // MARK: - 文末的上一篇 / 下一篇
+
+  /// 列表的内容、顺序或范围变了：和网页上画着的不同才更新
+  func navChanged() {
+    guard let id = article?.id, loadingId == nil else { return }
+    let nav = app?.list.nav(for: id)
+    guard nav != shownNav else { return }
+    shownNav = nav
+    Task { await bridge.setNav(nav) }
+  }
+
+  // MARK: - 阅读位置
+
+  private func savedProgress(_ id: Int64) async -> ReadingProgress? {
+    await positionTask?.value
+    return try? await positions?.progress([id])[id]
+  }
+
+  /// 读到末尾、滚回开头就清掉，其余存下来
+  static func progress(from p: ReaderBridge.Position) -> ReadingProgress? {
+    p.end || p.percent < 1 ? nil : ReadingProgress(percent: p.percent, blockHash: p.blockHash, blockOffset: p.blockOffset)
+  }
+
+  /// 手动标为已读：清掉位置。正开着这篇时，刚滚动完还没报的位置也作废
+  func clearPosition(_ id: Int64) {
+    setPosition(id, nil) { [weak self] in
+      guard let self, let madeBridge, article?.id == id else { return }
+      _ = await madeBridge.takePosition()
+      positionPending = false
+    }
+  }
+
+  /// 存（nil = 清掉）并更新列表里的「读到 40%」。失败不打扰用户
+  private func setPosition(_ id: Int64, _ progress: ReadingProgress?, first: (() async -> Void)? = nil) {
+    guard let positions else { return }
+    positionSaves += 1
+    let previous = positionTask
+    positionTask = Task {
+      await first?()
+      await previous?.value
+      do throws(VersoError) {
+        if let progress { try await positions.saveProgress(id, progress) } else { try await positions.clearProgress(id) }
+        app?.list.progressChanged(id, progress)
+      } catch {
+        Log.error("保存阅读位置失败：\(error.detail ?? error.message)")
+      }
+      positionSaves -= 1
+    }
+  }
+
+  /// 退出前、正文栏拆掉前：刚滚动完还没报的位置也取来存好
+  func flushPosition() async {
+    if positionPending, let p = await madeBridge?.takePosition() { setPosition(p.articleId, Self.progress(from: p)) }
+    positionPending = false
+    await positionTask?.value
+  }
+
   func scrollPage(up: Bool) {
     Task { await bridge.scrollPage(up: up) }
   }
@@ -655,7 +731,15 @@ final class ReaderStore {
       if let url = audioURL { NSWorkspace.shared.open(url) }
     case .scrollProgress(let sticky, let percent):
       if headerSticky != sticky { headerSticky = sticky }
-      if scrollPercent != percent { scrollPercent = percent }
+      if scrollPercent != percent {
+        scrollPercent = percent
+        positionPending = article != nil
+      }
+    case .readingPosition(let p):
+      positionPending = false
+      setPosition(p.articleId, Self.progress(from: p))
+    case .openNeighbor(let articleId, let targetId):
+      if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
     case .retryBlock(let id):
       retryBlock(id)
     case .selectionChanged(let sel):

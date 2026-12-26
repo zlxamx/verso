@@ -11,13 +11,23 @@ final class ArticleListStore {
   weak var app: AppStore?
   private let articles: (any ArticleService)?
   private let translation: (any TranslationService)?
+  private let positions: (any ReadingProgressService)?
 
   private(set) var items: [ArticleListItem] = []
-  private(set) var rows: [ArticleRowModel] = []
+  private(set) var rows: [ArticleRowModel] = [] {
+    didSet { app?.reader.navChanged() }
+  }
   private(set) var selectedId: Int64?
   private(set) var loading = false
   private(set) var loadedOnce = false
   private(set) var error: String?
+  /// items 是哪个范围的；换范围后新的一页取到之前，仍是上一个范围
+  @ObservationIgnored private var loadedScope: Scope?
+  /// 停在哪了（列表里已加载的文章）
+  @ObservationIgnored private var progress: [Int64: ReadingProgress] = [:]
+  /// 从头加载途中改的已读、阅读位置：查询可能早于写库，取到后补上
+  @ObservationIgnored private var readWhileLoading: [Int64: Bool] = [:]
+  @ObservationIgnored private var progressWhileLoading: [Int64: ReadingProgress?] = [:]
   /// 每次从头加载（换范围、换筛选）加一，列表据此滚回顶部
   private(set) var generation = 0
   /// 最近一次换范围的耗时（S2-07 / S2-16 记录）
@@ -45,9 +55,10 @@ final class ArticleListStore {
   @ObservationIgnored private var revealWaiting: Set<Int64> = []
   @ObservationIgnored private var revealBuffer: [Int64: String] = [:]
 
-  init(articles: (any ArticleService)?, translation: (any TranslationService)?) {
+  init(articles: (any ArticleService)?, translation: (any TranslationService)?, positions: (any ReadingProgressService)? = nil) {
     self.articles = articles
     self.translation = translation
+    self.positions = positions
   }
 
   private var query: ListQuery? {
@@ -67,6 +78,8 @@ final class ArticleListStore {
     let seq = requestSeq
     let t0 = ContinuousClock.now
     reloadStartedAt = t0
+    readWhileLoading = [:]
+    progressWhileLoading = [:]
     loading = true
     // immediate（macOS 26+）：在当前调用里就发出查询，不等 SwiftUI 先把侧栏、标题这一轮更新画完
     if #available(macOS 26, *) {
@@ -79,9 +92,14 @@ final class ArticleListStore {
   private func runReload(articles: any ArticleService, query q: ListQuery, seq: Int, startedAt t0: ContinuousClock.Instant) async {
     do throws(VersoError) {
       let page = try await articles.list(q)
+      let read = await fetchProgress(page.items)
       let queryMs = millis(since: t0)
       guard seq == requestSeq else { return }
+      progress = read
+      for (id, p) in progressWhileLoading { progress[id] = p }
+      loadedScope = q.scope
       items = page.items
+      for i in items.indices { if let r = readWhileLoading[items[i].id] { items[i].isRead = r } }
       nextCursor = page.nextCursor
       error = nil
       generation += 1
@@ -105,14 +123,22 @@ final class ArticleListStore {
     loading = true
     Task {
       defer { if seq == requestSeq { loading = false } }
-      guard let page = try? await articles.list(q), seq == requestSeq else { return }
+      guard let page = try? await articles.list(q) else { return }
+      let read = await fetchProgress(page.items)
+      guard seq == requestSeq else { return }
       let known = Set(items.map(\.id))
       let fresh = page.items.filter { !known.contains($0.id) }
+      progress.merge(read) { old, _ in old }
       items += fresh
       rows += fresh.map(makeRow)
       nextCursor = page.nextCursor
       if titlesActive && titlesTask == nil { startTitleQueue() }
     }
+  }
+
+  private func fetchProgress(_ items: [ArticleListItem]) async -> [Int64: ReadingProgress] {
+    guard let positions, !items.isEmpty else { return [:] }
+    return (try? await positions.progress(items.map(\.id))) ?? [:]
   }
 
   /// 刷新完成后：重新取第一页，插入新文章并同步已有文章被 RSS 升级后的摘要/封面，已有的已读与星标状态原样保留
@@ -181,7 +207,13 @@ final class ArticleListStore {
       timeText: TimeText.relative(it.publishedAt), fullDateText: TimeText.fullDate(it.publishedAt),
       isRead: it.isRead, isStarred: it.isStarred,
       badge: it.translationState == .done ? "已翻译" : it.translationState == .partial ? "部分已译" : nil,
-      thumbnailURL: (it.audio != nil ? it.audio?.coverUrl ?? it.imageUrl : it.imageUrl).flatMap(URL.init(string:)))
+      thumbnailURL: Self.thumbnail(it, show: app?.settings.showThumbnails ?? true),
+      progressText: progress[it.id]?.shownPercent.map { "读到 \($0)%" })
+  }
+
+  /// 播客用封面，没有封面才用文章配图
+  static func thumbnail(_ it: ArticleListItem, show: Bool) -> URL? {
+    show ? (it.audio?.coverUrl ?? it.imageUrl).flatMap(URL.init(string:)) : nil
   }
 
   static func isUntitled(_ title: String) -> Bool {
@@ -190,6 +222,26 @@ final class ArticleListStore {
   }
 
   func item(_ id: Int64) -> ArticleListItem? { items.first { $0.id == id } }
+
+  /// 文末的上一篇 / 下一篇：只有单个源的列表才有，顺序就是列表的顺序（下一篇 = 下一行，更早的一篇）
+  func nav(for id: Int64) -> ReaderBridge.Nav? {
+    // 刚换范围、手里还是上一个范围的文章时没有
+    guard case .feed? = app?.selection, loadedScope == app?.selection.scope, let i = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    func link(_ i: Int) -> ReaderBridge.Nav.Link? {
+      rows.indices.contains(i) ? .init(id: rows[i].id, title: rows[i].primaryTitle, time: rows[i].timeText) : nil
+    }
+    let nav = ReaderBridge.Nav(prev: link(i - 1), next: link(i + 1))
+    return nav.prev == nil && nav.next == nil ? nil : nav
+  }
+
+  /// 阅读位置变了（nil = 清掉）：更新行里的「读到 40%」
+  func progressChanged(_ id: Int64, _ p: ReadingProgress?) {
+    if loading { progressWhileLoading[id] = .some(p) }
+    progress[id] = p
+    guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+    let row = makeRow(items[i])
+    if rows[i] != row { rows[i] = row }
+  }
 
   // MARK: - 翻译
 
@@ -374,6 +426,7 @@ final class ArticleListStore {
   // MARK: - 已读 / 星标（就地修改，不从列表里移除）
 
   func patch(_ id: Int64, read: Bool? = nil, starred: Bool? = nil) {
+    if loading, let read { readWhileLoading[id] = read }
     if let i = items.firstIndex(where: { $0.id == id }) {
       if let read { items[i].isRead = read }
       if let starred { items[i].isStarred = starred }
@@ -401,6 +454,7 @@ final class ArticleListStore {
 
   func toggleRead(_ id: Int64) {
     guard let it = item(id) ?? app?.reader.article?.item else { return }
+    if !it.isRead { app?.reader.clearPosition(id) }
     setRead(id, !it.isRead)
   }
 

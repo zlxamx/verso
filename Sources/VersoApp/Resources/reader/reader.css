@@ -1297,6 +1297,93 @@ mark.verso-hl.verso-hl-pulse {
   }
 }
 
+/* ---------- 文末的上一篇 / 下一篇（Mac 端在单个源的列表里读时才有） ---------- */
+#verso-end {
+  margin-top: 50px;
+  padding-top: 22px;
+  border-top: 1px solid var(--color-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  font-family: var(--font-sans);
+  color: var(--color-heading);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#verso-end[hidden] {
+  display: none;
+}
+
+#verso-end button {
+  border: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.verso-end-label {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-muted);
+}
+
+.verso-end-prev {
+  min-width: 0;
+  max-width: 42%;
+  padding: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-muted);
+}
+
+.verso-end-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.verso-end-prev:hover {
+  color: var(--color-heading);
+}
+
+.verso-end-next {
+  min-width: 0;
+  max-width: 62%;
+  margin-left: auto;
+  padding: 14px 18px 14px 22px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 12px;
+  background: var(--color-sel);
+  color: var(--color-heading);
+}
+
+.verso-end-next:hover {
+  background: color-mix(in srgb, var(--color-sel) 84%, var(--color-heading) 8%);
+}
+
+.verso-end-text {
+  min-width: 0;
+}
+
+.verso-end-next .verso-end-title {
+  margin: 2px 0;
+  font: 600 18px/26px var(--font-display);
+}
+
+.verso-end-arrow {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--color-muted);
+}
+
 /* ---------- 导出 PDF 与打印 ---------- */
 :root.verso-print {
   color-scheme: light;
@@ -1309,6 +1396,7 @@ mark.verso-hl.verso-hl-pulse {
 .verso-print .verso-audio-card,
 .verso-print #verso-scrollbar,
 .verso-print #verso-toc,
+.verso-print #verso-end,
 .verso-print .verso-article iframe,
 .verso-print .verso-article video,
 .verso-print .verso-article audio {

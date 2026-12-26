@@ -32,6 +32,47 @@ final class ReaderBridge: NSObject {
     case highlightClicked(excerptId: Int64, rect: Rect)
     /// N6-03：在已有高亮上右键（JS 已拦下 WebKit 的菜单）：point 是右键处（视口 CSS 像素），rect 同 highlightClicked
     case highlightContextMenu(excerptId: Int64, point: CGPoint, rect: Rect)
+    /// 滚动停下、换文章前：读到哪了
+    case readingPosition(Position)
+    /// 点了文末的上一篇 / 下一篇
+    case openNeighbor(articleId: Int64, targetId: Int64)
+  }
+
+  // MARK: - 文末的上一篇 / 下一篇
+
+  struct Nav: Encodable, Equatable {
+    struct Link: Encodable, Equatable {
+      var id: Int64
+      var title: String
+      /// 「3 天前」
+      var time: String
+    }
+    /// 没有就不显示那一侧
+    var prev: Link?
+    var next: Link?
+  }
+
+  // MARK: - 阅读位置
+
+  struct Position: Codable, Equatable {
+    var articleId: Int64
+    /// 正文末尾已经露出来
+    var end: Bool
+    var percent: Double
+    var blockHash: String?
+    var blockOffset: Double
+  }
+
+  /// 打开文章时要回到的位置
+  struct Restore: Encodable {
+    var percent: Double
+    var blockHash: String?
+    var blockOffset: Double
+    init(_ p: ReadingProgress) {
+      percent = p.percent
+      blockHash = p.blockHash
+      blockOffset = p.blockOffset
+    }
   }
 
   // MARK: - 摘录（N1-02，设计方案 §3.1 / §3.3）
@@ -146,6 +187,14 @@ final class ReaderBridge: NSObject {
     var mode: String
     var lang: String
     var header: Header?
+    /// 文末的上一篇 / 下一篇；nil = 没有
+    var nav: Nav?
+    /// 记录阅读位置，配 blockHashes（段落 id → 内容 hash）
+    var track = true
+    var blockHashes: [String: String]
+    var restore: Restore?
+    /// 同一篇换了正文，停在原来读到的地方
+    var reload: Bool
   }
 
   struct Appearance: Encodable, Equatable {
@@ -184,6 +233,14 @@ final class ReaderBridge: NSObject {
   }
 
   func scrollPage(up: Bool) async { await call("VersoReader.scrollPage(d)", ["d": up ? "up" : "down"]) }
+
+  func setNav(_ nav: Nav?) async { await call("VersoReader.setNav(JSON.parse(n))", ["n": Self.json(nav)]) }
+
+  /// 还没上报的阅读位置（退出 App 前取）
+  func takePosition() async -> Position? {
+    guard isReady, let msg = await call("return VersoReader.takePosition()") as? [String: Any] else { return nil }
+    return Self.decodeMessage(msg, as: Position.self)
+  }
 
   func setPrintMode(_ on: Bool) async { await call("return VersoReader.setPrintMode(o)", ["o": on]) }
 
@@ -244,6 +301,12 @@ final class ReaderBridge: NSObject {
       onMessage?(.scrollProgress(sticky: sticky, percent: pct))
     case "selectionChanged":
       if let sel = Self.decodeMessage(msg, as: Selection.self) { onMessage?(.selectionChanged(sel)) }
+    case "readingPosition":
+      if let p = Self.decodeMessage(msg, as: Position.self) { onMessage?(.readingPosition(p)) }
+    case "openNeighbor":
+      if let id = (msg["articleId"] as? NSNumber)?.int64Value, let target = (msg["targetId"] as? NSNumber)?.int64Value {
+        onMessage?(.openNeighbor(articleId: id, targetId: target))
+      }
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":

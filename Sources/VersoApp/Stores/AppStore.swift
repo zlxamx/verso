@@ -79,11 +79,11 @@ final class AppStore {
 
   init(env: AppEnvironment) {
     self.env = env
-    list = ArticleListStore(articles: env.kit?.articles, translation: env.translation)
+    list = ArticleListStore(articles: env.kit?.articles, translation: env.translation, positions: env.positions)
     let coordinator = env.translation
     reader = ReaderStore(
       articles: env.kit?.articles, translation: coordinator,
-      blockHashes: coordinator.map { t in { id in try? await t.blockHashes(id) } })
+      blockHashes: coordinator.map { t in { id in try? await t.blockHashes(id) } }, positions: env.positions)
     scheduler = env.kit.map { kit in RefreshScheduler { _ = await kit.feeds.refresh(.all) } }
     notes = NotesStore(service: env.notes)
     readerNotes = ReaderNotesStore(service: env.notes)
@@ -158,7 +158,7 @@ final class AppStore {
     let old = settings
     settings = s
     Appearance.apply(theme: s.theme)
-    if old.listTitleMode != s.listTitleMode { list.feedsChanged(feedsById) }
+    if old.listTitleMode != s.listTitleMode || old.showThumbnails != s.showThumbnails { list.feedsChanged(feedsById) }
     if !old.autoTranslateTitles, s.autoTranslateTitles { list.requestTitles() }
     reader.applyAppearance(s)
     DockBadge.update(unread: counts.unread, enabled: s.showDockBadge)
@@ -201,7 +201,10 @@ final class AppStore {
       notes.leavePageDiscardingBlankUpgrade()
       Task { await notes.flushCardEdits() }
     }
+    // 正文栏马上拆掉，网页不一定还能按时报位置：现在就取来存
+    if item == .notes { Task { await reader.flushPosition() } }
     selection = item
+    reader.navChanged()
     if item == .notes {
       notes.activate()
     } else {
@@ -235,7 +238,7 @@ final class AppStore {
   }
 
   func toggleSkim() {
-    if skimMode { list.select(nil) }
+    if skimMode { list.select(nil) } else { Task { await reader.flushPosition() } }
     skimMode.toggle()
     list.syncTitlesForSkim(skimMode)
   }

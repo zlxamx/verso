@@ -118,6 +118,19 @@
   var selScrollTimer = 0
   var selScrolling = false
   var selReported = false
+  // 文末导航和阅读位置：loadArticle 带了 nav / track 才有，手机端不带，行为不变
+  var nav = null
+  var endNav = null // 正文后面的 <nav>，第一次用到时建
+  var posOn = false
+  var posHashes = {} // blockId -> 段落内容 hash
+  var posBaseY = 0 // 上次上报（或程序滚动）停在哪；离它不远就是没动过
+  var posDone = false // 这次打开已经读到末尾，不再上报
+  var posTimer = 0
+  var posTarget = null // 刚恢复的位置：图片、译文撑开正文时跟着修正，用户一动手就作废
+  var posTargetTimer = 0
+  var posHeight = 0 // 上次看到的正文高度
+  var posReported = false // 这次打开滚动过、报过
+  var posObserver = null
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -852,7 +865,8 @@
 
   function reportScrollProgress(force) {
     var y = window.scrollY || document.documentElement.scrollTop || 0
-    var max = (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
+    // 有文末导航时百分比只算正文，不把导航卡片算进去
+    var max = nav ? contentMax() : (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
     var sticky = y > 88
     var pct = max > 4 ? Math.min(100, Math.max(0, Math.round((y / max) * 100))) : 100
     if (force || sticky !== lastSticky || pct !== lastPct) {
@@ -962,6 +976,177 @@
       header.appendChild(box)
     }
   }
+
+  // ---------- 文末导航（在正文容器外面，不参与切段、划线和字数；打印和导出时隐藏） ----------
+
+  function navLink(cls, label, link) {
+    var b = el('button', cls)
+    b.type = 'button'
+    b.setAttribute('data-verso-nav', String(link.id))
+    var text = el('span', 'verso-end-text')
+    text.appendChild(el('span', 'verso-end-label', label))
+    text.appendChild(el('span', 'verso-end-title', link.title))
+    if (link.time) text.appendChild(el('span', 'verso-end-label', link.time))
+    b.appendChild(text)
+    return b
+  }
+
+  function setNav(n) {
+    if (!n && !nav) return
+    nav = n || null
+    if (!endNav) {
+      endNav = el('nav')
+      endNav.id = 'verso-end'
+      endNav.setAttribute('aria-label', '上一篇和下一篇')
+      endNav.setAttribute('data-print', 'hide')
+      root.parentNode.appendChild(endNav)
+    }
+    endNav.textContent = ''
+    endNav.hidden = !nav
+    if (nav && nav.prev) endNav.appendChild(navLink('verso-end-prev', '上一篇', nav.prev))
+    if (nav && nav.next) {
+      var next = navLink('verso-end-next', '下一篇', nav.next)
+      next.appendChild(makeSvg([['path', { d: 'm9 6 6 6-6 6' }]], 'verso-end-arrow'))
+      endNav.appendChild(next)
+    }
+    updateScrollbar()
+  }
+
+  // ---------- 阅读位置 ----------
+
+  var POS_IDLE_MS = 400
+  var POS_SETTLE_MS = 3000
+  var POS_MOVED_PX = 4
+  var POS_END_PX = 24
+  var POS_GAP_PX = 40
+
+  function scrollTop() {
+    return window.scrollY || document.documentElement.scrollTop || 0
+  }
+  /** 滚到多少时正文末尾露出来；不超过 0 = 一屏就放得下 */
+  function contentMax() {
+    return root.getBoundingClientRect().bottom + scrollTop() - (window.innerHeight || 0)
+  }
+
+  function bodyHeight() {
+    return root.getBoundingClientRect().height
+  }
+  function positionMoved() {
+    // 导出 PDF 时临时换了排版，不算
+    if (!posOn || posDone || posTarget || document.documentElement.classList.contains('verso-print')) return false
+    // 报过以后正文又被撑开：滚动距离没变，眼前的内容变了
+    return Math.abs(scrollTop() - posBaseY) > POS_MOVED_PX || (posReported && scrollTop() > POS_MOVED_PX && bodyHeight() !== posHeight)
+  }
+
+  /** 屏幕顶部是哪一段的哪个位置，外加百分比 */
+  function currentPosition() {
+    var max = contentMax()
+    var y = scrollTop()
+    var out = { percent: max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100, blockHash: null, blockOffset: 0 }
+    var els = root.querySelectorAll('[data-block-id]')
+    var prev = null
+    for (var i = 0; i < els.length; i++) {
+      var id = els[i].getAttribute('data-block-id')
+      var rep = representative(id)
+      if (!rep) continue
+      var r = rep.getBoundingClientRect()
+      if (r.bottom <= 0) {
+        prev = id
+        continue
+      }
+      // 屏幕顶上是两段之间的图或空隙：记成上一段的末尾，恢复时宁可往回一点，也不把图跳过去
+      if (r.top > POS_GAP_PX && prev) {
+        out.blockHash = posHashes[prev] || null
+        out.blockOffset = 1
+      } else if (r.top <= POS_GAP_PX) {
+        out.blockHash = posHashes[id] || null
+        out.blockOffset = r.height > 0 ? Math.min(1, Math.max(0, -r.top / r.height)) : 0
+      }
+      return out
+    }
+    return out
+  }
+
+  /** 有值得存的新位置就返回消息；没动过、放得下一屏、已读完返回 null */
+  function takePosition() {
+    clearTimeout(posTimer)
+    posTimer = 0
+    if (!positionMoved() || (window.innerHeight || 0) < 100) return null
+    var max = contentMax()
+    if (max <= POS_MOVED_PX) return null
+    var p = currentPosition()
+    posBaseY = scrollTop()
+    posHeight = bodyHeight()
+    posReported = true
+    posDone = posBaseY >= max - POS_END_PX
+    return { type: 'readingPosition', articleId: articleId, end: posDone, percent: p.percent, blockHash: p.blockHash, blockOffset: p.blockOffset }
+  }
+  function reportPosition() {
+    var msg = takePosition()
+    if (msg) post(msg)
+  }
+  function schedulePosition() {
+    if (!posOn || posDone) return
+    clearTimeout(posTimer)
+    posTimer = setTimeout(reportPosition, POS_IDLE_MS)
+  }
+
+  /** 先按段落内容找（同样内容的有几段时取离百分比最近的），找不到再按百分比；重载正文时退回原来的滚动距离 */
+  function targetTop(t) {
+    var max = Math.max(0, contentMax())
+    var guess = (Math.min(100, Math.max(0, t.percent || 0)) / 100) * max
+    var best = null
+    if (t.blockHash) {
+      var els = root.querySelectorAll('[data-block-id]')
+      for (var i = 0; i < els.length; i++) {
+        var id = els[i].getAttribute('data-block-id')
+        if (posHashes[id] !== t.blockHash) continue
+        var rep = representative(id)
+        if (!rep) continue
+        var r = rep.getBoundingClientRect()
+        var y = r.top + scrollTop() + r.height * (t.blockOffset || 0)
+        if (best === null || Math.abs(y - guess) < Math.abs(best - guess)) best = y
+      }
+    }
+    if (best === null) best = t.keepY != null ? t.keepY : guess
+    return Math.max(0, Math.round(best))
+  }
+  function applyTarget() {
+    posHeight = bodyHeight()
+    window.scrollTo(0, targetTop(posTarget))
+    posBaseY = scrollTop()
+  }
+  function endRestore() {
+    if (!posTarget) return
+    // 正文换过：百分比变了，按新正文重新报一次
+    var changed = posTarget.keepY != null
+    posTarget = null
+    clearTimeout(posTargetTimer)
+    posBaseY = changed ? -Infinity : scrollTop()
+    if (changed) schedulePosition()
+  }
+  function beginRestore(t) {
+    posTarget = t
+    applyTarget()
+    posTargetTimer = setTimeout(function () {
+      endRestore()
+      // 窗口变大、字号变小后，停在原处时末尾已经露出来（甚至一屏就放得下）：算读完，免得「读到 80%」一直留着
+      if (posDone || (window.innerHeight || 0) < 100 || scrollTop() < contentMax() - POS_END_PX) return
+      posDone = true
+      post({ type: 'readingPosition', articleId: articleId, end: true, percent: 100, blockHash: null, blockOffset: 0 })
+    }, POS_SETTLE_MS)
+  }
+  /** 图片载入、译文插入让正文变高：恢复中的跟着修正；已经滚动过的，眼前换了内容，按新布局重报 */
+  function onBodyResize() {
+    if (!posOn) return
+    // 开始观察时会先回调一次，那时入场动画还没走完，坐标是偏的：高度没变就不动
+    if (bodyHeight() === posHeight) return
+    if (posTarget) applyTarget()
+    else if (positionMoved()) schedulePosition()
+  }
+  ;['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(function (name) {
+    window.addEventListener(name, endRestore, { capture: true, passive: true })
+  })
 
   // ---------- 摘录：原文纯文本、选区上报、高亮（N1-02，设计方案 §3.1 / §3.3） ----------
 
@@ -1660,6 +1845,7 @@
     var bottom = targets[targets.length - 1].getBoundingClientRect().bottom
     var y = (window.scrollY || document.documentElement.scrollTop || 0) + (top + bottom) / 2 - (window.innerHeight || 0) / 2
     var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
+    endRestore()
     window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: smooth ? 'smooth' : 'auto' })
     pulse(targets, cls)
     return true
@@ -1797,6 +1983,12 @@
         }
         return
       }
+      var neighbor = t.closest && t.closest('[data-verso-nav]')
+      if (neighbor) {
+        e.preventDefault()
+        post({ type: 'openNeighbor', articleId: articleId, targetId: Number(neighbor.getAttribute('data-verso-nav')) })
+        return
+      }
       var action = t.closest && t.closest('[data-verso-action]')
       if (action) {
         e.preventDefault()
@@ -1843,7 +2035,25 @@
   // ---------- 对 Swift 暴露的接口 ----------
 
   window.VersoReader = {
+    /**
+     * 可选字段（不带 = 关闭，手机端不带）：
+     * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash）；restore 上次的位置；
+     * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方
+     */
     loadArticle: function (a) {
+      // 换文章前先把上一篇还没报的位置报掉
+      var moved = positionMoved()
+      var keep = null
+      if (posOn && articleId === a.articleId && (a.reload || moved) && scrollTop() > POS_MOVED_PX) {
+        keep = posTarget || currentPosition()
+        keep = { percent: keep.percent, blockHash: keep.blockHash, blockOffset: keep.blockOffset, keepY: scrollTop() }
+      }
+      reportPosition()
+      if (posDone && !a.reload) keep = null
+      // 网页里就是这篇：以现在的位置为准，不回到库里存的（停在开头的继续停在开头）
+      var restore = a.reload && articleId === a.articleId ? keep : keep || a.restore
+      posTarget = null
+      clearTimeout(posTargetTimer)
       articleGen++
       var gen = articleGen
       articleId = a.articleId
@@ -1875,6 +2085,20 @@
       buildToc()
       if (mermaidItems.length) renderMermaidItems(gen)
       window.scrollTo(0, 0)
+      posOn = !!a.track
+      posHashes = a.blockHashes || {}
+      posDone = false
+      posReported = false
+      setNav(a.nav)
+      posBaseY = scrollTop()
+      posHeight = bodyHeight()
+      if (posOn && !posObserver && window.ResizeObserver) {
+        posObserver = new window.ResizeObserver(onBodyResize)
+        posObserver.observe(root)
+        // 窗口被完全遮住时 WebKit 不派发 ResizeObserver，图片载入另外听
+        root.addEventListener('load', onBodyResize, true)
+      }
+      if (posOn && restore) beginRestore(restore)
       if (page && document.documentElement.getAttribute('data-reduce-motion') !== 'on') {
         page.classList.remove('verso-page-enter')
         void page.offsetWidth
@@ -1952,12 +2176,25 @@
       return out
     },
 
+    /** 列表变了：换文末的上一篇 / 下一篇；null = 去掉 */
+    setNav: function (n) {
+      setNav(n)
+      reportScrollProgress(false)
+    },
+
+    /** 退出 App 前取还没上报的阅读位置；没有返回 null */
+    takePosition: function () {
+      return takePosition()
+    },
+
     scrollPage: function (dir) {
+      endRestore()
       var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
       window.scrollBy({ top: (dir === 'up' ? -1 : 1) * Math.round(window.innerHeight * 0.82), behavior: smooth ? 'smooth' : 'auto' })
     },
 
     setPrintMode: function (on) {
+      if (on) endRestore()
       document.documentElement.classList.toggle('verso-print', !!on)
       if (mermaidItems.length) return renderMermaidItems(articleGen)
     },
@@ -2058,6 +2295,7 @@
         }
         flashScrollbar()
         onScrollForSelection()
+        schedulePosition()
         if (!scrollRaf) {
           var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16) }
           scrollRaf = raf(function () {
