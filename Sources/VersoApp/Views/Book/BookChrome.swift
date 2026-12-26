@@ -77,6 +77,7 @@ private struct BookBottom: View {
       Rectangle().fill(color).frame(width: geo.size.width * CGFloat(book.bookPercent) / 100)
     }
     .frame(height: 2)
+    .background(book.progressVisible ? VersoPalette.bg(scheme == .dark) : .clear)
     .allowsHitTesting(false)
     .accessibilityElement()
     .accessibilityLabel("全书进度")

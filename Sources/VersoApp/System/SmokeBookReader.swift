@@ -26,7 +26,7 @@ enum SmokeBookReader {
       await survivesProcessDeath(app)
       try await toc(app, books, book, o)
       try await notesAndLinks(app, books, book, o)
-      await translating(app, o)
+      await translating(app, o, window)
       try await highlighting(app, book, o)
       await focusing(app, window)
       await keys(app, window, o)
@@ -239,13 +239,21 @@ enum SmokeBookReader {
     app.image = nil
   }
 
-  private static func translating(_ app: AppStore, _ o: BookOutline) async {
+  private static func translating(_ app: AppStore, _ o: BookOutline, _ window: NSWindow) async {
     let r = reader(app), t = r.translation
     await scroll(app, to: 0.1)
     Smoke.check(t.status == .none && t.translatable, "没点之前不翻译")
     t.translate()
     await Smoke.waitUntil { t.counts.done >= 3 }
     Smoke.check(t.status == .running, "翻译中")
+    // 最窄的窗口、抽屉开着、翻译按钮最宽的时候，顶栏也不能把正文撑出去
+    window.setContentSize(NSSize(width: 1000, height: 640))
+    r.notes.openDrawer()
+    try? await Task.sleep(for: .milliseconds(300))
+    Smoke.check(r.bridge?.webView.frame.width == 1000 - 361, "窄窗口放得下：正文宽 \(r.bridge?.webView.frame.width ?? -1)")
+    await snap(app, "narrow")
+    r.notes.closeDrawer()
+    window.setContentSize(NSSize(width: 1280, height: 820))
     for _ in 0..<300 where t.status == .running { try? await Task.sleep(for: .milliseconds(100)) }
     try? await Task.sleep(for: .milliseconds(500))
     let n = (await js(app, "return document.querySelectorAll('.verso-zh:not(.verso-zh-pending):not(.verso-zh-failed)').length") as? NSNumber)?.intValue ?? -1

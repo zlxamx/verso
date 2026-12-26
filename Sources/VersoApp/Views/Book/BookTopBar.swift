@@ -11,16 +11,14 @@ struct BookTopBar: View {
 
   var body: some View {
     let dark = scheme == .dark
-    ZStack {
-      // 两边按宽的那边留，标题才在正中；窗口窄时先截标题
-      BookTitleLabel(book: book).padding(.horizontal, max(sides[0], sides[1]) + 16)
-      HStack(spacing: 0) {
-        leading.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sides[0] = $0 }
-        Spacer(minLength: 0)
-        trailing.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sides[1] = $0 }
-      }
+    HStack(spacing: 0) {
+      leading.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sides[0] = $0 }
+      Spacer(minLength: 0)
+      trailing.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sides[1] = $0 }
     }
     .frame(height: 52)
+    // 两边按宽的那边留，标题才在正中。放在背景里：窗口窄时只截标题，不会把顶栏撑宽
+    .background { BookTitleLabel(book: book).padding(.horizontal, max(sides[0], sides[1]) + 16) }
     .background(WindowDragArea())
     .background(VersoPalette.bg(dark))
     .overlay(alignment: .bottom) {

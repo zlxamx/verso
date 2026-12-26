@@ -238,7 +238,8 @@ final class BookReaderStore {
       let first = chapter == nil
       // 从这里起网页上就是这一章：中途被别的跳转取消也不改回去
       chapter = c.chapter
-      let title = c.showsTitle || c.chapter.title.isEmpty ? nil : c.chapter.title
+      // 「开头」是解析时给书名页、版权页起的名字，书里没有，不当标题画
+      let title = c.showsTitle || ["", "开头"].contains(c.chapter.title) ? nil : c.chapter.title
       await page.loadArticle(
         ReaderBridge.LoadPayload(
           articleId: id, segmentedHtml: v.segmentedHtml, blocks: v.blocks, running: v.status == .running, mode: translation.mode.rawValue,
