@@ -57,6 +57,16 @@ struct ArticleListStoreTests {
     #expect(list.nav(for: 5)?.prev?.id == 6)
   }
 
+  /// 在书架上待久了，新文章不止一页：只并最新一页会漏掉中间的
+  @Test func returningFromShelfLeavesNoGap() async throws {
+    try await open(count: 5)
+    await articles.set((1...180).map { item($0) })
+    list.mergeNewArticles(afterAway: true)
+    try await wait { list.rows.first?.id == 180 && !list.loading }
+    let ids = list.rows.map(\.id)
+    #expect(ids == Array((180 - Int64(ids.count) + 1...180).reversed()))
+  }
+
   @Test func otherScopesHaveNoNeighbors() async throws {
     try await open(count: 5)
     app.select(.all)

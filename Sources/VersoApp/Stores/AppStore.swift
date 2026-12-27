@@ -234,7 +234,7 @@ final class AppStore {
       lastArticleScope = item
       if back {
         list.keepScroll()
-        list.mergeNewArticles()
+        list.mergeNewArticles(afterAway: true)
       } else {
         list.reload()
       }

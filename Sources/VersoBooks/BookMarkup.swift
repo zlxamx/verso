@@ -65,7 +65,8 @@ struct BookMarkup: Sendable {
         continue
       }
       if t.kind == .open, Self.dropped.contains(name) {
-        if !t.selfClosing { skip = (name, 1) }
+        // embed、frame 没有内容，常不写结尾
+        if !t.selfClosing, name != "embed", name != "frame" { skip = (name, 1) }
         continue
       }
       var t = t

@@ -170,8 +170,9 @@ final class ArticleListStore {
     loadMore()
   }
 
-  /// 刷新完成后：重新取第一页，插入新文章并同步已有文章被 RSS 升级后的摘要/封面，已有的已读与星标状态原样保留
-  func mergeNewArticles() {
+  /// 刷新完成后：重新取第一页，插入新文章并同步已有文章被 RSS 升级后的摘要/封面，已有的已读与星标状态原样保留。
+  /// afterAway：从书架回来，期间可能刷新过很多次
+  func mergeNewArticles(afterAway: Bool = false) {
     guard let articles, let q = query else { return }
     let seq = requestSeq
     Task {
@@ -191,6 +192,8 @@ final class ArticleListStore {
       }
       let known = Set(items.map(\.id))
       let fresh = page.items.filter { !known.contains($0.id) }
+      // 整页都是新的、后面还有：中间会缺一段，从头取
+      if afterAway, page.nextCursor != nil, fresh.count == page.items.count { return reload() }
       guard !fresh.isEmpty || updatedExisting else { return }
       if !fresh.isEmpty {
         if items.isEmpty { nextCursor = page.nextCursor }

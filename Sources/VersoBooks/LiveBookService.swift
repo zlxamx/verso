@@ -188,9 +188,10 @@ public actor LiveBookService: BookService {
   static func showsTitle(_ html: String, _ title: String) -> Bool {
     func key(_ s: String) -> String { String(s.unicodeScalars.filter(CharacterSet.alphanumerics.contains)).lowercased() }
     let m = BookMarkup(Data(html.utf8.prefix(20_000)))
-    let head = key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60))
     let want = key(title)
-    return !want.isEmpty && head.contains(want)
+    // 「一」「12」这样的章名，正文里碰巧就有：要单独占一段才算
+    if want.count <= 2 { return !want.isEmpty && m.blocks.prefix(4).contains { key(m.text(m.element($0), limit: 20)) == want } }
+    return key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60)).contains(want)
   }
 
   public func resolve(_ link: BookLink, in bookId: Int64) throws(VersoError) -> BookLinkTarget? {

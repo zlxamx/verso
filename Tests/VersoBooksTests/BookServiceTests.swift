@@ -130,6 +130,23 @@ struct BookServiceTests {
     #expect(try await again.chapter(o.chapters[1].id) == c)
   }
 
+  @Test("章名只有一两个字：正文里碰巧有这个字，不算已经写了标题")
+  func shortTitles() async throws {
+    let lib = try Library()
+    var kit = EPUBKit()
+    kit.files = [("a.xhtml", "<p>一天早上，潮水退了。</p>"), ("b.xhtml", "<div><h2>二</h2><p>又一天。</p></div>")]
+    kit.nav = EPUBKit.li("a.xhtml", "一") + EPUBKit.li("b.xhtml", "二")
+    let o = try await lib.books.outline(try await lib.add("a.epub", kit.data()).id)
+    #expect(try await !lib.books.chapter(o.chapters[0].id).showsTitle)
+    #expect(try await lib.books.chapter(o.chapters[1].id).showsTitle)
+  }
+
+  @Test("没关上的 embed 不吞掉后面的正文")
+  func unclosedEmbed() {
+    let m = BookMarkup(Data("<body><p>前</p><embed src=\"a.swf\"><p>后</p></body>".utf8))
+    #expect(m.text(0..<m.tokens.count) == "前 后")
+  }
+
   @Test("删除：副本进废纸篓，译文和位置删掉，摘录和卡片保留快照；移不走就什么都不删")
   func delete() async throws {
     let lib = try Library()
