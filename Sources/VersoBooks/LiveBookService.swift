@@ -197,7 +197,11 @@ public actor LiveBookService: BookService {
     let want = key(title)
     // 「一」「12」这样的章名，正文里碰巧就有：要单独占一段才算
     if want.count <= 2 { return !want.isEmpty && m.blocks.prefix(4).contains { key(m.text(m.element($0), limit: 20)) == want } }
-    return key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60)).contains(want)
+    func head(_ m: BookMarkup) -> String { key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60)) }
+    if head(m).contains(want) { return true }
+    // 正文里的章名带着注释号，目录里没有
+    let plain = String(decoding: html.utf8.prefix(20_000), as: UTF8.self).replacing(/<a [^>]*\?note[^>]*>.*?<\/a>|<sup[^>]*>.*?<\/sup>/.dotMatchesNewlines(), with: "")
+    return head(BookMarkup(Data(plain.utf8))).contains(want)
   }
 
   public func resolve(_ link: BookLink, in bookId: Int64) throws(VersoError) -> BookLinkTarget? {

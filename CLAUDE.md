@@ -18,6 +18,7 @@
 | `make smoke-shelf` | 书架、侧栏、导入（EPUB / TXT / 重复 / 损坏）、首次打开、拖放、重启回到书架；截图在 `build/smoke-shelf/`（要录屏权限） |
 | `make smoke-book-reader` | 图书阅读视图走一遍；`VERSO_SMOKE_SCREENCAPTURE=1` 用系统截图（能拍到目录和浮层），`VERSO_SMOKE_SCHEME=dark` 拍深色 |
 | `make smoke-book-spread [PART=zh\|en]` | 双页版式：分页、翻页、位置、划线、注释、左原文右译文、很长的一章的速度；两个进程同时跑，约 40 秒，浅色和深色截图在 `build/smoke-book-spread/`（要录屏权限） |
+| `make book-spread F=<目录>` | 真实的书排成双页有没有字被切、出页、空白页，并量译文到达时重排多久；只读，导入到临时库，截图在 `build/book-spread/` |
 | `make smoke-book-notes` | 笔记按书、按章整理；`CLICK=1` 再加真实鼠标点击（抢一两秒前台） |
 | `make smoke-books` | 电子书整条主流程：没有书 → 导入 → 读 → 划线、翻译 → ⌘1 / ⌘2 → 笔记页 → 读完 → 重启 → 删除 → 笔记还在 |
 | `make book F=<epub/txt/目录>` | 解析并打印章目录、字数、耗时、警告；只读，不入库 |

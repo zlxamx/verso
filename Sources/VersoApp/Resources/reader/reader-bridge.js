@@ -2409,6 +2409,14 @@
     },
     true
   )
+  // 双页：注释开着时上下滚交给网页。不是在滚一条长注释，就是想接着读：收起
+  document.addEventListener(
+    'wheel',
+    function (e) {
+      if (pg && note && !(note.node.contains(e.target) && note.node.scrollHeight > note.node.clientHeight + 1)) dropPopup()
+    },
+    { capture: true, passive: true }
+  )
   /** 滚出屏幕就收起，免得 Esc 先去关一个看不见的东西 */
   function dropNoteOffscreen() {
     function off(n) {
@@ -2455,6 +2463,7 @@
   var PAGE_SIDE = 72 // 两边至少留这么宽，放翻页按钮
   var PAGE_TOP = 32
   var PAGE_BOTTOM = 56
+  var LATER_MS = 400
   var ODD_BLOCKS = 'img, table, figure, .katex-display'
 
   /** 一个元素从哪到哪。按页显示时是接起来的坐标，和滚动版式一样相对现在的位置算 */
@@ -2582,6 +2591,24 @@
     post(msg)
   }
 
+  // 译文一段段到，每排一次长章要几十毫秒：眼前看不到的攒着一起排，翻页才不会顿
+  var later = new Set()
+  var laterTimer = 0
+  function applyLater(id) {
+    var rep = representative(id)
+    if (rep && spansView(rep)) return false
+    later.add(id)
+    if (!laterTimer) laterTimer = setTimeout(function () { repage(null, true) }, LATER_MS)
+    return true
+  }
+  function takeLater() {
+    clearTimeout(laterTimer)
+    laterTimer = 0
+    var ids = Array.from(later)
+    later.clear()
+    return ids
+  }
+
   function syncFocusPad() {
     if (!pg || focusPadded === focusOn) return
     setFocusPad(focusOn)
@@ -2591,6 +2618,14 @@
   /** 会改变版面的事都从这里走：改完停在原来读的那一段。hold = 前面的内容变了也不许动眼前的（译文陆续到达、图片载入） */
   function repage(change, hold) {
     var was = !!pg
+    var ids = takeLater()
+    if (ids.length) {
+      var more = change
+      change = function () {
+        ids.forEach(function (id) { apply(id, blocks[id]) })
+        if (more) more()
+      }
+    }
     // 改窗口大小时也走这里：太矮（窗口收起来了）先不管
     if ((window.innerHeight || 0) < 100) return change && change()
     if (!was) endHold()
@@ -2620,6 +2655,11 @@
     else placePopup()
   }
 
+  /** 有一部分在眼前 */
+  function spansView(node) {
+    var r = boxOf(node)
+    return r.bottom > viewTop() + 1 && r.top < viewTop() + pg.per * pg.height
+  }
   function inView(node) {
     var r = boxOf(node)
     return r.top >= viewTop() - 1 && r.top < viewTop() + pg.per * pg.height
@@ -2709,7 +2749,7 @@
     }
   }
 
-  /** 段首自带空格的不再缩进 */
+  /** 段首自带空格的不再缩进；夹着长网址的不两端对齐，不然字距会被拉得很开 */
   function tidyBlocks() {
     var imgs = root.querySelectorAll('img[loading="lazy"]')
     // 后面几页的图到眼前才载入的话，页数会一路变
@@ -2720,7 +2760,10 @@
       if (tables[k].offsetWidth > pg.page + 1) tables[k].setAttribute('data-verso-tight', '')
     }
     var ps = root.querySelectorAll('p, div')
-    for (var j = 0; j < ps.length; j++) ps[j].toggleAttribute('data-verso-flush', /^[\u3000\u00a0]/.test(ps[j].textContent))
+    for (var j = 0; j < ps.length; j++) {
+      ps[j].toggleAttribute('data-verso-flush', /^[\u3000\u00a0]/.test(ps[j].textContent))
+      ps[j].toggleAttribute('data-verso-ragged', /[!-~]{25}/.test(ps[j].textContent))
+    }
   }
 
   /** 标题不单独留在页底：后面的内容在下一页时，标题也过去（WebKit 不认 break-after: avoid） */
@@ -2992,6 +3035,7 @@
       posDone = false
       posReported = false
       setNav(a.nav)
+      takeLater()
       if (pg) pg.view = 0
       if (pg) pg.keep = null
       if (pg || (pagedWanted && bookImages)) {
@@ -3023,6 +3067,7 @@
     applyBlock: function (id, block, isRunning) {
       running = !!isRunning
       blocks[id] = block
+      if (pg && applyLater(id)) return
       var at = bookImages && blockEl(id)
       // 只有在视口上面的才会推动正文
       if (at && (pg || at.getBoundingClientRect().top < viewTop())) keepReading(function () { apply(id, block) })

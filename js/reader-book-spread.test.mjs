@@ -271,7 +271,26 @@ describe.concurrent('双页对照', () => {
     expect(ctx.el('b2').firstChild.className).toContain('verso-zh-pending')
   })
 
-  it('前面的译文到了、变高了：正在读的那段一直在页首；往回翻接得上，不留空', () => {
+  it('眼前的译文马上排，看不到的攒着一起排；换章时没排的作废', async () => {
+    const ctx = setup()
+    ctx.load(60, { blocks: { b59: zh('末') } })
+    const has = (id) => ctx.el(id).firstElementChild?.textContent.includes('译') ?? false
+    ctx.reader.applyBlock('b0', zh('译0'), true)
+    ctx.reader.applyBlock('b40', zh('译40'), true)
+    ctx.reader.applyBlock('b41', zh('译41'), true)
+    expect([has('b0'), has('b40'), has('b41')]).toEqual([true, false, false])
+    await wait(450)
+    expect([has('b40'), has('b41')]).toEqual([true, true])
+    ctx.reader.applyBlock('b42', zh('译42'), true)
+    ctx.resize(1300)
+    expect(has('b42')).toBe(true)
+    ctx.reader.applyBlock('b43', zh('译43'), true)
+    ctx.load(60)
+    await wait(450)
+    expect(has('b43')).toBe(false)
+  })
+
+  it('前面的译文到了、变高了：正在读的那段一直在页首；往回翻接得上，不留空', async () => {
     const ctx = setup()
     // 前面几段的译文比原文高两行
     ctx.lines = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`b${i}zh`, 5]))
@@ -281,11 +300,31 @@ describe.concurrent('双页对照', () => {
     expect(id).toBe('b27')
     for (let i = 0; i < 9; i++) {
       ctx.reader.applyBlock('b' + i, zh('译' + i), true)
+      if (i % 4 === 0) await wait(450)
       expect(ctx.top().id).toBe(id)
       expect(Math.abs(ctx.reader.anchorTopOf(id) - ctx.v('top'))).toBeLessThan(2)
     }
     ctx.reader.turnPage(true)
     expect(ctx.document.querySelector('[data-verso-gap]')).toBe(null)
     expect(ctx.reader.visibleBlockIds()).toContain('b26')
+  })
+
+  it('注释开着时滚一下：收起；长注释上滚的是注释', () => {
+    const ctx = setup()
+    ctx.load(9, { segmentedHtml: '<p data-block-id="b0"><a href="https://verso-book.invalid/2?note#n1">1</a></p>' })
+    const open = () => {
+      ctx.document.querySelector('#verso-article a').click()
+      ctx.reader.showNote('<p>甲</p>', '', 'https://verso-book.invalid/2?note#n1')
+      return ctx.document.getElementById('verso-note')
+    }
+    const roll = (n) => n.dispatchEvent(new ctx.window.Event('wheel', { bubbles: true }))
+    const long = open()
+    Object.defineProperty(long, 'scrollHeight', { value: 900 })
+    roll(long.querySelector('p'))
+    expect(ctx.document.getElementById('verso-note')).toBe(long)
+    roll(ctx.el('b0'))
+    expect(ctx.document.getElementById('verso-note')).toBe(null)
+    roll(open().querySelector('p'))
+    expect(ctx.document.getElementById('verso-note')).toBe(null)
   })
 })

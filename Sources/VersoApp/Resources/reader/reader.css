@@ -1846,6 +1846,10 @@ html:not(.verso-margin-on) #verso-margin,
   text-align: justify;
 }
 
+.verso-cjk.verso-indent #verso-article [data-verso-ragged] {
+  text-align: start;
+}
+
 .verso-cjk.verso-indent #verso-article :is(p, div)[data-block-id] {
   text-indent: 2em;
 }

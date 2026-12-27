@@ -134,11 +134,13 @@ struct BookServiceTests {
   func shortTitles() async throws {
     let lib = try Library()
     var kit = EPUBKit()
-    kit.files = [("a.xhtml", "<p>一天早上，潮水退了。</p>"), ("b.xhtml", "<div><h2>二</h2><p>又一天。</p></div>")]
-    kit.nav = EPUBKit.li("a.xhtml", "一") + EPUBKit.li("b.xhtml", "二")
+    kit.files = [("a.xhtml", "<p>一天早上，潮水退了。</p>"), ("b.xhtml", "<div><h2>二</h2><p>又一天。</p></div>"),
+      ("c.xhtml", "<h1>论郗鉴<a href=\"#n\"><sup>[1]</sup></a>——兼论京口</h1><p id=\"n\">正文。</p>")]
+    kit.nav = EPUBKit.li("a.xhtml", "一") + EPUBKit.li("b.xhtml", "二") + EPUBKit.li("c.xhtml", "论郗鉴——兼论京口")
     let o = try await lib.books.outline(try await lib.add("a.epub", kit.data()).id)
     #expect(try await !lib.books.chapter(o.chapters[0].id).showsTitle)
     #expect(try await lib.books.chapter(o.chapters[1].id).showsTitle)
+    #expect(try await lib.books.chapter(o.chapters[2].id).showsTitle, "章名里带注释号，也认得出")
   }
 
   @Test("没关上的 embed 不吞掉后面的正文")

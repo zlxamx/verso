@@ -15,6 +15,7 @@
 // VERSO_SMOKE_SHELF=both|only|restore（make smoke-shelf）：书架、侧栏、导入、首次打开，见 SmokeShelf。
 // VERSO_SMOKE_BOOK_READER=<epub>（make smoke-book-reader）：图书阅读视图走一遍，见 SmokeBookReader。
 // VERSO_SMOKE_BOOK_SPREAD=<目录>（make smoke-book-spread）：双页版式，见 SmokeBookSpread。
+// VERSO_SMOKE_REAL_BOOKS=<目录>（make book-spread）：真实的书排成双页有没有毛病，见 SmokeRealBooks。
 // VERSO_SMOKE_BOOKS=read|restart（make smoke-books）：从导入到读完、删除的整条主流程，见 SmokeBooks。
 // VERSO_SMOKE_BOOK_NOTES=<目录>（make smoke-book-notes）：笔记按书、按章整理，见 SmokeBookNotes。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
@@ -29,6 +30,7 @@ enum Smoke {
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
     if let mode = env["VERSO_SMOKE_SHELF"] { await SmokeShelf.run(app, mode: mode) }
     if let mode = env["VERSO_SMOKE_BOOKS"] { await SmokeBooks.run(app, mode: mode) }
+    if let dir = env["VERSO_SMOKE_REAL_BOOKS"] { await SmokeRealBooks.run(app, dir: URL(filePath: dir)) }
     if let dir = env["VERSO_SMOKE_BOOK_SPREAD"] { await SmokeBookSpread.run(app, dir: URL(filePath: dir)) }
     await waitUntil { app.list.loadedOnce && app.treeLoaded }
     if env["VERSO_SMOKE_SCHEME"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
