@@ -248,6 +248,9 @@ enum SmokeBookSpread {
     await Reader.shown(app, o.chapters[0].id)
     let tail = await js(app, "var all = root.querySelectorAll('[data-block-id]'); return { on: Array.from(all[all.length - 1].getClientRects()).some(near) }")
     Smoke.check(tail["on"] as? Bool == true, "章首再往回翻：到上一章的末页")
+    await reader(app).flush()
+    let at = try? await app.env.books?.book(o.book.id).position?.chapterId
+    Smoke.check(at == o.chapters[1].id, "只是回看，读到哪不变")
   }
 
   /// 眼前的内容在这些操作之后都还是那一段

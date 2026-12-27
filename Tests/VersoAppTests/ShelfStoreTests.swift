@@ -13,7 +13,7 @@ struct ShelfStoreTests {
 
   @Test func statusText() {
     #expect(ShelfText.status(makeBook(1, "a")) == "还没开始")
-    #expect(ShelfText.status(makeBook(1, "a", percent: 40)) == "还没开始", "移出在读后位置还在，但不算在读")
+    #expect(ShelfText.status(makeBook(1, "a", percent: 40)) == "停在 40%", "暂时不读：位置还在，但不算在读")
     #expect(ShelfText.status(makeBook(1, "a", .finished, percent: 98)) == "读完")
     #expect(ShelfText.status(makeBook(1, "a", .reading, percent: 38.9)) == "读到 38%")
     #expect(ShelfText.status(makeBook(1, "a", .reading, percent: 99.9)) == "读到 99%", "没读完不显示 100%")

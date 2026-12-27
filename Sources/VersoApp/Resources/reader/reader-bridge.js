@@ -1419,6 +1419,7 @@
       focusHoldTimer = setTimeout(endHold, FOCUS_WAIT_MS)
     }
     focusOn = on
+    if (bookImages) layoutMargin()
     setNav(n)
     if (on || !visible) setFocusPad(on)
     holdSpot()
@@ -2204,7 +2205,7 @@
     })
   }
 
-  /** 按文中先后从上往下排：各自对齐那一行，挤在一起的往下让 */
+  /** 按文中先后从上往下排：各自对齐那一行，挤在一起的往下让。专注时想法收起来，只留圆点 */
   function layoutMargin() {
     var box = root.getBoundingClientRect()
     var room = bookImages && !pg ? (window.innerWidth || 0) - box.right : 0
@@ -2214,6 +2215,8 @@
       document.documentElement.classList.toggle('verso-margin-on', on)
       if (!on) closeSideNotes()
     }
+    var quiet = on && focusOn
+    document.documentElement.classList.toggle('verso-thoughts-off', quiet)
     if (!on || (!thoughts.length && !sideNotes.length)) return
     margin.style.left = box.right + MARGIN_GAP + 'px'
     margin.style.width = Math.min(MARGIN_MAX, room - MARGIN_GAP - MARGIN_EDGE) + 'px'
@@ -2226,7 +2229,7 @@
     var y = scrollTop()
     var list = []
     thoughts.forEach(function (t) {
-      var at = first[t.id]
+      var at = quiet ? null : first[t.id]
       t.node.hidden = !at
       if (at) list.push({ node: t.node, y: lineCenter(at) + y - MARGIN_LINE / 2 })
     })
@@ -2757,6 +2760,9 @@
     var tables = root.querySelectorAll('table')
     for (var k = 0; k < tables.length; k++) {
       tables[k].removeAttribute('data-verso-tight')
+      // 时间、编号这类短的不折行
+      var cells = tables[k].querySelectorAll('td, th')
+      for (var n = 0; n < cells.length; n++) cells[n].toggleAttribute('data-verso-short', cells[n].textContent.trim().length <= 8)
       if (tables[k].offsetWidth > pg.page + 1) tables[k].setAttribute('data-verso-tight', '')
     }
     var ps = root.querySelectorAll('p, div')

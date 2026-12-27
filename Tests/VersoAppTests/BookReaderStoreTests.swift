@@ -466,7 +466,11 @@ struct BookReaderStoreTests {
     page.send(.pageEdge(chapterId: 3, up: true))
     try await settled(r, chapter: 2)
     #expect(page.loads.last?.restore?.percent == 100, "往回翻到上一章的末页")
-    #expect(await books.position?.chapterId == 2)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await books.position?.chapterId == 3, "只是回看：读到哪不变")
+    page.send(.readingPosition(.init(articleId: 2, end: false, percent: 80, blockHash: "h1", blockOffset: 0)))
+    try await wait { !r.hasUnsaved }
+    #expect(await books.position?.chapterId == 2, "接着往回翻：算读到那儿")
   }
 
   @Test func pageNumbersShowNearTheSides() async throws {

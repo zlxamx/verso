@@ -113,8 +113,24 @@ extension AppStore {
   func restartBook(_ id: Int64) {
     withBooks { [weak self] b throws(VersoError) in
       await self?.flushClosing(id)
+      let old = try await b.book(id)
       try await b.restart(id)
-      self?.openBook(id)
+      guard let self else { return }
+      openBook(id)
+      guard let last = old.position else { return }
+      show("从头开始读《\(old.title)》", action: "撤销", duration: .seconds(8)) { [weak self] in self?.undoRestart(old, last) }
+    }
+  }
+
+  /// 回到清掉之前的地方和状态
+  private func undoRestart(_ old: Book, _ last: BookPosition) {
+    guard let positions = env.positions else { return }
+    if bookReader?.bookId == old.id { closeBook() }
+    withBooks { [weak self] b throws(VersoError) in
+      await self?.flushClosing(old.id)
+      try await positions.saveProgress(.chapter(last.chapterId), last.progress)
+      try await b.setState(old.id, old.state)
+      self?.openBook(old.id)
     }
   }
 

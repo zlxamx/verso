@@ -412,12 +412,11 @@ final class BookReaderStore {
     Task { await page.turnPage(up: up, held: held) }
   }
 
-  /// 往回翻过了章首：去上一章的末页
+  /// 往回翻过了章首：去上一章的末页，只算回看；在那里接着翻了才算读到那儿
   private func turnPastEdge(up: Bool) {
     guard let c = chapter, c.linear, let outline else { return }
     if up, let previous = outline.previous(before: c.id) {
-      returnPoint = nil
-      run { await $0.load(previous.id, .saved(ReadingProgress(percent: 100)), commit: true) }
+      run { await $0.load(previous.id, .saved(ReadingProgress(percent: 100)), commit: false) }
     } else if !up, let next = outline.next(after: c.id) {
       turn(to: next.id)
     }

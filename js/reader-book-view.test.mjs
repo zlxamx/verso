@@ -391,4 +391,20 @@ describe.concurrent('右边够宽：注释和想法放在旁边', () => {
     ctx.reader.setSide(361, 1079)
     expect(side()).toBe('361px')
   })
+
+  it('专注时想法收起来、留圆点，注释照旧能看；退出又回来', () => {
+    const ctx = open()
+    ctx.reader.setHighlights([hl(1, '海走了', '一')])
+    const html = ctx.document.documentElement
+    ctx.reader.setFocus(true, null)
+    expect(thoughts(ctx)[0].hidden).toBe(true)
+    expect(html.classList.contains('verso-thoughts-off')).toBe(true)
+    ctx.tap(URL2, '<p>乙</p>')
+    expect(notes(ctx).length).toBe(1)
+    ctx.document.querySelector('mark').click()
+    expect(ctx.of('highlightClicked').at(-1).margin.x).toBe(672)
+    ctx.reader.setFocus(false, null)
+    expect(thoughts(ctx)[0].hidden).toBe(false)
+    expect(html.classList.contains('verso-thoughts-off')).toBe(false)
+  })
 })

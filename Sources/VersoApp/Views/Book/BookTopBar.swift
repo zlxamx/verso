@@ -147,7 +147,7 @@ private struct BookMoreMenu: View {
   var body: some View {
     let dark = scheme == .dark
     Menu {
-      TranslationMenuItems(reader: book.translation)
+      if book.translation.hasSome { TranslationMenuItems(reader: book.translation) }
       Section("版式") {
         layoutItem("滚动", .scroll)
         layoutItem("双页", .spread)
@@ -157,11 +157,6 @@ private struct BookMoreMenu: View {
         app.show("已标为读完")
       }
       .disabled(book.book?.state == .finished)
-      if let uid = book.book?.uid {
-        Button("在笔记页看这本书的笔记") {
-          app.showBookNotes(uid: uid)
-        }
-      }
     } label: {
       Image(systemName: "ellipsis")
         .font(.system(size: 15))

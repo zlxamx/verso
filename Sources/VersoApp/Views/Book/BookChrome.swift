@@ -179,10 +179,10 @@ private struct ReturnChip: View {
           .contentShape(Rectangle())
         }
         Button { book.stayHere() } label: {
-          Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).frame(width: 36, height: 40).contentShape(Rectangle())
+          Text("留在这里").fixedSize().padding(.leading, 12).padding(.trailing, 16).frame(height: 40).contentShape(Rectangle())
         }
-        .help("留在这里")
-        .accessibilityLabel("留在这里")
+        .overlay(alignment: .leading) { Rectangle().fill(VersoPalette.bg(dark).opacity(0.25)).frame(width: 1, height: 16) }
+        .help("从这里接着读，不再回去")
       }
       .buttonStyle(.plain)
       .font(.system(size: 13))

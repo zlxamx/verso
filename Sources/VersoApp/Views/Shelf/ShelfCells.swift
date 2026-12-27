@@ -146,7 +146,7 @@ struct BookMenu: View {
     Button("从头开始读") { app.restartBook(id) }
     Button("看这本书的笔记") { if let b = app.shelf.book(id) { app.showBookNotes(uid: b.uid) } }
     Divider()
-    if state == .reading { Button("移出在读") { app.setBookState(id, .unread) } }
+    if state == .reading { Button("暂时不读（保留进度）") { app.setBookState(id, .unread) } }
     if state == .finished {
       Button("改回在读") { app.setBookState(id, .reading) }
     } else {

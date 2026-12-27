@@ -1583,7 +1583,7 @@ html:not(.verso-margin-on) #verso-margin,
 }
 
 /* 想法写在旁边了，高亮后面就不再点圆点 */
-.verso-margin-on .verso-hl-note {
+.verso-margin-on:not(.verso-thoughts-off) .verso-hl-note {
   display: none;
 }
 
@@ -1792,6 +1792,10 @@ html:not(.verso-margin-on) #verso-margin,
   width: 100%;
   overflow: visible;
   overflow-wrap: break-word;
+}
+
+.verso-paged #verso-article table:not([data-verso-tight]) [data-verso-short] {
+  white-space: nowrap;
 }
 
 /* 列太多放不下时才在词中间断开 */

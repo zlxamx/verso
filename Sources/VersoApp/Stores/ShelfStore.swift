@@ -100,7 +100,8 @@ nonisolated enum ShelfText {
 
   static func status(_ b: Book) -> String {
     switch b.state {
-    case .unread: "还没开始"
+    // 读过又放下的
+    case .unread: percent(b) > 0 ? "停在 \(percent(b))%" : "还没开始"
     case .finished: "读完"
     case .reading: percent(b) == 0 ? "刚开始读" : "读到 \(percent(b))%"
     }

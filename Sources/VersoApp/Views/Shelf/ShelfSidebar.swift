@@ -75,7 +75,6 @@ private struct ShelfHeader: View {
       .help("书架")
       .accessibilityLabel("书架")
       .accessibilityAddTraits(active ? .isSelected : [])
-      VersoIconButton(systemImage: "plus", helpText: "导入书", size: 24, iconSize: 13) { app.importBooks() }
     }
     .padding(.leading, 10)
     .padding(.trailing, 4)

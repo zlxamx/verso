@@ -118,12 +118,17 @@ enum SmokeShelf {
     guard let b = book("长夜行船") else { return Smoke.fail("书不见了") }
     app.setBookState(b.id, .unread)
     await Smoke.waitUntil { shelf.book(b.id)?.state == .unread }
-    Smoke.check(shelf.book(b.id)?.position != nil && !shelf.sidebar.contains { $0.id == b.id }, "移出在读：侧栏不列了，位置还在")
+    Smoke.check(shelf.book(b.id)?.position != nil && !shelf.sidebar.contains { $0.id == b.id }, "暂时不读：侧栏不列了，位置还在")
+    let before = shelf.book(b.id)?.position
     app.restartBook(b.id)
     await Smoke.waitUntil { shelf.book(b.id)?.state == .reading && shelf.book(b.id)?.percent == 0 }
     Smoke.check(shelf.book(b.id)?.percent == 0 && shelf.resume?.id == b.id, "从头开始读")
     await Smoke.waitUntil { app.bookReader?.chapter != nil && app.bookReader?.loading == false }
     Smoke.check(app.bookReader?.bookId == b.id && app.bookReader?.chapter?.index == 0, "从头开始读：打开了第一章")
+    Smoke.check(app.toast?.actionLabel == "撤销", "从头开始读能撤销")
+    app.runToastAction()
+    await Smoke.waitUntil { app.bookReader?.loading == false && app.bookReader?.chapter?.id == before?.chapterId && shelf.book(b.id)?.position?.progress.percent == before?.progress.percent }
+    Smoke.check(app.bookReader?.chapter?.id == before?.chapterId && shelf.book(b.id)?.position?.progress.percent == before?.progress.percent, "撤销：回到清掉之前读的地方（\(before?.chapterTitle ?? "-")，\(before?.progress.percent ?? -1)%）")
     app.leaveBook()
     await pause()
     Smoke.check(app.selection == .shelf && app.bookReader == nil, "从书架打开的，离开时回书架")
