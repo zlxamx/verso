@@ -7,7 +7,7 @@ DEV_DB ?= $(WORK_DB)
 # make smoke-book-notes 量 release 的速度时换成 build/release/Verso.app
 SMOKE_APP ?= build/debug/Verso.app
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-spread smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -75,6 +75,14 @@ smoke-book-reader: app work-db ## 图书阅读视图（工作库的副本 + 脚�
 	VERSO_DB="$(CURDIR)/.local/smoke-book-reader/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-book-reader.png" VERSO_NO_KEYCHAIN=1 \
 	  VERSO_SMOKE_BOOK_READER="$(CURDIR)/.local/smoke-book-reader/novel.epub" \
 	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8769 build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
+
+smoke-book-spread: app ## 双页版式（两个进程同时跑，只跑一半加 PART=zh|en；空库 + 脚本生成的书，不联网）：分页、翻页、位置、划线、注释、左原文右译文、很长的一章的速度；浅色和深色截图在 build/smoke-book-spread/（要录屏权限）
+	@D=.local/smoke-book-spread; rm -rf $$D build/smoke-book-spread && mkdir -p $$D build/smoke-book-spread && python3 Scripts/make-book.py spread-zh $$D/zh.epub && python3 Scripts/make-book.py spread-en $$D/en.epub
+	@python3 Scripts/mock-deepseek.py 8771 & PID=$$!; sleep 0.5; RC=0; JOBS=; for m in $(or $(PART),zh en); do \
+	  mkdir -p .local/smoke-book-spread/$$m; \
+	  VERSO_DB="$(CURDIR)/.local/smoke-book-spread/$$m/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-book-spread/end.png" VERSO_NO_KEYCHAIN=1 VERSO_SMOKE_PART=$$m \
+	  VERSO_SMOKE_BOOK_SPREAD="$(CURDIR)/.local/smoke-book-spread" VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8771 $(SMOKE_APP)/Contents/MacOS/Verso & JOBS="$$JOBS $$!"; done; \
+	  for j in $$JOBS; do wait $$j || RC=1; done; kill $$PID; exit $$RC
 
 smoke-book-notes: app  ## 笔记按书、按章整理（库副本 .local/book-notes/，造书和摘录，不联网、不读钥匙串）：筛选、一本书一行、章内操作、回到书里、书已删除、导出、500 条的速度；CLICK=1 再加真实鼠标点击（抢一两秒前台）；截图 build/smoke-book-notes-*.png
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh

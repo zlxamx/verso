@@ -5,6 +5,7 @@
   make-book.py novel-listed <out.epub>   同 novel-en，书末注释列在目录里（make smoke-books 用）
   make-book.py big <out.epub>      约 50 万字、100 章（量导入和打开时间）
   make-book.py big-txt <out.txt>   同样内容的 TXT（GB18030）
+  make-book.py spread-zh|spread-en <out.epub>   双页用：标题、列表、引用、图、代码、表、跨几页的长段；中文那本还有约 17 万字的一章（make smoke-book-spread 用）
   make-book.py shelf <out 目录>    一批书和坏文件（make smoke-shelf 用）
 """
 import random
@@ -125,6 +126,25 @@ def small(path, title, author, n, cover=None):
     epub(path, title, author, files, nav, [("images/cover.png", png(60, 90, cover), ' properties="cover-image"')] if cover else ())
 
 
+def spread(path, zh):
+    """第一章什么都有（注释、书内链接、小节、横图、比一页还高的竖图、跨几页的长段）· 第二章普通 · 第三章很长（中文）· 最后一章只有几句 · 书末注释"""
+    text = ZH if zh else EN
+    titles = ["退潮之后", "渡口", "很长的一章", "涨潮以前"] if zh else ["The Folding Desk", "Other Windows", "A Borrowed Coat", "The Last Boat"]
+    body = lambda seed, n: "".join(f'<p id="p{seed}-{i}">{text[(i * 7 + seed) % len(text)]}</p>' for i in range(n))
+    mark = f'<p>{text[0]}{"大干" if zh else " A dry spell"}<a epub:type="noteref" href="notes.xhtml#n1" id="r1"><sup>1</sup></a>{"。" if zh else "."} <a href="c2.xhtml#p2-20">{"后面那一段" if zh else "a later passage"}</a></p>'
+    odd = (f'<ul><li>{text[1]}</li><li>{text[2]}</li></ul><blockquote><p>{text[3]}</p><p>{text[1]}</p></blockquote>'
+           f'<pre><code>tide = [3, 1, 4]\nfor t in tide:\n    print(t)</code></pre>'
+           + '<table>' + "".join(f"<tr><td>{i} : 40</td><td>{text[i % 3 + 1]}</td></tr>" for i in range(4)) + '</table>')
+    one = (f"<h1>{titles[0]}</h1>" + mark + body(1, 9) + '<p><img src="images/wide.png" alt=""/></p>' + body(4, 7) + f'<h2 id="s1">{"夜里的船" if zh else "At Night"}</h2>' + body(2, 6) + odd
+           + body(3, 5) + '<p><img src="images/tall.png" alt=""/></p>' + body(1, 4) + f'<p id="long">{" ".join(text) * (14 if zh else 9)}</p>' + f'<h2 id="s2">{"木桩" if zh else "Morning"}</h2>' + body(5, 12))
+    long = "".join(f'<p>{"".join(text[(i + k) % len(text)] for k in range(1 + i % 3))}</p>' + (f"<h2>{i // 40 + 1}</h2>" if i % 40 == 20 else "") for i in range(2000 if zh else 40))
+    files = [("c1.xhtml", page(titles[0], one)), ("c2.xhtml", page(titles[1], f"<h1>{titles[1]}</h1>" + body(2, 60))), ("c3.xhtml", page(titles[2], f"<h1>{titles[2]}</h1>" + long)),
+             ("c4.xhtml", page(titles[3], f"<h1>{titles[3]}</h1>" + body(5, 3))),
+             ("notes.xhtml", page("n", f'<h1>{"注释" if zh else "Notes"}</h1><ol><li id="n1"><p><a href="c1.xhtml#r1">1</a> {"大干：当地渔民的说法，指一年里潮水退得最低的几天，多在春分和秋分前后。" if zh else "A phrase used by local fishermen for the few days when the tide goes out furthest."}</p></li></ol>'))]
+    nav = "".join(f'<li><a href="c{i + 1}.xhtml">{t}</a>' + (f'<ol><li><a href="c1.xhtml#s1">{"夜里的船" if zh else "At Night"}</a></li><li><a href="c1.xhtml#s2">{"木桩" if zh else "Morning"}</a></li></ol>' if i == 0 else "") + "</li>" for i, t in enumerate(titles))
+    epub(path, "潮汐表" if zh else "Small Rooms", "林舟" if zh else "A. Writer", files, nav, [("images/wide.png", png(480, 170, (120, 150, 170)), ""), ("images/tall.png", png(500, 1500, (150, 170, 120)), "")])
+
+
 def shelf(out):
     small(f"{out}/长夜行船.epub", "长夜行船", "顾南", 24)
     small(f"{out}/潮汐表.epub", "潮汐表", "林舟", 12)
@@ -142,4 +162,4 @@ def shelf(out):
         small(f"{out}/more-{i}.epub", t, a, 6)
 
 
-{"sample": sample, "novel-en": lambda p: novel(p, False), "novel-listed": lambda p: novel(p, False, True), "novel-zh": lambda p: novel(p, True), "big": big, "big-txt": big_txt, "shelf": shelf}[sys.argv[1]](sys.argv[2])
+{"sample": sample, "novel-en": lambda p: novel(p, False), "novel-listed": lambda p: novel(p, False, True), "novel-zh": lambda p: novel(p, True), "big": big, "big-txt": big_txt, "spread-zh": lambda p: spread(p, True), "spread-en": lambda p: spread(p, False), "shelf": shelf}[sys.argv[1]](sys.argv[2])
