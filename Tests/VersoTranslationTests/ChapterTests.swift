@@ -70,6 +70,19 @@ struct ChapterTests {
     #expect(try await t.view(chapter).status == .none)
   }
 
+  @Test("注释单独翻：存进这一章的缓存、不发事件、不打断正在翻的；翻过的和中文的不发请求")
+  func note() async throws {
+    let chapter = ContentID.chapter(1), html = "<ol><li><p>A phrase used by local fishermen.</p></li></ol>"
+    let zh = try await t.translateNote(html, of: chapter)
+    #expect(zh.count == 1 && c.ds.calls.count == 1)
+    #expect(c.bus.events.isEmpty)
+    #expect(try await t.translateNote(html, of: chapter) == zh)
+    #expect(try await t.translateNote("<p>当地渔民的说法，指潮水退得最低的几天。</p>", of: chapter).isEmpty)
+    #expect(c.ds.calls.count == 1)
+    #expect(try c.row("SELECT COUNT(*) AS n FROM chapter_translations")?["n"] == 1)
+    #expect(try c.row("SELECT COUNT(*) AS n FROM usage_log WHERE article_id IS NULL")?["n"] == 1)
+  }
+
   @Test("翻到一半书被删掉：停下来，不再发请求")
   func deletedMidway() async throws {
     c.ds.delayMs = 50

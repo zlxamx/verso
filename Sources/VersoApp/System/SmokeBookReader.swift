@@ -28,6 +28,7 @@ enum SmokeBookReader {
       try await notesAndLinks(app, books, book, o)
       await translating(app, o, window)
       try await highlighting(app, book, o)
+      try await beside(app, o, window)
       await focusing(app, window)
       await keys(app, window, o)
       try await finishing(app, books, book, o)
@@ -219,15 +220,18 @@ enum SmokeBookReader {
     await Smoke.waitUntil { r.noteOpen }
     try? await Task.sleep(for: .milliseconds(200))
     let note = await js(
-      app, "var n = document.getElementById('verso-note').getBoundingClientRect(), a = document.querySelector('#verso-article sup').getBoundingClientRect(); return { text: document.getElementById('verso-note').textContent, gap: n.top - a.bottom, inside: n.left >= 0 && n.right <= innerWidth && n.bottom <= innerHeight }"
+      app, "var e = document.querySelector('.verso-side-note'), n = e.getBoundingClientRect(), a = document.querySelector('#verso-article sup').getBoundingClientRect(), t = document.getElementById('verso-article').getBoundingClientRect(); return { text: e.textContent, gap: n.left - t.right, line: Math.abs(n.top + 10 - a.bottom), inside: n.right <= innerWidth && !document.getElementById('verso-note') }"
     ) as? [String: Any] ?? [:]
-    Smoke.check((note["text"] as? String ?? "").contains("local fishermen") && note["inside"] as? Bool == true && (0...30).contains((note["gap"] as? NSNumber)?.doubleValue ?? -1), "注释就地弹出，贴着注释号：\(note)")
+    Smoke.check((note["text"] as? String ?? "").contains("local fishermen") && note["inside"] as? Bool == true && (note["gap"] as? NSNumber)?.doubleValue == 32 && ((note["line"] as? NSNumber)?.doubleValue ?? 99) < 12, "注释放在旁边，和注释号同一行：\(note)")
     await snap(app, "note")
     Smoke.check(r.escape(), "Esc 收起注释")
     await Smoke.waitUntil { !r.noteOpen }
+    // 等网页也收起了：旁边还开着时再点注释号是收起它
+    try? await Task.sleep(for: .milliseconds(200))
     await js(app, "document.querySelector('#verso-article sup').click()")
     await Smoke.waitUntil { r.noteOpen }
-    await js(app, "document.querySelector('#verso-note button').click()")
+    try? await Task.sleep(for: .milliseconds(200))
+    await js(app, "document.querySelector('.verso-side-note button').click()")
     await shown(app, o.chapters[5].id)
     let p = try await position(books, book)
     Smoke.check(p.chapter == o.chapters[1].id && r.returnPoint != nil, "到书末注释里看，不改读到哪")
@@ -323,6 +327,79 @@ enum SmokeBookReader {
     await shown(app, o.chapters[1].id)
     let visible = await js(app, "var m = document.querySelector('mark.verso-hl').getBoundingClientRect(); return m.top >= 0 && m.bottom <= innerHeight") as? Bool
     Smoke.check(visible == true && reader(app).returnPoint?.chapterId == o.chapters[2].id, "打开到那条摘录，能回到原来读的地方")
+  }
+
+  /// 正文旁边的想法、注释的译文、改想法的面板；抽屉不推正文；窗口窄了退回弹出
+  private static func beside(_ app: AppStore, _ o: BookOutline, _ window: NSWindow) async throws {
+    let r = reader(app)
+    r.stayHere()
+    await js(app, "window.scrollTo(0, 0)")
+    try? await Task.sleep(for: .milliseconds(300))
+    func at(_ expr: String) async -> Double { (await js(app, "return " + expr) as? NSNumber)?.doubleValue ?? .nan }
+    let left = "document.getElementById('verso-article').getBoundingClientRect().left"
+    let row = "(function () { var t = document.querySelector('.verso-thought').getBoundingClientRect(), m = document.querySelectorAll('mark.verso-hl[data-excerpt-id=\"\(r.notes.excerpts[1].id)\"]')[0].getBoundingClientRect(); return Math.abs(t.top + 10.5 - (m.top + m.height / 2)) })()"
+    let off = await at(row), count = await at("document.querySelectorAll('.verso-thought').length")
+    Smoke.check(count == 1 && off < 3, "只有写了想法的在旁边，和那句对齐（差 \(off)）")
+    let dots = await at("Array.from(document.querySelectorAll('.verso-hl-note')).filter(function (e) { return e.getClientRects().length }).length")
+    Smoke.check(dots == 0, "旁边有了，高亮后面不再点圆点")
+
+    await js(app, "Array.from(document.querySelectorAll('#verso-article sup')).find(function (e) { return e.getClientRects().length }).click()")
+    await Smoke.waitUntil { r.noteOpen }
+    for _ in 0..<40 where await at("document.querySelectorAll('.verso-note-zh').length") != 1 { try? await Task.sleep(for: .milliseconds(100)) }
+    let zh = await js(app, "var e = document.querySelector('.verso-note-zh'); return e ? e.textContent : ''") as? String ?? ""
+    Smoke.check(zh.contains("译"), "看双语时注释也有译文：\(zh)")
+    let overlap = await at("(function () { var b = -1, bad = 0; Array.from(document.querySelectorAll('.verso-thought, .verso-side-note')).map(function (e) { return e.getBoundingClientRect() }).sort(function (x, y) { return x.top - y.top }).forEach(function (q) { if (q.top < b) bad++; b = q.bottom }); return bad })()")
+    Smoke.check(overlap == 0, "旁边的几条不叠在一起")
+    await snap(app, "beside")
+    _ = r.escape()
+    try? await Task.sleep(for: .milliseconds(300))
+
+    await js(app, "document.querySelector('.verso-thought').click()")
+    await Smoke.waitUntil { r.notes.panel.excerpt != nil }
+    try? await Task.sleep(for: .milliseconds(300))
+    Smoke.check(r.notes.panelMargin != nil && r.notes.panel.draft == "回一句", "点旁边的想法：就地打开面板")
+    await snap(app, "beside-edit")
+    r.notes.closePanel()
+
+    let before = await at(left)
+    var jumps: [Double] = []
+    r.notes.openDrawer()
+    for _ in 0..<12 {
+      jumps.append(await at(left))
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+    let opened = await at(left)
+    // 1280 宽：抽屉 361，正文离它 20，要让 98
+    Smoke.check(abs(before - opened - 71) <= 2 && jumps.allSatisfy { $0 <= before + 1 }, "开抽屉只往左让到放得下：\(before) → \(opened)，途中 \(jumps)")
+    r.notes.closeDrawer()
+    try? await Task.sleep(for: .milliseconds(300))
+    let closed = await at(left)
+    Smoke.check(closed == before, "关掉回到原处")
+    window.setContentSize(NSSize(width: 1460, height: 820))
+    try? await Task.sleep(for: .milliseconds(400))
+    let wide = await at(left)
+    r.notes.scope = .book
+    r.notes.openDrawer()
+    try? await Task.sleep(for: .milliseconds(400))
+    let still = await at(left)
+    Smoke.check(abs(still - wide) < 1, "窗口够宽：开抽屉正文不动 \(wide) → \(still)")
+    await snap(app, "drawer-wide")
+    r.notes.closeDrawer()
+
+    window.setContentSize(NSSize(width: 1000, height: 720))
+    try? await Task.sleep(for: .milliseconds(800))
+    let middle = await at(left)
+    Smoke.check(abs(middle - 170) < 1, "关抽屉的同时变窄：正文仍居中（\(middle)）")
+    await js(app, "Array.from(document.querySelectorAll('#verso-article sup')).find(function (e) { return e.getClientRects().length }).click()")
+    await Smoke.waitUntil { r.noteOpen }
+    try? await Task.sleep(for: .milliseconds(300))
+    let gap = await at("document.getElementById('verso-note').getBoundingClientRect().top - Array.from(document.querySelectorAll('#verso-article sup')).find(function (e) { return e.getClientRects().length }).getBoundingClientRect().bottom")
+    let dot = await at("Array.from(document.querySelectorAll('.verso-hl-note')).filter(function (e) { return e.getClientRects().length }).length")
+    Smoke.check((0...30).contains(gap) && dot >= 1, "窗口窄：注释就地弹出，想法是圆点（\(gap)，\(dot)）")
+    await snap(app, "beside-narrow")
+    _ = r.escape()
+    window.setContentSize(NSSize(width: 1280, height: 820))
+    try? await Task.sleep(for: .milliseconds(500))
   }
 
   private static func focusing(_ app: AppStore, _ window: NSWindow) async {

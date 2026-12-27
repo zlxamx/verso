@@ -233,6 +233,41 @@ public actor TranslationCoordinator: TranslationService {
     launch(a, seg, [.block(block)], fastFirst: false, key: key)
   }
 
+  /// 单独发一次请求，不占「正在翻译」的位置，也不发事件：注释常在正在读、正在翻的那一章里
+  public func translateNote(_ html: String, of content: ContentID) async throws(VersoError) -> [String] {
+    let a = try await source(content)
+    let blocks = try await worker.segment(html).blocks.filter { !$0.skipped }
+    guard !blocks.isEmpty, !TitleFilter.isMostlyChinese(blocks.map(\.text).joined(separator: " ")) else { return [] }
+    var done = try repo.doneMap(content)
+    let missing = blocks.filter { done[$0.hash] == nil }
+    if !missing.isEmpty {
+      guard let key = try apiKey() else { throw Self.noKey }
+      let s = (try? settings()) ?? Settings()
+      let req = ChatRequest(
+        baseUrl: s.baseUrl, apiKey: key, model: s.model,
+        messages: Prompt.messages(style: s.translationStyle, title: a.title, prevContext: nil, items: missing.map { PromptItem(id: $0.id, text: $0.source) }),
+        json: true, stream: true, timeout: opts.requestTimeout)
+      var response: ChatResponse?
+      do {
+        for try await ev in client.events(req) { if case .done(let r) = ev { response = r } }
+      } catch {
+        throw (error as? VersoError) ?? DeepSeekClient.wrap(error)
+      }
+      guard let response else { throw VersoError(.cancelled, "已取消。") }
+      try repo.logUsage(
+        articleId: content.articleId, model: s.model, promptTokens: response.usage.promptTokens,
+        completionTokens: response.usage.completionTokens, at: clock.now())
+      let texts = try parseTranslations(response.content)
+      for b in missing {
+        guard let text = texts[b.id] else { continue }
+        let zh = try await worker.restore(text, source: b.source, links: b.links).html
+        try repo.saveBlock(content, hash: b.hash, html: zh, model: s.model, at: clock.now())
+        done[b.hash] = zh
+      }
+    }
+    return blocks.compactMap { done[$0.hash] }
+  }
+
   public func stop(_ content: ContentID) {
     if current?.content == content { current?.task?.cancel() }
   }

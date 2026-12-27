@@ -29,7 +29,10 @@ protocol BookPage: AnyObject {
   func setHighlights(_ items: [ReaderBridge.Highlight]) async -> [Int64]
   func scrollToHighlight(_ excerptId: Int64) async -> Bool
   func clearSelection() async
-  func showNote(_ html: String?, action: String) async
+  func showNote(_ html: String, action: String, for link: BookLink) async
+  func hideNotes() async
+  func setNoteTranslation(_ parts: [String], for link: BookLink) async
+  func setSide(_ width: CGFloat, was old: CGFloat)
 }
 
 extension ReaderBridge: BookPage {}
@@ -101,9 +104,8 @@ final class BookReaderStore {
   private(set) var tocRows: [BookTocRow] = []
   /// 键盘选中的那一行
   private(set) var tocCursor: Int?
-  /// 注释浮层开着
+  /// 有注释开着（旁边的，或弹出的）
   private(set) var noteOpen = false
-  @ObservationIgnored private var noteLink: BookLink?
 
   /// 「本章还有约 N 分钟」「全书 N%」正显示着
   private(set) var progressVisible = false
@@ -594,10 +596,14 @@ final class BookReaderStore {
       let note = link.isNote ? try? await books.footnote(link, in: bookId) : nil
       guard chapter?.id == id, !loading else { return }
       if let note {
-        noteLink = link
         noteOpen = true
         let atEnd = target.map { $0.chapterId != id }
-        await page.showNote(note, action: atEnd.map { $0 ? "到书末注释里看" : "到注释原处看" } ?? "")
+        await page.showNote(note, action: atEnd.map { $0 ? "到书末注释里看" : "到注释原处看" } ?? "", for: link)
+        // 在看双语的人，注释也给译文。译不出来就只有原文，不打扰
+        guard let target, translation.hasSome, translation.mode != .original,
+          let zh = try? await content.translateNote(note, of: .chapter(target.chapterId)), !zh.isEmpty, chapter?.id == id
+        else { return }
+        await page.setNoteTranslation(zh, for: link)
       } else if let target {
         jump(to: target.chapterId, target.anchor.map(Place.anchor) ?? .start, commit: false)
       } else {
@@ -606,8 +612,7 @@ final class BookReaderStore {
     }
   }
 
-  private func openNotePage() {
-    guard let link = noteLink else { return }
+  private func openNotePage(_ link: BookLink) {
     Task {
       guard let t = try? await books.resolve(link, in: bookId) else { return }
       jump(to: t.chapterId, t.anchor.map(Place.anchor) ?? .start, commit: false)
@@ -643,7 +648,7 @@ final class BookReaderStore {
     if notes.hasOverlay { return .leaveIt }
     if noteOpen {
       noteOpen = false
-      Task { await page.showNote(nil, action: "") }
+      Task { await page.hideNotes() }
     } else if tocOpen {
       closeToc()
     } else {
@@ -671,13 +676,13 @@ final class BookReaderStore {
       if chapter?.id == from, !loading { turn(to: target) }
     case .backToList: app?.leaveBook()
     case .openBookLink(let link, _): open(link)
-    case .openNote: openNotePage()
+    case .openNote(let link): openNotePage(link)
     case .noteClosed: noteOpen = false
     case .openImage(let src, _, _): openImage(src)
     case .retryBlock(let id): translation.retry(id)
     case .selectionChanged(let s): notes.selectionChanged(s)
     case .selectionCleared: notes.selectionCleared()
-    case .highlightClicked(let id, let rect): notes.highlightClicked(id, rect: rect)
+    case .highlightClicked(let id, let rect, let margin): notes.highlightClicked(id, rect: rect, margin: margin)
     case .highlightContextMenu(let id, let point, let rect): notes.highlightContextMenu(id, at: point, rect: rect)
     case .openFeed, .fetchFullText, .openAudio: break
     }

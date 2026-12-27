@@ -339,9 +339,57 @@ struct BookReaderStoreTests {
     try await wait { r.noteOpen }
     #expect(page.calls.last == "note <p>大干</p> 到书末注释里看" && r.chapter?.id == 1)
     #expect(r.escape() && !r.noteOpen)
-    page.send(.openNote)
+    page.send(.openNote(BookLink(file: 3, fragment: "n1", isNote: true)))
     try await settled(r, chapter: 4)
     #expect(page.calls.contains("anchor 3:n1") && r.returnPoint?.chapterId == 1)
+  }
+
+  @Test func footnoteIsTranslatedOnlyForBilingualReaders() async throws {
+    let r = try await opened()
+    let tap = ReaderBridge.Message.openBookLink(BookLink(file: 3, fragment: "n1", isNote: true), rect: .init(x: 0, y: 0, width: 0, height: 0))
+    page.send(tap)
+    try await wait { r.noteOpen }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!page.calls.contains { $0.hasPrefix("noteZh") }, "这一章没翻过：不花钱去翻注释")
+    r.translation.handle(.translationStatus(.chapter(1), status: .running, counts: .init(total: 2, done: 1, failed: 0)))
+    page.send(tap)
+    try await wait { page.calls.contains("noteZh n1 译 4 <p>大干</p>") }
+  }
+
+  @Test func panelGoesBesideTheTextWhenThereIsRoom() async throws {
+    let r = try await opened()
+    await notes.seed(chapter: 1, "海走了", note: "一")
+    await r.notes.reload()
+    let id = r.notes.excerpts[0].id
+    let mark = ReaderBridge.Rect(x: 400, y: 100, width: 80, height: 20), beside = ReaderBridge.Rect(x: 1000, y: 98, width: 250, height: 42)
+    page.send(.highlightClicked(excerptId: id, rect: mark, margin: beside))
+    try await wait { r.notes.panel.excerpt != nil }
+    #expect(r.notes.panelMargin == beside && !r.notes.wantsNoteFocus)
+    r.notes.closePanel()
+    #expect(r.notes.panelMargin == nil)
+    page.send(.highlightClicked(excerptId: id, rect: beside, margin: beside))
+    try await wait { r.notes.panel.excerpt != nil }
+    #expect(r.notes.wantsNoteFocus, "点旁边的想法：光标直接进去")
+    page.send(.highlightClicked(excerptId: id, rect: mark, margin: nil))
+    try await wait { r.notes.panelMargin == nil }
+
+    let box = CGSize(width: 1280, height: 800), size = CGSize(width: 278, height: 200)
+    #expect(BookNotesOverlay.place(mark.cgRect, margin: beside.cgRect, size: size, in: box) == CGSize(width: 986, height: 78))
+    let low = CGRect(x: 1000, y: 780, width: 250, height: 21)
+    #expect(BookNotesOverlay.place(mark.cgRect, margin: low, size: size, in: box).height == 588, "底下放不下就往上让")
+  }
+
+  @Test func drawerTellsThePageBeforeTheLayoutChanges() async throws {
+    let r = try await opened()
+    r.notes.openDrawer()
+    r.notes.openDrawer()
+    r.notes.closeDrawer()
+    r.notes.closeDrawer()
+    #expect(page.calls.filter { $0.hasPrefix("side") } == ["side 361 0", "side 0 361"])
+    #expect(BookColumn.shift(1079, drawer: false) == 0)
+    #expect(BookColumn.shift(1079, drawer: true) == 180.5, "1440 宽的窗口：正文一点不动")
+    #expect(BookColumn.shift(919, drawer: true) == 109.5, "1280：往左让一些")
+    #expect(BookColumn.shift(639, drawer: true) == 0)
   }
 
   @Test func noteWithoutTextJumpsAndDeadLinksSaySo() async throws {
@@ -539,7 +587,10 @@ final class FakePage: BookPage {
     return true
   }
   func clearSelection() async { calls.append("clearSelection") }
-  func showNote(_ html: String?, action: String) async { calls.append(html.map { "note \($0) \(action)" } ?? "hideNote") }
+  func showNote(_ html: String, action: String, for link: BookLink) async { calls.append("note \(html) \(action)") }
+  func hideNotes() async { calls.append("hideNote") }
+  func setNoteTranslation(_ parts: [String], for link: BookLink) async { calls.append("noteZh \(link.fragment ?? "") \(parts.joined())") }
+  func setSide(_ width: CGFloat, was old: CGFloat) { calls.append("side \(Int(width)) \(Int(old))") }
 }
 
 actor FakeBooks: BookService, ReadingProgressService {
@@ -621,6 +672,7 @@ actor FakeTranslation: TranslationService {
   func estimate(_ c: ContentID) throws(VersoError) -> Estimate { throw VersoError(.internal, "") }
   func start(_ c: ContentID, mode: TranslateMode, priorityBlockIds: [String]) throws(VersoError) { log.append("start \(id(c))") }
   func retryBlock(_ c: ContentID, _ blockId: String) throws(VersoError) { log.append("retry \(id(c)) \(blockId)") }
+  func translateNote(_ html: String, of c: ContentID) -> [String] { ["译 \(id(c)) \(html)"] }
   func stop(_ c: ContentID) { log.append("stop \(id(c))") }
   func clear(_ c: ContentID) throws(VersoError) {}
   func translateTitles(_ ids: [Int64]) throws(VersoError) -> [Int64: String] { [:] }

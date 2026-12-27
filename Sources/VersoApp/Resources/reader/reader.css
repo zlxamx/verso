@@ -1525,12 +1525,13 @@ mark.verso-hl.verso-hl-pulse {
 }
 
 /* 注释常是列表里的一条：单独拿出来，序号总是 1，和注释自己的号对不上 */
-#verso-note .verso-note-body :is(ol, ul) {
+.verso-note-body :is(ol, ul) {
   padding: 0;
   list-style: none;
 }
 
-#verso-note .verso-note-body > :last-child {
+#verso-note .verso-note-body > :last-child,
+.verso-side-note .verso-note-body > :last-child {
   margin-bottom: 0;
 }
 
@@ -1546,6 +1547,131 @@ mark.verso-hl.verso-hl-pulse {
 
 #verso-note button:hover {
   text-decoration: underline;
+}
+
+.verso-note-zh {
+  margin-top: 6px;
+  color: var(--color-zh);
+}
+
+.verso-note-zh p {
+  margin: 0;
+}
+
+.verso-note-zh a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+#verso-note .verso-note-zh {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* 旁注：没有框，像印在书页边上的小字 */
+#verso-margin {
+  position: absolute;
+  top: 0;
+  height: 0;
+  font-size: 13px;
+  line-height: 21px;
+}
+
+html:not(.verso-margin-on) #verso-margin,
+.verso-print #verso-margin {
+  display: none;
+}
+
+/* 想法写在旁边了，高亮后面就不再点圆点 */
+.verso-margin-on .verso-hl-note {
+  display: none;
+}
+
+.verso-thought,
+.verso-side-note {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  outline: none;
+}
+
+.verso-thought[hidden] {
+  display: none;
+}
+
+.verso-thought {
+  display: flex;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.verso-thought:hover,
+.verso-thought:focus-visible {
+  color: var(--color-ink);
+}
+
+.verso-thought:focus-visible {
+  text-decoration: underline;
+}
+
+.verso-thought-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--hl-yellow-dot);
+}
+
+.verso-dot-green { background: var(--hl-green-dot); }
+.verso-dot-blue { background: var(--hl-blue-dot); }
+.verso-dot-pink { background: var(--hl-pink-dot); }
+
+.verso-thought-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.verso-side-note .verso-note-body {
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.verso-side-note .verso-note-body p {
+  margin: 0 0 6px;
+}
+
+.verso-side-note button {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: 12px/18px var(--font-sans);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.verso-side-note button:hover {
+  text-decoration: underline;
+}
+
+.verso-book .verso-article a.verso-note-on {
+  border-radius: 4px;
+  background: var(--color-accent-soft);
+}
+
+/* 右边开着笔记抽屉：网页窄了，正文仍停在原来居中的地方；放不下时才往左让，离抽屉至少 20px */
+.verso-book #verso-page {
+  margin-left: max(0px, min((100vw + var(--verso-side, 0px) - 748px) / 2, 100vw - 724px));
 }
 
 @media (prefers-color-scheme: dark) {

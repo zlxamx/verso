@@ -162,8 +162,14 @@
   var focusHoldTimer = 0
   // 读书（loadArticle 带了 book 才有）
   var bookSettleTimer = 0
-  var note = null // 就地弹出的注释
+  var note = null // 就地弹出的注释 { url, link, node }（右边放不下时）
   var noteLink = null // 最近点的书内链接，注释贴着它放
+  var margin = null // 正文右边的旁注，盖在页面上、跟着正文滚；第一次用到时建
+  var marginOn = false
+  var marginRaf = 0
+  var sideNotes = [] // 旁边开着的注释，同 note
+  var thoughts = [] // 旁边的想法 { id, node }
+  var side = { width: 0, target: 0, on: true } // 右边的笔记抽屉多宽；网页还没跟着变窄（变宽）时先不挪正文
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -1269,6 +1275,7 @@
   }
   /** 图片载入、译文插入让正文变高：恢复中的跟着修正；已经滚动过的，眼前换了内容，按新布局重报 */
   function onBodyResize() {
+    scheduleMargin()
     if (!posOn) return
     // 开始观察时会先回调一次，那时入场动画还没走完，坐标是偏的：高度没变就不动
     if (bodyHeight() === posHeight) return
@@ -1544,7 +1551,7 @@
   /** 文章头部、目录刻度、滚动条、按钮上的选区不上报 */
   function blockedForSelection(n) {
     var e = nodeElement(n)
-    return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, #verso-note, button')
+    return !e || !!e.closest('#verso-header, #verso-toc, #verso-scrollbar, #verso-note, #verso-margin, button')
   }
 
   /** 译文节点里的文字（range 给出时只取选中的部分）；跳过 KaTeX、按钮 */
@@ -1980,6 +1987,7 @@
     })
     paintHighlights(m, located)
     paintTranslations()
+    setThoughts(items)
     return missing
   }
 
@@ -2066,9 +2074,7 @@
     // 只看译文模式下优先译文侧的高亮；原文显示时译文侧的只作对照（不上色），不算
     var onlyZh = root.classList.contains('verso-only-zh')
     var zhSide = all.filter(function (mk) { return mk.classList.contains('verso-hl-zh') })
-    var targets = onlyZh && zhSide.length ? zhSide : all.filter(function (mk) {
-      return !mk.classList.contains('verso-hl-zh') || mk.classList.contains('verso-hl-solo') || onlyZh
-    })
+    var targets = onlyZh && zhSide.length ? zhSide : all.filter(activeMark)
     var cls = 'verso-hl-pulse'
     if (!targets.length) {
       // 只有段落锚点（划在译文上、或原文模式下高亮看不见）：滚到该段
@@ -2093,59 +2099,282 @@
     return true
   }
 
-  // ---------- 书：注释就地弹出 ----------
+  // ---------- 书：正文旁边的想法和注释 ----------
+  // 右边够宽就放旁边、和那一行对齐，不挡正文；不够宽时注释就地弹出，想法只留一个圆点。
 
-  /** 贴着刚点的注释号放，默认在下面，下面放不下就到上面。内容和正文走同一套净化 */
-  function showNote(html, action) {
-    hideNote()
-    if (!bookImages) return
-    note = el('aside')
-    note.id = 'verso-note'
-    note.setAttribute('role', 'note')
-    note.setAttribute('aria-label', '注释')
-    note.tabIndex = -1
+  var MARGIN_GAP = 32
+  var MARGIN_EDGE = 20
+  var MARGIN_MIN = 210
+  var MARGIN_MAX = 260
+  var MARGIN_SPACE = 12 // 挨着的两条至少隔这么远
+  var MARGIN_LINE = 21
+  var SIDE_WAIT_MS = 500
+
+  /** 高亮在现在的模式下看得见、点得到（对照时译文侧的只作对照） */
+  function activeMark(mk) {
+    return displayed(mk) && (!mk.classList.contains('verso-hl-zh') || mk.classList.contains('verso-hl-solo') || root.classList.contains('verso-only-zh'))
+  }
+
+  /** 这个行内元素所在那一行的中线。注释号是上标，不能按它自己的高度算 */
+  function lineCenter(node) {
+    var rects = node.getClientRects()
+    var r = (rects[0] && rects[0].height ? rects[0] : null) || node.getBoundingClientRect()
+    var mid = r.top + r.height / 2
+    var block = node.closest('p, li, h1, h2, h3, h4, h5, h6, dd, dt, td, blockquote, [data-block-id], [data-verso-for]')
+    var lh = block ? parseFloat(window.getComputedStyle(block).lineHeight) : NaN
+    if (!(lh > 0)) return mid
+    var top = block.getBoundingClientRect().top + (parseFloat(window.getComputedStyle(block).paddingTop) || 0)
+    return top + (Math.max(0, Math.floor((mid - top) / lh)) + 0.5) * lh
+  }
+
+  /** 注释号在哪。译文重画后换了节点，按地址再找 */
+  function noteAnchor(n) {
+    if (n.link && n.link.isConnected && displayed(n.link)) return n.link
+    var all = root.querySelectorAll('a[href]')
+    for (var i = 0; i < all.length; i++) if (all[i].getAttribute('href') === n.url && displayed(all[i])) return (n.link = all[i])
+    return null
+  }
+
+  function scheduleMargin() {
+    if (!bookImages || marginRaf) return
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16) }
+    marginRaf = raf(function () {
+      marginRaf = 0
+      layoutMargin()
+    })
+  }
+
+  /** 按文中先后从上往下排：各自对齐那一行，挤在一起的往下让 */
+  function layoutMargin() {
+    var box = root.getBoundingClientRect()
+    var room = bookImages ? (window.innerWidth || 0) - box.right : 0
+    var on = room >= MARGIN_GAP + MARGIN_MIN + MARGIN_EDGE
+    if (on !== marginOn) {
+      marginOn = on
+      document.documentElement.classList.toggle('verso-margin-on', on)
+      if (!on) closeSideNotes()
+    }
+    if (!on || (!thoughts.length && !sideNotes.length)) return
+    margin.style.left = box.right + MARGIN_GAP + 'px'
+    margin.style.width = Math.min(MARGIN_MAX, room - MARGIN_GAP - MARGIN_EDGE) + 'px'
+    var first = {}
+    var marks = thoughts.length ? root.querySelectorAll('mark.verso-hl') : []
+    for (var i = 0; i < marks.length; i++) {
+      var id = marks[i].getAttribute('data-excerpt-id')
+      if (!first[id] && activeMark(marks[i])) first[id] = marks[i]
+    }
+    var y = scrollTop()
+    var list = []
+    thoughts.forEach(function (t) {
+      var at = first[t.id]
+      t.node.hidden = !at
+      if (at) list.push({ node: t.node, y: lineCenter(at) + y - MARGIN_LINE / 2 })
+    })
+    sideNotes.forEach(function (n) {
+      var at = noteAnchor(n)
+      if (at) n.y = lineCenter(at) + y - MARGIN_LINE / 2
+      list.push({ node: n.node, y: n.y || 0 })
+    })
+    list.sort(function (a, b) { return a.y - b.y })
+    var bottom = -Infinity
+    list.forEach(function (it) {
+      var top = Math.max(it.y, bottom + MARGIN_SPACE)
+      it.node.style.top = Math.round(top) + 'px'
+      bottom = top + it.node.getBoundingClientRect().height
+    })
+  }
+
+  function marginLayer() {
+    if (!margin) {
+      margin = el('div')
+      margin.id = 'verso-margin'
+      document.body.appendChild(margin)
+    }
+    return margin
+  }
+
+  function setThoughts(items) {
+    thoughts.forEach(function (t) { t.node.remove() })
+    thoughts = []
+    if (!bookImages) return marginOn ? layoutMargin() : undefined
+    ;(items || []).forEach(function (it) {
+      var text = String((it && it.note) || '').trim()
+      if (!text) return
+      var b = el('button', 'verso-thought')
+      b.type = 'button'
+      b.setAttribute('aria-label', '想法：' + text)
+      b.appendChild(el('span', 'verso-thought-dot verso-dot-' + (HL_COLORS[it.color] ? it.color : 'yellow')))
+      b.appendChild(el('span', 'verso-thought-text', text))
+      onTap(b, function () {
+        var r = rectOf(b.getBoundingClientRect())
+        post({ type: 'highlightClicked', excerptId: it.excerptId, rect: r, margin: r })
+      })
+      marginLayer().appendChild(b)
+      thoughts.push({ id: String(it.excerptId), node: b })
+    })
+    layoutMargin()
+  }
+
+  /** 点了正文里的高亮：编辑它的面板放在旁边哪里。旁边放不下时没有 */
+  function marginRect(excerptId, rect) {
+    if (!marginOn) return undefined
+    for (var i = 0; i < thoughts.length; i++) {
+      if (thoughts[i].id === String(excerptId) && !thoughts[i].node.hidden) return rectOf(thoughts[i].node.getBoundingClientRect())
+    }
+    var box = root.getBoundingClientRect()
+    var room = (window.innerWidth || 0) - box.right
+    return { x: box.right + MARGIN_GAP, y: rect.y + (rect.height - MARGIN_LINE) / 2, width: Math.min(MARGIN_MAX, room - MARGIN_GAP - MARGIN_EDGE), height: MARGIN_LINE }
+  }
+
+  /** 内容和正文走同一套净化 */
+  function noteNode(html, action, url) {
+    var node = el('aside')
+    node.setAttribute('role', 'note')
+    node.setAttribute('aria-label', '注释')
+    node.tabIndex = -1
     var body = el('div', 'verso-article verso-note-body')
     body.lang = root.lang
     body.innerHTML = sanitizeArticle(html)
-    note.appendChild(body)
+    node.appendChild(body)
     if (action) {
       var go = el('button', null, action)
       go.type = 'button'
       onTap(go, function () {
         hideNote()
-        post({ type: 'openNote' })
+        post({ type: 'openNote', url: url || '' })
       })
-      note.appendChild(go)
+      node.appendChild(go)
     }
-    document.body.appendChild(note)
-    var at = noteLink && noteLink.isConnected ? noteLink.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 }
-    var box = note.getBoundingClientRect()
+    return node
+  }
+
+  function showNote(html, action, url) {
+    if (!bookImages) return
+    var link = noteLink && (!url || noteLink.getAttribute('href') === url) ? noteLink : null
+    var n = { url: url || '', link: link, node: noteNode(html, action, url) }
+    layoutMargin()
+    if (marginOn) {
+      dropPopup()
+      sideNotes = sideNotes.filter(function (o) {
+        if (o.url !== n.url) return true
+        o.node.remove()
+        return false
+      })
+      n.node.className = 'verso-side-note'
+      marginLayer().appendChild(n.node)
+      sideNotes.push(n)
+      markNoteLinks()
+      layoutMargin()
+    } else {
+      hideNote()
+      n.node.id = 'verso-note'
+      document.body.appendChild(n.node)
+      note = n
+      placePopup()
+    }
+    n.node.focus({ preventScroll: true })
+  }
+
+  /** 贴着注释号放，默认在下面，下面放不下就到上面 */
+  function placePopup() {
+    var at = note.link && note.link.isConnected ? note.link.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 }
+    var box = note.node.getBoundingClientRect()
     var h = window.innerHeight || 0
     var y = at.bottom + 10
     if (y + box.height > h - 12 && at.top - 10 - box.height > viewTop()) y = at.top - 10 - box.height
-    note.style.left = Math.max(12, Math.min(at.left - 20, (window.innerWidth || 0) - box.width - 28)) + 'px'
-    note.style.top = Math.round(y + scrollTop()) + 'px'
-    note.focus({ preventScroll: true })
+    note.node.style.left = Math.max(12, Math.min(at.left - 20, (window.innerWidth || 0) - box.width - 28)) + 'px'
+    note.node.style.top = Math.round(y + scrollTop()) + 'px'
   }
-  function hideNote() {
+
+  /** 注释的译文，晚一点才到 */
+  function setNoteTranslation(url, parts) {
+    var n = note && note.url === url ? note : sideNotes.filter(function (o) { return o.url === url })[0]
+    if (!n || !parts || !parts.length) return
+    var old = n.node.querySelector('.verso-note-zh')
+    if (old) old.remove()
+    var zh = el('div', 'verso-note-zh')
+    zh.lang = 'zh-CN'
+    parts.forEach(function (html) {
+      var p = el('p')
+      p.innerHTML = sanitizeTranslation(html)
+      // 开头的注释号原文里已经有了
+      var no = p.firstElementChild
+      if (no && no.tagName === 'A' && !normText(p.textContent.slice(0, p.textContent.indexOf(no.textContent))) && /^https:\/\/verso-book\.invalid\//.test(no.getAttribute('href') || '')) no.remove()
+      zh.appendChild(p)
+    })
+    n.node.insertBefore(zh, n.node.querySelector('.verso-note-body').nextSibling)
+    if (n === note) placePopup()
+    else layoutMargin()
+  }
+
+  /** 旁边开着哪几条，正文里的号就标着 */
+  function markNoteLinks() {
+    var old = root.querySelectorAll('.verso-note-on')
+    for (var i = 0; i < old.length; i++) old[i].classList.remove('verso-note-on')
+    sideNotes.forEach(function (n) {
+      var at = noteAnchor(n)
+      if (at) at.classList.add('verso-note-on')
+    })
+  }
+  function closeSideNotes(test) {
+    var gone = sideNotes.filter(function (n) { return !test || test(n) })
+    if (!gone.length) return
+    sideNotes = sideNotes.filter(function (n) { return gone.indexOf(n) < 0 })
+    gone.forEach(function (n) { n.node.remove() })
+    markNoteLinks()
+    if (!sideNotes.length) post({ type: 'noteClosed' })
+    scheduleMargin()
+  }
+  function dropPopup() {
     if (!note) return
-    note.remove()
+    note.node.remove()
     note = null
     post({ type: 'noteClosed' })
+  }
+  function hideNote() {
+    dropPopup()
+    closeSideNotes()
   }
   document.addEventListener(
     'mousedown',
     function (e) {
-      if (note && !note.contains(e.target)) hideNote()
+      if (note && !note.node.contains(e.target)) dropPopup()
     },
     true
   )
   /** 滚出屏幕就收起，免得 Esc 先去关一个看不见的东西 */
   function dropNoteOffscreen() {
-    if (!note) return
-    var r = note.getBoundingClientRect()
-    if (r.bottom < 0 || r.top > (window.innerHeight || 0)) hideNote()
+    function off(n) {
+      var r = n.node.getBoundingClientRect()
+      return r.bottom < 0 || r.top > (window.innerHeight || 0)
+    }
+    if (note && off(note)) dropPopup()
+    closeSideNotes(off)
   }
+  function inNote(node) {
+    return !!(note && note.node.contains(node)) || sideNotes.some(function (n) { return n.node.contains(node) })
+  }
+
+  /** 笔记抽屉开、关：网页会窄（宽）这么多，正文尽量停在原处（见 #verso-page 的 margin）。target = 变完以后网页多宽 */
+  function setSide(width, target) {
+    clearTimeout(side.timer)
+    // 同时又拖了窗口的话等不到那个宽度：半秒后不管怎样都算数，免得正文一直偏着
+    side = { width: width, target: target, on: false, timer: setTimeout(function () { applySide(true) }, SIDE_WAIT_MS) }
+    applySide()
+  }
+  function applySide(force) {
+    if (side.on) return
+    var w = window.innerWidth || 0
+    if (!force && (side.width ? w > side.target + 1 : w < side.target - 1)) return
+    side.on = true
+    clearTimeout(side.timer)
+    document.documentElement.style.setProperty('--verso-side', side.width + 'px')
+    if (bookImages) layoutMargin()
+  }
+  window.addEventListener('resize', function () {
+    applySide()
+    if (bookImages) layoutMargin()
+  })
 
   // ---------- 事件 ----------
 
@@ -2269,7 +2498,7 @@
       if (hit) {
         var cur = window.getSelection ? window.getSelection() : null
         if (!cur || cur.isCollapsed) {
-          post({ type: 'highlightClicked', excerptId: hit.excerptId, rect: hit.rect })
+          post({ type: 'highlightClicked', excerptId: hit.excerptId, rect: hit.rect, margin: marginRect(hit.excerptId, hit.rect) })
           return
         }
       }
@@ -2292,7 +2521,9 @@
         var href = a.getAttribute('href') || ''
         // 书内链接（BookLink）：跳到哪、是不是注释由 Swift 判断
         if (bookImages && href.indexOf('https://verso-book.invalid/') === 0) {
-          if (!note || !note.contains(a)) noteLink = a
+          // 再点一下已经开着的：收起
+          if (sideNotes.some(function (n) { return n.link === a })) return closeSideNotes(function (n) { return n.link === a })
+          if (!inNote(a)) noteLink = a
           post({ type: 'bookLink', url: href, rect: rectOf(a.getBoundingClientRect()) })
           return
         }
@@ -2329,6 +2560,7 @@
       clearTimeout(posTargetTimer)
       clearTimeout(bookSettleTimer)
       hideNote()
+      setThoughts([])
       articleGen++
       var gen = articleGen
       articleId = a.articleId
@@ -2399,6 +2631,7 @@
       else apply(id, block)
       var targetEl = blockEl(id)
       if (targetEl && /^H[1-3]$/.test(targetEl.tagName)) buildToc()
+      scheduleMargin()
     },
 
     /** 开始翻译时给所有待翻段落显示骨架，停止时清掉 */
@@ -2433,6 +2666,7 @@
         if (rep) window.scrollBy(0, rep.getBoundingClientRect().top - anchor.top)
       }
       updateTocActive(true)
+      scheduleMargin()
       return anchor ? anchor.id : null
     },
 
@@ -2497,9 +2731,17 @@
       return endNav.getBoundingClientRect().bottom <= (window.innerHeight || 0) + 1
     },
 
-    /** 书：注释就地弹出。action 是底下那个按钮的字，点了发 openNote；收起时发 noteClosed */
-    showNote: function (html, action) {
-      showNote(html, action)
+    /** 书：在刚点的注释号旁边放出注释（右边够宽放旁边，不够就地弹出）。action 是底下那个按钮的字，点了发 openNote；都收起时发 noteClosed */
+    showNote: function (html, action, url) {
+      showNote(html, action, url)
+    },
+    /** 书：注释的译文到了，一段一项 */
+    setNoteTranslation: function (url, parts) {
+      setNoteTranslation(url, parts)
+    },
+    /** 书：右边开（width > 0）、关（0）笔记抽屉；要在 App 改布局之前调 */
+    setSide: function (width, target) {
+      setSide(width, target)
     },
     hideNote: function () {
       hideNote()
@@ -2526,7 +2768,7 @@
 
     /**
      * N1-02：按摘录锚点画高亮（loadArticle 之后、摘录变更之后由 Swift 调用；重复调用先清掉旧的）。
-     * items: [{ excerptId, color, hasNote, quoteText, prefixText, suffixText, startBlockId, startOffset, endBlockId, endOffset }]
+     * items: [{ excerptId, color, hasNote, note（书：放在旁边的想法）, quoteText, prefixText, suffixText, startBlockId, startOffset, endBlockId, endOffset }]
      * 返回未能定位的 excerptId 列表
      */
     setHighlights: function (items) {

@@ -17,6 +17,7 @@ final class ReaderBridge: NSObject {
   var onProcessTerminated: (() -> Void)?
   private var needsTerminationRecovery = false
   private var focusOn = false
+  private var side: CGFloat = 0
   private let schemeHandler: ReaderSchemeHandler
   private let shellURL: URL
   /// 读的是哪本书；nil = 读文章
@@ -35,7 +36,8 @@ final class ReaderBridge: NSObject {
     /// 选区收起、开始滚动、换文章
     case selectionCleared
     /// 点了已有高亮（链接里的高亮按链接处理）
-    case highlightClicked(excerptId: Int64, rect: Rect)
+    /// margin：书的正文旁边放得下时，编辑它的面板放那里
+    case highlightClicked(excerptId: Int64, rect: Rect, margin: Rect?)
     /// N6-03：在已有高亮上右键（JS 已拦下 WebKit 的菜单）：point 是右键处（视口 CSS 像素），rect 同 highlightClicked
     case highlightContextMenu(excerptId: Int64, point: CGPoint, rect: Rect)
     /// 滚动停下、换文章前：读到哪了
@@ -46,9 +48,9 @@ final class ReaderBridge: NSObject {
     case backToList
     /// 书：点了书内链接（含注释号，看 link.isNote）；rect 是链接的位置，注释浮层贴着它放
     case openBookLink(BookLink, rect: Rect)
-    /// 书：点了注释浮层底下的「到书末注释里看」
-    case openNote
-    /// 书：注释浮层收起了（点别处、滚远、换章）
+    /// 书：点了某条注释底下的「到书末注释里看」
+    case openNote(BookLink)
+    /// 书：注释都收起了（点别处、滚远、换章）
     case noteClosed
   }
 
@@ -139,6 +141,8 @@ final class ReaderBridge: NSObject {
     /// yellow | green | blue | pink，其他值按 yellow 画
     var color: String
     var hasNote: Bool
+    /// 书：写在正文旁边的想法；文章不传
+    var note: String? = nil
     var quoteText: String
     var prefixText: String
     var suffixText: String
@@ -321,9 +325,21 @@ final class ReaderBridge: NSObject {
   /// 书：章末的「下一章」已经整个露出来
   func atChapterEnd() async -> Bool { (await call("return VersoReader.atEnd()") as? Bool) ?? false }
 
-  /// 书：在刚点的注释号旁边弹出注释（网页里再净化一遍）；nil = 收起
-  func showNote(_ html: String?, action: String = "") async {
-    if let html { await call("VersoReader.showNote(h, a)", ["h": html, "a": action]) } else { await call("VersoReader.hideNote()") }
+  /// 书：放出 link 那条注释（网页里再净化一遍）：右边够宽放旁边，不够就在注释号旁边弹出
+  func showNote(_ html: String, action: String, for link: BookLink) async {
+    await call("VersoReader.showNote(h, a, u)", ["h": html, "a": action, "u": link.url])
+  }
+  func hideNotes() async { await call("VersoReader.hideNote()") }
+  func setNoteTranslation(_ parts: [String], for link: BookLink) async {
+    await call("VersoReader.setNoteTranslation(u, p)", ["u": link.url, "p": parts])
+  }
+
+  /// 书：右边要开（width > 0）、关（0）笔记抽屉。同 setFocus，当场发出：网页要在变窄、变宽之前知道，正文才能停在原处
+  func setSide(_ width: CGFloat, was old: CGFloat) {
+    side = width
+    guard isReady else { return }
+    webView.callAsyncJavaScript(
+      "VersoReader.setSide(w, t)", arguments: ["w": Double(width), "t": Double(webView.bounds.width + old - width)], in: nil, in: .page, completionHandler: nil)
   }
 
   /// 保存摘录后清掉网页里的选区
@@ -341,6 +357,7 @@ final class ReaderBridge: NSObject {
       Log.info("阅读页 ready")
       isReady = true
       if focusOn { setFocus(true, nav: nil) }
+      if side > 0 { setSide(side, was: side) }
       if let a = lastAppearance {
         lastAppearance = nil
         Task { await setAppearance(a) }
@@ -388,7 +405,7 @@ final class ReaderBridge: NSObject {
       }
       if let c = Self.decodeMessage(msg, as: Click.self), let link = BookLink(url: c.url) { onMessage?(.openBookLink(link, rect: c.rect)) }
     case "openNote":
-      onMessage?(.openNote)
+      if let link = BookLink(url: msg["url"] as? String ?? "") { onMessage?(.openNote(link)) }
     case "noteClosed":
       onMessage?(.noteClosed)
     case "selectionCleared":
@@ -397,8 +414,9 @@ final class ReaderBridge: NSObject {
       struct Click: Decodable {
         var excerptId: Int64
         var rect: Rect
+        var margin: Rect?
       }
-      if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect)) }
+      if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect, margin: c.margin)) }
     case "highlightContextMenu":
       struct Menu: Decodable {
         var excerptId: Int64

@@ -24,11 +24,11 @@ struct BookNotesOverlay: View {
             .onDisappear { monitor.selectionFrame = .null }
         }
         if let e = notes.panel.excerpt, let r = notes.panelRect {
-          BookHighlightPanel(notes: notes, excerpt: e)
+          BookHighlightPanel(notes: notes, excerpt: e, width: notes.panelMargin.map { $0.width } ?? 292)
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { panelSize = $0 }
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.panelFrame = $0 }
-            .offset(ReaderNotesOverlay.place(r.cgRect, size: panelSize, in: geo.size))
+            .offset(Self.place(r.cgRect, margin: notes.panelMargin?.cgRect, size: panelSize, in: geo.size))
             .onDisappear { monitor.panelFrame = .null }
         }
       }
@@ -41,6 +41,15 @@ struct BookNotesOverlay: View {
       }
     }
     .onDisappear { monitor.stop() }
+  }
+
+  /// 旁边放得下：盖在那条旁注上，字的位置对齐；下面不够就往上让
+  static func place(_ anchor: CGRect, margin: CGRect?, size: CGSize, in box: CGSize) -> CGSize {
+    guard let margin else { return ReaderNotesOverlay.place(anchor, size: size, in: box) }
+    let edge: CGFloat = 6
+    return CGSize(
+      width: max(edge, min(margin.minX - BookHighlightPanel.padding, box.width - size.width - edge)),
+      height: max(edge, min(margin.minY - BookHighlightPanel.padding - 6, box.height - size.height - 12)))
   }
 }
 
@@ -108,28 +117,29 @@ private struct ToolButton<Icon: View>: View {
 private struct BookHighlightPanel: View {
   @Bindable var notes: BookNotesStore
   let excerpt: Excerpt
+  let width: CGFloat
+  static let padding: CGFloat = 14
   @FocusState private var focused: Bool
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.versoAccent) private var accent
 
   var body: some View {
     let dark = scheme == .dark
     VStack(alignment: .leading, spacing: 0) {
-      ExcerptActions(notes: notes, editor: notes.panel, excerpt: excerpt, swatch: 22)
-      PanelLabel(text: "我的想法", trailing: "自动保存").padding(.top, 12)
       NoteTextEditor(
-        text: Binding(get: { notes.panel.draft }, set: { notes.panel.edited($0) }), minLines: 2, maxHeight: 140, focus: $focused
-      )
-      .padding(.top, 4)
-      Rectangle().fill(VersoPalette.line(dark)).frame(height: 1).padding(.top, 10)
-      Button { notes.sharePanel() } label: { Label("分享为图片", systemImage: "square.and.arrow.up") }
-        .buttonStyle(.plain)
-        .font(.system(size: 12))
-        .foregroundStyle(VersoPalette.muted(dark))
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.top, 10)
+        text: Binding(get: { notes.panel.draft }, set: { notes.panel.edited($0) }), placeholder: "写下想法，自动保存", minLines: 3, maxHeight: 180,
+        focus: $focused)
+      HStack {
+        ColorSwatches(current: excerpt.color, size: 20) { c in Task { await notes.setColor(excerpt, c) } }
+        Spacer()
+        VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片", iconSize: 13) { notes.sharePanel() }
+      }
+      .padding(.top, 8)
+      Rectangle().fill(VersoPalette.line(dark)).frame(height: 1).padding(.top, 6)
+      footer(dark).padding(.top, 10)
     }
-    .frame(width: 292)
-    .notePanel(padding: 14)
+    .frame(width: width)
+    .notePanel(padding: Self.padding)
     .panelKeys { key in
       guard key == .escape else { return false }
       notes.closePanel()
@@ -141,5 +151,19 @@ private struct BookHighlightPanel: View {
       notes.wantsNoteFocus = false
       DispatchQueue.main.async { focused = true }
     }
+  }
+
+  private func footer(_ dark: Bool) -> some View {
+    HStack {
+      if excerpt.cards.isEmpty {
+        Button("写成卡片") { notes.writeCard(excerpt) }.fontWeight(.medium).foregroundStyle(accent.color(dark: dark)).help("到笔记页写成一张卡片")
+      }
+      Spacer()
+      Button("删除") { if let e = notes.panel.current { Task { await notes.requestDelete(e) } } }
+        .foregroundStyle(VersoPalette.muted(dark))
+        .help("删除这条摘录")
+    }
+    .buttonStyle(.plain)
+    .font(.system(size: 13))
   }
 }

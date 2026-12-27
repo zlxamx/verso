@@ -114,6 +114,8 @@ public protocol TranslationService: Sendable {
   /// 立即返回。没有 Key → 立即抛 NO_KEY，不发请求；另一篇在翻译时先停掉它
   func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError)
   func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError)
+  /// 书里一条注释的译文，一段一项；注释在 content 这一章里，译文和这一章共用一份缓存，没翻过的当场翻。本来就是中文时为空
+  func translateNote(_ html: String, of content: ContentID) async throws(VersoError) -> [String]
   /// 中止未返回的请求，已完成的段落保留
   func stop(_ content: ContentID) async
   /// 删除它的全部译文（文章连同 titleZh），状态回到 none
@@ -129,6 +131,7 @@ public protocol TranslationService: Sendable {
 
 /// 文章的简写
 extension TranslationService {
+  public func translateNote(_ html: String, of content: ContentID) async throws(VersoError) -> [String] { [] }
   public func view(_ articleId: Int64) async throws(VersoError) -> TranslationView { try await view(.article(articleId)) }
   public func estimate(_ articleId: Int64) async throws(VersoError) -> Estimate { try await estimate(.article(articleId)) }
   public func start(_ articleId: Int64, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {

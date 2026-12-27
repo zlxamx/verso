@@ -8,6 +8,7 @@ struct BookTopBar: View {
   let book: BookReaderStore
   @Environment(\.colorScheme) private var scheme
   @State private var sides: [CGFloat] = [0, 0]
+  @State private var width: CGFloat = 0
 
   var body: some View {
     let dark = scheme == .dark
@@ -17,8 +18,9 @@ struct BookTopBar: View {
       trailing.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { sides[1] = $0 }
     }
     .frame(height: 52)
-    // 两边按宽的那边留，标题才在正中。放在背景里：窗口窄时只截标题，不会把顶栏撑宽
-    .background { BookTitleLabel(book: book).padding(.horizontal, max(sides[0], sides[1]) + 16) }
+    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+    // 放在背景里：窗口窄时只截标题，不会把顶栏撑宽
+    .background { BookTitleLabel(book: book).padding(.leading, titleInsets.0).padding(.trailing, titleInsets.1) }
     .background(WindowDragArea())
     .background(VersoPalette.bg(dark))
     .overlay(alignment: .bottom) {
@@ -29,6 +31,13 @@ struct BookTopBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("读书工具栏")
+  }
+
+  /// 两边按宽的那边留，标题才在正文栏的正中
+  private var titleInsets: (CGFloat, CGFloat) {
+    let center = width / 2 + BookColumn.shift(width, drawer: book.notes.drawerOpen)
+    let half = max(0, min(center - sides[0], width - center - sides[1]) - 16)
+    return (max(0, center - half), max(0, width - center - half))
   }
 
   /// 82 = 红绿灯

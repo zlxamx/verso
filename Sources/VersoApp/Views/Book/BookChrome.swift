@@ -7,12 +7,14 @@ struct BookChrome: ViewModifier {
   let app: AppStore
   let book: BookReaderStore
   @Environment(\.versoReduceMotion) private var reduceMotion
+  @State private var width: CGFloat = 0
 
   func body(content: Content) -> some View {
     // 动画只挂在叠加层上，不能挂到 content：正文会每帧重新换行
     content
+      .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
       .overlay(alignment: .bottom) {
-        BookBottom(app: app, book: book)
+        BookBottom(app: app, book: book, shift: BookColumn.shift(width, drawer: book.notes.drawerOpen))
           .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: book.progressVisible)
           .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: book.returnPoint)
           .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: book.focus.hintVisible)
@@ -41,6 +43,8 @@ struct BookChrome: ViewModifier {
 private struct BookBottom: View {
   let app: AppStore
   let book: BookReaderStore
+  /// 正文栏偏了多少
+  let shift: CGFloat
   @Environment(\.colorScheme) private var scheme
   @Environment(\.versoAccent) private var accent
 
@@ -48,13 +52,13 @@ private struct BookBottom: View {
     let dark = scheme == .dark
     VStack(spacing: 0) {
       if book.returnPoint != nil, !book.loading, app.toast == nil {
-        ReturnChip(book: book).padding(.bottom, 18).transition(.opacity)
+        ReturnChip(book: book).padding(.bottom, 18).offset(x: shift).transition(.opacity)
       } else if book.focus.hintVisible, app.toast == nil {
         hint(dark)
       }
       if book.focus.isActive { BookBanner(book: book, lineBelow: false) }
       if book.chapter != nil {
-        if book.progressVisible { BookProgressText(book: book).transition(.opacity) }
+        if book.progressVisible { BookProgressText(book: book, shift: shift).transition(.opacity) }
         progressLine(accent.color(dark: dark))
       }
     }
@@ -88,6 +92,7 @@ private struct BookBottom: View {
 /// 「本章还有约 7 分钟 …… 全书 38%」
 private struct BookProgressText: View {
   let book: BookReaderStore
+  let shift: CGFloat
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
@@ -102,6 +107,7 @@ private struct BookProgressText: View {
     // 和正文栏一样宽
     .frame(maxWidth: 660)
     .padding(.horizontal, 20)
+    .offset(x: shift)
     .frame(maxWidth: .infinity)
     .frame(height: 38)
     .background(VersoPalette.bg(dark))

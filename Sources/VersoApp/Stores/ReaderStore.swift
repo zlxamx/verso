@@ -782,7 +782,7 @@ final class ReaderStore: TranslationControlling {
     case .selectionCleared:
       if selection != nil { selection = nil }
       app?.readerNotes.selectionCleared()
-    case .highlightClicked(let excerptId, let rect):
+    case .highlightClicked(let excerptId, let rect, _):
       clickedHighlight = HighlightClick(excerptId: excerptId, rect: rect)
       app?.readerNotes.highlightClicked(excerptId, rect: rect)
     case .highlightContextMenu(let excerptId, let point, let rect):

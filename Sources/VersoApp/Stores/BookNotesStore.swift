@@ -86,6 +86,8 @@ final class BookNotesStore {
   // MARK: 高亮面板
   let panel = ExcerptEditor()
   private(set) var panelRect: ReaderBridge.Rect?
+  /// 正文旁边放得下时，面板盖在那条旁注上，不挡正文
+  private(set) var panelMargin: ReaderBridge.Rect?
   var wantsNoteFocus = false
   @ObservationIgnored private var clickSeq = 0
   /// 等确认删除的
@@ -93,6 +95,8 @@ final class BookNotesStore {
 
   // MARK: 抽屉
   private(set) var drawerOpen = false
+  /// 连同左边那条线
+  static let drawerWidth: CGFloat = 361
   var scope: Scope = .chapter
   let drawer = ExcerptEditor()
 
@@ -142,7 +146,11 @@ final class BookNotesStore {
     loaded = true
     for e in [panel, drawer] where e.excerpt != nil { e.refresh(list.first { $0.id == e.excerpt?.id }) }
     guard myGen == gen else { return }
-    let items = list.filter { $0.book?.chapterId == chapterId }.map { hashes.highlight(HighlightAnchor($0)) }
+    let items = list.filter { $0.book?.chapterId == chapterId }.map { e in
+      var h = hashes.highlight(HighlightAnchor(e))
+      h.note = e.note
+      return h
+    }
     let lost = await page.setHighlights(items)
     if mySeq == seq, myGen == gen { missing = Set(lost) }
   }
@@ -220,9 +228,12 @@ final class BookNotesStore {
   // MARK: - 高亮面板、右键菜单
 
   /// 点了本章的一条高亮；focusNote：光标直接放进想法框
-  func highlightClicked(_ id: Int64, rect: ReaderBridge.Rect, focusNote: Bool = false) {
+  func highlightClicked(_ id: Int64, rect: ReaderBridge.Rect, margin: ReaderBridge.Rect? = nil, focusNote: Bool = false) {
+    // 点的就是旁边的想法：直接改
+    let focusNote = focusNote || margin == rect
     if panel.excerpt?.id == id {
       panelRect = rect
+      panelMargin = margin
       if focusNote { wantsNoteFocus = true }
       return
     }
@@ -230,6 +241,7 @@ final class BookNotesStore {
     withFresh(id) { s, e in
       s.panel.open(e)
       s.panelRect = rect
+      s.panelMargin = margin
       if focusNote { s.wantsNoteFocus = true }
     }
   }
@@ -279,6 +291,7 @@ final class BookNotesStore {
     clickSeq += 1
     if panel.excerpt != nil { panel.open(nil) }
     panelRect = nil
+    panelMargin = nil
   }
 
   // MARK: - 改、删
@@ -338,13 +351,16 @@ final class BookNotesStore {
   func toggleDrawer() { drawerOpen ? closeDrawer() : openDrawer() }
 
   func openDrawer() {
-    guard service != nil else { return }
+    guard service != nil, !drawerOpen else { return }
+    page.setSide(Self.drawerWidth, was: 0)
     drawerOpen = true
     Task { await reload() }
   }
 
   func closeDrawer() {
+    guard drawerOpen else { return }
     drawer.open(nil)
+    page.setSide(0, was: Self.drawerWidth)
     drawerOpen = false
   }
 
