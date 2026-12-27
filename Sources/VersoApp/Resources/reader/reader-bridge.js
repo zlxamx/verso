@@ -170,6 +170,10 @@
   var sideNotes = [] // 旁边开着的注释，同 note
   var thoughts = [] // 旁边的想法 { id, node }
   var side = { width: 0, target: 0, on: true } // 右边的笔记抽屉多宽；网页还没跟着变窄（变宽）时先不挪正文
+  // 双页（书、版式选了「双页」才有）。pg 不为空 = 正在按页显示，见「书：双页」
+  var flow = null
+  var pagedWanted = false
+  var pg = null
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -645,10 +649,18 @@
     el.insertBefore(node, first)
   }
 
+  function placeAll() {
+    inserted.forEach(function (rec, id) {
+      var el = blockEl(id)
+      if (el) place(el, rec.node, rec.key.indexOf('done:') === 0)
+    })
+  }
+
   /** 译文节点放哪：只看译文且已译好时住进原文元素里；否则跟在原文后面（列表项、单元格等放在里面末尾） */
   function place(el, node, done) {
     unwrapOriginal(el)
     if (done && currentMode === 'zh') fillWithTranslation(el, node)
+    else if (pg && pg.facing) el.insertBefore(node, el.firstChild) // 浮到右页，和原文顶对齐
     else if (INSIDE[el.tagName]) el.appendChild(node)
     else el.insertAdjacentElement('afterend', node)
   }
@@ -704,7 +716,8 @@
     for (var i = 0; i < els.length; i++) {
       var id = els[i].getAttribute('data-block-id')
       var rep = representative(id)
-      if (rep && rep.getBoundingClientRect().bottom > top) return { id: id, top: rep.getBoundingClientRect().top }
+      var r = rep && boxOf(rep)
+      if (r && r.bottom > top + (pg ? 1 : 0)) return { id: id, top: r.top }
     }
     return null
   }
@@ -712,6 +725,7 @@
   /** 书：从一章中间开始翻译时，上面的译文插进来不推走正在读的那段。文章不管，和原来一样 */
   var readingHold = null
   function keepReading(change) {
+    if (pg) return repage(change, true)
     var y = scrollTop()
     // 没滚动过就一直对着最初那个位置：滚动只能停在整像素上，每次重新量会越差越多
     if (!readingHold || Math.abs(readingHold.y - y) > 1) readingHold = bookImages && !posTarget && y > 0 ? topAnchor() : null
@@ -731,6 +745,17 @@
       n.classList.toggle('verso-hide-zh', currentMode === 'original')
       n.classList.toggle('verso-only-zh', currentMode === 'zh')
     })
+  }
+
+  function setAppearance(a) {
+    var s = document.documentElement.style
+    if (a.font) s.setProperty('--reader-font', a.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)')
+    if (a.fontSize) s.setProperty('--reader-font-size', a.fontSize + 'px')
+    if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.72', relaxed: '1.88' }[a.lineHeight] || '1.72')
+    if (a.accent) document.documentElement.setAttribute('data-accent', a.accent)
+    document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
+    document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
+    pagedWanted = !!a.paged
   }
 
   // ---------- 右侧极简目录刻度（TOC Minimap） ----------
@@ -960,7 +985,7 @@
   }
 
   function reportScrollProgress(force) {
-    var y = window.scrollY || document.documentElement.scrollTop || 0
+    var y = scrollTop()
     // 有文末导航时百分比只算正文，不把导航卡片算进去
     var max = nav || bookImages ? contentMax() : (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)
     var sticky = y > 88
@@ -1136,15 +1161,17 @@
   var POS_GAP_PX = 40
 
   function scrollTop() {
+    if (pg) return pg.view * pg.height
     return window.scrollY || document.documentElement.scrollTop || 0
   }
   /** 滚到多少时正文末尾露出来；不超过 0 = 一屏就放得下 */
   function contentMax() {
+    if (pg) return pg.endView * pg.height
     return root.getBoundingClientRect().bottom + scrollTop() - (window.innerHeight || 0)
   }
 
   function bodyHeight() {
-    return root.getBoundingClientRect().height
+    return boxOf(root).height
   }
   function positionMoved() {
     // 导出 PDF 时临时换了排版，不算
@@ -1158,7 +1185,14 @@
     var max = contentMax()
     var y = scrollTop()
     var top = viewTop()
-    var out = { percent: max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100, blockHash: null, blockOffset: 0 }
+    var out = { percent: max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100, id: null, blockHash: null, blockOffset: 0 }
+    if (pg) {
+      var at = pageSpot()
+      out.id = at.id
+      out.blockHash = at.blockHash
+      out.blockOffset = at.blockOffset
+      return out
+    }
     var els = root.querySelectorAll('[data-block-id]')
     var prev = null
     for (var i = 0; i < els.length; i++) {
@@ -1172,9 +1206,11 @@
       }
       // 屏幕顶上是两段之间的图或空隙：记成上一段的末尾，恢复时宁可往回一点，也不把图跳过去
       if (r.top - top > POS_GAP_PX && prev) {
+        out.id = prev
         out.blockHash = posHashes[prev] || null
         out.blockOffset = 1
       } else if (r.top - top <= POS_GAP_PX) {
+        out.id = id
         out.blockHash = posHashes[id] || null
         // 书：段落上面露着空隙时记成负的，章的开头、返回时才能一点不差
         out.blockOffset = r.height > 0 ? Math.min(1, Math.max(bookImages ? -4 : 0, (top - r.top) / r.height)) : 0
@@ -1205,8 +1241,12 @@
   }
   /** 书：停了一会儿，末尾就在眼前（这一章一屏放得下、窗口变大后露出了末尾）也算读到章末 */
   function settleBook() {
-    if (!posOn || (window.innerHeight || 0) < 100 || scrollTop() < contentMax() - POS_END_PX) return
-    var msg = positionMessage(currentPosition(), true)
+    if (!posOn || (window.innerHeight || 0) < 100) return
+    var end = scrollTop() >= contentMax() - POS_END_PX
+    // 双页重新排过版：同一处的百分比变了，也报一次
+    if (!end && !(pg && pg.relaid)) return
+    if (pg) pg.relaid = false
+    var msg = positionMessage(currentPosition(), end)
     msg.settled = true
     post(msg)
   }
@@ -1229,11 +1269,13 @@
       var els = root.querySelectorAll('[data-block-id]')
       for (var i = 0; i < els.length; i++) {
         var id = els[i].getAttribute('data-block-id')
-        if (posHashes[id] !== t.blockHash) continue
+        // id 只在换版面时有：就是那一段，不用再在同样内容的几段里猜
+        if (t.id ? id !== t.id : posHashes[id] !== t.blockHash) continue
         var rep = representative(id)
         if (!rep) continue
-        var r = rep.getBoundingClientRect()
-        var y = r.top - viewTop() + scrollTop() + r.height * (t.blockOffset || 0)
+        if (pg && t.blockOffset >= 1) rep = contentAfter(els[i]) || rep
+        var r = boxOf(rep)
+        var y = r.top - viewTop() + scrollTop() + r.height * (pg ? (t.blockOffset >= 1 ? 0 : Math.max(0, t.blockOffset || 0)) : t.blockOffset || 0)
         if (best === null || Math.abs(y - guess) < Math.abs(best - guess)) best = y
       }
     }
@@ -1242,7 +1284,7 @@
   }
   function applyTarget() {
     posHeight = bodyHeight()
-    window.scrollTo(0, targetTop(posTarget))
+    moveTo(targetTop(posTarget))
     posBaseY = scrollTop()
   }
   function endRestore() {
@@ -1279,6 +1321,7 @@
     if (!posOn) return
     // 开始观察时会先回调一次，那时入场动画还没走完，坐标是偏的：高度没变就不动
     if (bodyHeight() === posHeight) return
+    if (pg) return repage(null, true)
     if (focusHold) return holdSpot()
     if (posTarget) applyTarget()
     else if (positionMoved()) schedulePosition()
@@ -1359,6 +1402,14 @@
   }
   function setFocus(on, n) {
     endHold()
+    if (pg) {
+      // 按页显示时没有滚动可对：等网页真的变高（变矮）了再改顶上的留白，版面就不会跳
+      focusOn = on
+      setNav(n)
+      clearTimeout(focusHoldTimer)
+      focusHoldTimer = setTimeout(syncFocusPad, FOCUS_WAIT_MS)
+      return
+    }
     // 正文栏不在窗口里（速览）时没有版面，不用对
     var visible = articleId != null && (window.innerHeight || 0) >= 100
     if (visible) {
@@ -1770,6 +1821,8 @@
     } catch (e) {
       p = null
     }
+    // 翻走了：选中的那句不在眼前，浮层不跟着
+    if (p && pg && (p.rect.x < pg.left - 2 || p.rect.x > pg.left + pg.width + 2)) p = null
     if (p) {
       selReported = true
       var msg = { type: 'selectionChanged' }
@@ -1988,6 +2041,8 @@
     paintHighlights(m, located)
     paintTranslations()
     setThoughts(items)
+    // 想法的圆点可能让一行多出一个字的宽度
+    if (pg) onBodyResize()
     return missing
   }
 
@@ -2084,6 +2139,11 @@
       targets = [rep]
       cls = 'verso-block-pulse'
     }
+    if (pg) {
+      peek(targets[0])
+      pulse(targets, cls)
+      return true
+    }
     var top = targets[0].getBoundingClientRect().top
     var bottom = targets[targets.length - 1].getBoundingClientRect().bottom
     var y = (window.scrollY || document.documentElement.scrollTop || 0) + (top + bottom) / 2 - (window.innerHeight || 0) / 2
@@ -2147,7 +2207,7 @@
   /** 按文中先后从上往下排：各自对齐那一行，挤在一起的往下让 */
   function layoutMargin() {
     var box = root.getBoundingClientRect()
-    var room = bookImages ? (window.innerWidth || 0) - box.right : 0
+    var room = bookImages && !pg ? (window.innerWidth || 0) - box.right : 0
     var on = room >= MARGIN_GAP + MARGIN_MIN + MARGIN_EDGE
     if (on !== marginOn) {
       marginOn = on
@@ -2282,8 +2342,15 @@
     var h = window.innerHeight || 0
     var y = at.bottom + 10
     if (y + box.height > h - 12 && at.top - 10 - box.height > viewTop()) y = at.top - 10 - box.height
-    note.node.style.left = Math.max(12, Math.min(at.left - 20, (window.innerWidth || 0) - box.width - 28)) + 'px'
-    note.node.style.top = Math.round(y + scrollTop()) + 'px'
+    var x = Math.max(12, Math.min(at.left - 20, (window.innerWidth || 0) - box.width - 28))
+    if (pg) {
+      // 不出这一页；上下都放不下就往上让
+      var left = pg.left + (pg.two && at.left > pg.left + pg.width / 2 ? pg.width - pg.page : 0)
+      x = Math.max(left, Math.min(at.left - 20, left + pg.page - box.width))
+      y = Math.max(viewTop() + 12, Math.min(y, h - 12 - box.height))
+    }
+    note.node.style.left = x + 'px'
+    note.node.style.top = Math.round(y + (pg ? 0 : scrollTop())) + 'px'
   }
 
   /** 注释的译文，晚一点才到 */
@@ -2373,8 +2440,333 @@
   }
   window.addEventListener('resize', function () {
     applySide()
+    if (pagedWanted && bookImages && articleId != null) {
+      if (focusPadded !== focusOn) setFocusPad(focusOn)
+      repage()
+    }
     if (bookImages) layoutMargin()
   })
+
+  // ---------- 书：双页 ----------
+  // 正文排成等高的多栏（CSS 多栏，一栏就是一页），整块往左移来翻页；窗口窄了每次只显示一栏。对照时一栏有两页宽，
+  // 译文浮在右半边。换算都用「接起来的坐标」：第几栏 × 栏高 + 栏内的高度，这样位置、百分比和滚动版式是同一套算法。
+
+  var PAGE_TWO_MIN = 1000 // 网页够这么宽才放两页
+  var PAGE_SIDE = 72 // 两边至少留这么宽，放翻页按钮
+  var PAGE_TOP = 32
+  var PAGE_BOTTOM = 56
+  var ODD_BLOCKS = 'img, table, figure, .katex-display'
+
+  /** 一个元素从哪到哪。按页显示时是接起来的坐标，和滚动版式一样相对现在的位置算 */
+  function boxOf(node) {
+    if (!pg) return node.getBoundingClientRect()
+    var rects = node.getClientRects()
+    var at = flow.getBoundingClientRect()
+    var off = viewTop() - scrollTop()
+    function y(r, v) {
+      return Math.floor((r.left - at.left + 1) / pg.step) * pg.height + v - at.top + off
+    }
+    if (!rects.length) return { top: off, bottom: off, height: 0 }
+    var first = rects[0]
+    var last = rects[rects.length - 1]
+    var top = y(first, first.top)
+    var bottom = y(last, last.bottom)
+    return { top: top, bottom: bottom, height: bottom - top }
+  }
+
+  /** 眼前从哪一段的哪里开始。版面变来变去都对着最初这一处，不会越挪越远；翻页后重新量 */
+  function pageSpot() {
+    if (pg.keep && pg.keep.view === pg.view) return pg.keep
+    var top = viewTop()
+    var out = { view: pg.view, id: null, blockHash: null, blockOffset: 0 }
+    var prev = null
+    var els = root.querySelectorAll('[data-block-id], img')
+    for (var i = 0; i < els.length; i++) {
+      var id = els[i].getAttribute('data-block-id')
+      var rep = id ? representative(id) : els[i]
+      if (!rep) continue
+      var r = boxOf(rep)
+      if (r.bottom <= top + 1) {
+        if (id) prev = id
+        continue
+      }
+      // 开头是图：记成上一段的末尾，回来时去它后面的那样东西
+      var image = !id && !!prev
+      if (!id && !prev) continue
+      out.id = image ? prev : id
+      out.blockHash = posHashes[out.id] || null
+      // 章的开头：章名也要露出来
+      out.blockOffset = image ? 1 : pg.view === 0 ? -4 : r.height > 0 ? Math.max(0, (top - r.top) / r.height) : 0
+      break
+    }
+    return (pg.keep = out)
+  }
+
+  /** 这一段后面的图或下一段 */
+  function contentAfter(block) {
+    var els = root.querySelectorAll('[data-block-id], img')
+    for (var i = Array.prototype.indexOf.call(els, block) + 1; i > 0 && i < els.length; i++) {
+      if (!block.contains(els[i]) && displayed(els[i])) return els[i]
+    }
+    return null
+  }
+
+  function moveTo(y) {
+    if (!pg) return window.scrollTo(0, y)
+    // 多算半行：正好在页首的那一行别因为零头算到上一页
+    showView(Math.floor((y + pg.line / 2) / pg.height), false)
+  }
+
+  function showView(view, animate) {
+    view = Math.max(0, Math.min(pg.last, Math.floor(view / pg.per) * pg.per))
+    var changed = view !== pg.view
+    pg.view = view
+    flow.classList.toggle('verso-turning', animate)
+    flow.style.transform = 'translateX(' + -view * pg.step + 'px)'
+    reportPages()
+    reportScrollProgress(false)
+    if (!changed) return
+    dropPopup()
+    onScrollForSelection()
+    schedulePosition()
+  }
+
+  function turnPage(up, held) {
+    if (!pg) return
+    endRestore()
+    if (up && pg.held) {
+      // 为了让正在读的不动，前面留了空：先排回正常的样子，上一页才接得上
+      var at = pageSpot()
+      repage()
+      var y = targetTop(at)
+      pg.keep = null
+      if (y > scrollTop() + pg.line) return showView(pg.view, false)
+    }
+    var to = pg.view + (up ? -pg.per : pg.per)
+    if (to >= 0 && to <= pg.last) showView(to, true)
+    else if (!held) post({ type: 'pageEdge', articleId: articleId, up: !!up })
+  }
+
+  /** 跳去看一处（摘录、小节、书内链接）：不算读到那儿 */
+  function peek(node) {
+    endRestore()
+    reportPosition()
+    var y = boxOf(node).top - viewTop() + scrollTop()
+    moveTo(y)
+    ignorePositionAt(scrollTop())
+  }
+
+  /** 旁白、查找会自己把后面的页滚出来（page 是 overflow: hidden，脚本和系统仍能滚）：换成翻到那一页。拖选时不跟 */
+  var mouseHeld = false
+  document.addEventListener('mousedown', function (e) { mouseHeld = e.button === 0 }, true)
+  document.addEventListener('mouseup', function () { mouseHeld = false }, true)
+  function followReveal() {
+    var dx = page.scrollLeft
+    if (!dx && !page.scrollTop) return
+    page.scrollLeft = 0
+    page.scrollTop = 0
+    if (!dx || mouseHeld) return
+    showView(pg.view + (dx > 0 ? Math.floor((dx + pg.width - 1) / pg.step) : Math.floor((dx + 1) / pg.step)), false)
+  }
+
+  function reportPages() {
+    // 对照时一栏是左右两页
+    var n = pg.facing ? 2 : 1
+    var msg = {
+      type: 'pages', first: pg.view * n + 1, last: Math.min(pg.view + pg.per, pg.count) * n, total: pg.count * n,
+      left: pg.left, right: (window.innerWidth || 0) - pg.left - pg.width
+    }
+    var key = JSON.stringify(msg)
+    if (key === pg.reported) return
+    pg.reported = key
+    post(msg)
+  }
+
+  function syncFocusPad() {
+    if (!pg || focusPadded === focusOn) return
+    setFocusPad(focusOn)
+    repage()
+  }
+
+  /** 会改变版面的事都从这里走：改完停在原来读的那一段。hold = 前面的内容变了也不许动眼前的（译文陆续到达、图片载入） */
+  function repage(change, hold) {
+    var was = !!pg
+    // 改窗口大小时也走这里：太矮（窗口收起来了）先不管
+    if ((window.innerHeight || 0) < 100) return change && change()
+    if (!was) endHold()
+    var target = posTarget
+    var at = target || (pg ? pageSpot() : currentPosition())
+    var before = currentPosition().percent
+    var moved = positionMoved()
+    if (change) change()
+    layoutPages(hold && !target && was && pg.view > 0 ? at : null)
+    if (!pg && !was) return
+    var y = targetTop(Object.assign({ percent: before }, at))
+    moveTo(y)
+    if (pg && !target) pg.keep = Object.assign({}, at, { view: pg.view })
+    posHeight = bodyHeight()
+    // 不是用户翻的；但百分比变了，读过的要按新版面再报一次
+    posBaseY = moved || (posReported && !target) ? -Infinity : scrollTop()
+    if (moved || (posReported && !target)) schedulePosition()
+    else if (posOn && pg && !target) {
+      pg.relaid = true
+      clearTimeout(bookSettleTimer)
+      bookSettleTimer = setTimeout(settleBook, POS_SETTLE_MS)
+    }
+    reportScrollProgress(false)
+    if (!pg) layoutMargin()
+    if (!note) return
+    if (pg && (!note.link || !note.link.isConnected || !inView(note.link))) dropPopup()
+    else placePopup()
+  }
+
+  function inView(node) {
+    var r = boxOf(node)
+    return r.top >= viewTop() - 1 && r.top < viewTop() + pg.per * pg.height
+  }
+
+  /** 按现在的窗口、字号、译文排一遍。hold：这一段的这一行要正好在页首 */
+  function layoutPages(hold) {
+    var html = document.documentElement
+    if (!pagedWanted || !bookImages) {
+      if (!pg) return
+      pg = null
+      ;['verso-paged', 'verso-two', 'verso-facing', 'verso-indent', 'verso-cjk'].forEach(function (c) { html.classList.remove(c) })
+      flow.style.transform = ''
+      flow.classList.remove('verso-turning')
+      clearPins()
+      placeAll()
+      post({ type: 'pages', total: 0 })
+      return
+    }
+    if (!flow) {
+      // 第一次按页显示时才包这一层，外壳和文章共用、不用改
+      flow = el('div')
+      flow.id = 'verso-flow'
+      while (page.firstChild) flow.appendChild(page.firstChild)
+      page.appendChild(flow)
+    }
+    if (marginOn) closeSideNotes()
+    var style = window.getComputedStyle(root)
+    var font = parseFloat(style.fontSize) || 16
+    var line = parseFloat(style.lineHeight) || font * 1.72
+    var width = window.innerWidth || 0
+    var p = pg || { view: 0, keep: null, reported: '' }
+    var bilingual = currentMode === 'bilingual' && inserted.size > 0
+    p.two = width >= PAGE_TWO_MIN
+    p.line = line
+    p.gap = p.two ? Math.round(Math.min(96, width / 15)) : PAGE_SIDE
+    // 一行正好排满整数个字，两端对齐才不用拉开字距
+    p.page = Math.max(1, Math.floor(Math.min(p.two ? 540 : 660, p.two ? (width - PAGE_SIDE * 2 - p.gap) / 2 : width - PAGE_SIDE * 2) / font)) * font
+    p.width = p.two ? p.page * 2 + p.gap : p.page
+    p.left = Math.round((width - p.width) / 2)
+    p.height = Math.max(3, Math.floor(((window.innerHeight || 0) - viewTop() - PAGE_TOP - PAGE_BOTTOM) / line)) * line
+    var facing = p.two && bilingual
+    var turned = facing !== !!p.facing
+    p.facing = facing
+    p.per = p.two && !facing ? 2 : 1
+    p.step = (facing ? p.width : p.page) + p.gap
+    pg = p
+    var set = { 'verso-paged': true, 'verso-two': p.two, 'verso-facing': facing, 'verso-indent': !bilingual, 'verso-cjk': /^zh/.test(root.lang) || currentMode === 'zh' }
+    for (var c in set) html.classList.toggle(c, set[c])
+    var vars = { page: p.page, gap: p.gap, view: p.width, left: p.left, top: viewTop() + PAGE_TOP, height: p.height, line: line }
+    for (var v in vars) html.style.setProperty('--pg-' + v, vars[v] + 'px')
+    if (turned) placeAll()
+    clearPins()
+    tidyBlocks()
+    fillLines(!bilingual)
+    keepHeadings(null)
+    fillLines(!bilingual)
+    p.held = !!hold && holdLine(hold)
+    var end = boxOf(root).bottom - viewTop() + scrollTop()
+    var all = endNav && !endNav.hidden ? boxOf(endNav).bottom - viewTop() + scrollTop() : end
+    var pages = function (y) { return Math.max(1, Math.ceil((y - 1) / p.height)) }
+    p.count = Math.max(pages(all), pages(end))
+    p.last = Math.floor((p.count - 1) / p.per) * p.per
+    p.endView = Math.floor((pages(end) - 1) / p.per) * p.per
+  }
+
+  function clearPins() {
+    var old = flow.querySelectorAll('[data-verso-pin], [data-verso-gap]')
+    for (var i = 0; i < old.length; i++) old[i].hasAttribute('data-verso-gap') ? old[i].remove() : old[i].removeAttribute('data-verso-pin')
+  }
+
+  /** 图、表的高度不是行高的整数倍：下面补到整数行，左右两页的行才对得齐 */
+  function fillLines(grid) {
+    var odd = Array.prototype.filter.call(root.querySelectorAll(ODD_BLOCKS), function (n) { return !n.parentElement.closest(ODD_BLOCKS) })
+    // 表格落在页里的位置一变，高度也会变（WebKit 给跨页的行垫空）：量到不再变为止
+    for (var pass = 0, changed = true; changed && pass < 4; pass++) {
+      var rest = odd.map(function (n) {
+        var h = grid ? boxOf(n).height : 0
+        return (Math.ceil(h / pg.line - 0.01) * pg.line - h).toFixed(2) + 'px'
+      })
+      changed = false
+      odd.forEach(function (n, k) {
+        if (n.style.getPropertyValue('--pg-rest') === rest[k]) return
+        changed = true
+        n.style.setProperty('--pg-rest', rest[k])
+      })
+    }
+  }
+
+  /** 段首自带空格的不再缩进 */
+  function tidyBlocks() {
+    var imgs = root.querySelectorAll('img[loading="lazy"]')
+    // 后面几页的图到眼前才载入的话，页数会一路变
+    for (var i = 0; i < imgs.length; i++) imgs[i].setAttribute('loading', 'eager')
+    var tables = root.querySelectorAll('table')
+    for (var k = 0; k < tables.length; k++) {
+      tables[k].removeAttribute('data-verso-tight')
+      if (tables[k].offsetWidth > pg.page + 1) tables[k].setAttribute('data-verso-tight', '')
+    }
+    var ps = root.querySelectorAll('p, div')
+    for (var j = 0; j < ps.length; j++) ps[j].toggleAttribute('data-verso-flush', /^[\u3000\u00a0]/.test(ps[j].textContent))
+  }
+
+  /** 标题不单独留在页底：后面的内容在下一页时，标题也过去（WebKit 不认 break-after: avoid） */
+  function keepHeadings(after) {
+    var hs = root.querySelectorAll('h1, h2, h3, h4, h5, h6')
+    for (var i = 0; i < hs.length; i++) {
+      var h = hs[i]
+      if (after && !(after.compareDocumentPosition(h) & 4)) continue
+      var next = h.nextElementSibling
+      while (next && (next.hasAttribute('data-verso-for') || !displayed(next))) next = next.nextElementSibling
+      if (!next || !displayed(h)) continue
+      if (pageOf(boxOf(h).top) === pageOf(boxOf(next).top)) continue
+      // 几个标题连着的，从第一个开始一起走
+      while (h.previousElementSibling && /^H[1-6]$/.test(h.previousElementSibling.tagName)) h = h.previousElementSibling
+      if ((boxOf(h).top - viewTop() + scrollTop()) % pg.height > 1) h.setAttribute('data-verso-pin', '')
+    }
+  }
+  function pageOf(top) {
+    return Math.floor((top - viewTop() + scrollTop() + 1) / pg.height)
+  }
+
+  /** 在正在读的那段前面垫一截空白，让眼前这一行仍在页首。不用垫时返回 false */
+  function holdLine(at) {
+    var block = at.id && blockEl(at.id)
+    var rep = block && (at.blockOffset >= 1 ? contentAfter(block) : representative(at.id))
+    if (!rep || rep.closest('table')) return false
+    var part = at.blockOffset >= 1 ? 0 : Math.max(0, at.blockOffset)
+    var span = pg.height * pg.per
+    var where = function () {
+      var r = boxOf(rep)
+      var y = r.top - viewTop() + scrollTop() + r.height * part
+      return ((y % span) + span) % span
+    }
+    var y = where()
+    if (y < 2 || span - y < 2) return false
+    var gap = el('div')
+    gap.setAttribute('data-verso-gap', '')
+    gap.setAttribute('aria-hidden', 'true')
+    rep.parentNode.insertBefore(gap, rep)
+    // 少垫 1px：差一点点时这一行会被挤到下一页，而不是把上一行也带过来
+    gap.style.height = span - where() - 1 + 'px'
+    var pins = root.querySelectorAll('[data-verso-pin]')
+    for (var i = 0; i < pins.length; i++) if (gap.compareDocumentPosition(pins[i]) & 4) pins[i].removeAttribute('data-verso-pin')
+    keepHeadings(gap)
+    return true
+  }
 
   // ---------- 事件 ----------
 
@@ -2600,6 +2992,12 @@
       posDone = false
       posReported = false
       setNav(a.nav)
+      if (pg) pg.view = 0
+      if (pg) pg.keep = null
+      if (pg || (pagedWanted && bookImages)) {
+        layoutPages()
+        moveTo(0)
+      }
       posBaseY = scrollTop()
       posHeight = bodyHeight()
       if (posOn && !posObserver && window.ResizeObserver) {
@@ -2627,7 +3025,7 @@
       blocks[id] = block
       var at = bookImages && blockEl(id)
       // 只有在视口上面的才会推动正文
-      if (at && at.getBoundingClientRect().top < viewTop()) keepReading(function () { apply(id, block) })
+      if (at && (pg || at.getBoundingClientRect().top < viewTop())) keepReading(function () { apply(id, block) })
       else apply(id, block)
       var targetEl = blockEl(id)
       if (targetEl && /^H[1-3]$/.test(targetEl.tagName)) buildToc()
@@ -2654,12 +3052,16 @@
     },
 
     setMode: function (mode) {
+      if (pg) {
+        repage(function () {
+          setModeClass(mode)
+          placeAll()
+        }, true)
+        return pg.keep && pg.keep.id
+      }
       var anchor = topAnchor()
       setModeClass(mode)
-      inserted.forEach(function (rec, id) {
-        var el = blockEl(id)
-        if (el) place(el, rec.node, rec.key.indexOf('done:') === 0)
-      })
+      placeAll()
       buildToc()
       if (anchor) {
         var rep = representative(anchor.id)
@@ -2670,26 +3072,23 @@
       return anchor ? anchor.id : null
     },
 
+    /** paged：书按页显示（双页，窄了是单页）；文章不带 */
     setAppearance: function (a) {
-      var s = document.documentElement.style
-      if (a.font) s.setProperty('--reader-font', a.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)')
-      if (a.fontSize) s.setProperty('--reader-font-size', a.fontSize + 'px')
-      if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.72', relaxed: '1.88' }[a.lineHeight] || '1.72')
-      if (a.accent) document.documentElement.setAttribute('data-accent', a.accent)
-      document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
-      document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
+      if (bookImages && articleId != null && (pg || a.paged)) repage(function () { setAppearance(a) })
+      else setAppearance(a)
     },
 
     visibleBlockIds: function () {
       var out = []
-      var h = window.innerHeight
+      var top = pg ? viewTop() + 1 : 0
+      var h = pg ? viewTop() + pg.per * pg.height : window.innerHeight
       var els = root.querySelectorAll('[data-block-id]')
       for (var i = 0; i < els.length; i++) {
         var id = els[i].getAttribute('data-block-id')
         var rep = representative(id)
         if (!rep) continue
-        var r = rep.getBoundingClientRect()
-        if (r.bottom > 0 && r.top < h) out.push(id)
+        var r = boxOf(rep)
+        if (r.bottom > top && r.top < h) out.push(id)
         else if (out.length) break
       }
       return out
@@ -2721,7 +3120,7 @@
     goTo: function (t) {
       endRestore()
       if (t) return beginRestore(t)
-      window.scrollTo(0, 0)
+      moveTo(0)
       ignorePositionAt(0)
     },
 
@@ -2751,6 +3150,11 @@
     forgetPosition: function () {
       endRestore()
       ignorePositionAt(scrollTop())
+    },
+
+    /** 书、双页：翻一页。到头了发 pageEdge，换不换章由 App 定；held = 按住不放，到头就停 */
+    turnPage: function (up, held) {
+      turnPage(up, held)
     },
 
     scrollPage: function (dir) {
@@ -2787,6 +3191,12 @@
       for (var i = 0; i < all.length && !target; i++) if (all[i].getAttribute('data-verso-anchor') === anchor) target = all[i]
       if (!target) return false
       endRestore()
+      if (pg) {
+        // 长段跨几页时去它自己那一页
+        var own = target.closest('[data-block-id]')
+        peek(displayed(target) || !own ? target : representative(own.getAttribute('data-block-id')) || target)
+        return true
+      }
       // 只看译文时原文藏着：改看它所在的那一段
       var block = target.closest('[data-block-id]')
       var rep = (block && representative(block.getAttribute('data-block-id'))) || target
@@ -2865,6 +3275,7 @@
     document.addEventListener(
       'scroll',
       function (e) {
+        if (pg) return e.target === page ? followReveal() : undefined
         var target = e.target && e.target.classList ? e.target : document.documentElement
         if (target && target.classList) {
           target.classList.add('verso-scrolling')

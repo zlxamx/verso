@@ -1674,6 +1674,262 @@ html:not(.verso-margin-on) #verso-margin,
   margin-left: max(0px, min((100vw + var(--verso-side, 0px) - 748px) / 2, 100vw - 724px));
 }
 
+/* ---------- 读书：双页（html 带 .verso-paged）。尺寸都由 reader-bridge.js 的 layoutPages 算好 ---------- */
+.verso-paged,
+.verso-paged body {
+  height: 100%;
+  overflow: hidden;
+}
+
+.verso-paged #verso-scrollbar {
+  display: none;
+}
+
+.verso-paged.verso-book:not(.verso-print) #verso-page {
+  position: absolute;
+  top: var(--pg-top);
+  left: var(--pg-left);
+  width: var(--pg-view);
+  height: var(--pg-height);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 两页中间的线 */
+.verso-two #verso-page::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in srgb, var(--color-line) 70%, transparent);
+}
+
+.verso-paged #verso-flow {
+  height: var(--pg-height);
+  column-width: var(--pg-page);
+  column-gap: var(--pg-gap);
+  column-fill: auto;
+  will-change: transform;
+}
+
+.verso-paged #verso-flow.verso-turning {
+  transition: transform 0.2s ease-out;
+}
+
+.verso-paged [data-verso-pin] {
+  break-before: column;
+}
+
+/* 从页首开始的，上面不再加段距 */
+.verso-paged #verso-article [data-verso-pin],
+.verso-paged #verso-article [data-verso-gap],
+.verso-paged #verso-article [data-verso-gap] + * {
+  margin-top: 0;
+}
+
+.verso-paged .verso-header:not(:empty) {
+  padding-bottom: var(--pg-line);
+}
+
+.verso-paged .verso-header + .verso-article {
+  margin-top: 0;
+}
+
+.verso-paged .verso-title,
+.verso-paged #verso-article h1 {
+  font-size: 30px;
+  line-height: calc(var(--pg-line) * 1.5);
+}
+
+.verso-paged #verso-article :is(sup, sub) {
+  line-height: 0;
+}
+
+.verso-paged #verso-article code {
+  line-height: 1;
+}
+
+/* 图不超过一页高，不切开 */
+.verso-paged #verso-article :is(img, figure, pre, table, .katex-display) {
+  break-inside: avoid;
+}
+
+.verso-paged #verso-article img {
+  max-height: var(--pg-height);
+  margin: var(--pg-line) auto;
+  object-fit: contain;
+  /* 描边画在里面：画在外面的会漏到上一页的底边 */
+  box-shadow: none;
+  outline: 1px solid var(--color-img-border);
+  outline-offset: -1px;
+}
+
+.verso-paged #verso-article figure img {
+  max-height: calc(var(--pg-height) - var(--pg-line) * 4);
+  margin-block: 0;
+}
+
+.verso-paged #verso-article figcaption {
+  margin-top: 8px;
+}
+
+/* 横向滑动是翻页，代码和表格就不能再左右滚：折行放进一页里 */
+.verso-paged #verso-article pre {
+  padding: calc(var(--pg-line) / 2) 14px;
+  border: 0;
+  line-height: var(--pg-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.verso-paged #verso-article table {
+  display: table;
+  width: 100%;
+  overflow: visible;
+  overflow-wrap: break-word;
+}
+
+/* 列太多放不下时才在词中间断开 */
+.verso-paged #verso-article table[data-verso-tight] {
+  overflow-wrap: anywhere;
+}
+
+.verso-paged #verso-end {
+  break-inside: avoid;
+  max-width: var(--pg-page);
+}
+
+/* 注释不出这一页 */
+.verso-paged #verso-note {
+  max-width: var(--pg-page);
+}
+
+/* 像书：段首缩进、段间不空行，高度都是整数行，左右两页的行对得齐 */
+.verso-indent #verso-article {
+  orphans: 1;
+  widows: 1;
+}
+
+.verso-indent .verso-title,
+.verso-indent #verso-article h1 {
+  line-height: calc(var(--pg-line) * 2);
+}
+
+.verso-indent #verso-article h1 {
+  margin: 0 0 var(--pg-line);
+}
+
+.verso-indent #verso-article h1:not(:first-of-type) {
+  margin-top: var(--pg-line);
+}
+
+.verso-indent #verso-article :is(h2, h3, h4, h5, h6) {
+  margin: var(--pg-line) 0;
+  line-height: var(--pg-line);
+}
+
+.verso-indent #verso-article :is(p, div, ul, ol, li, dl, dt, dd) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.verso-indent #verso-article :is(p, div)[data-block-id] {
+  text-indent: 1.5em;
+}
+
+.verso-cjk.verso-indent #verso-article {
+  text-align: justify;
+}
+
+.verso-cjk.verso-indent #verso-article :is(p, div)[data-block-id] {
+  text-indent: 2em;
+}
+
+.verso-indent #verso-article :is(p, div)[data-verso-flush],
+.verso-indent #verso-article :is(li, td, th, dt, dd, figure) :is(p, div),
+.verso-indent #verso-article blockquote > :only-child {
+  text-indent: 0;
+}
+
+.verso-indent #verso-article :is(h1, h2, h3, h4, h5, h6, td, th, pre, figcaption) {
+  text-align: start;
+}
+
+.verso-indent #verso-article figcaption {
+  text-align: center;
+}
+
+.verso-indent #verso-article > :is(ul, ol, dl, pre) {
+  margin: var(--pg-line) 0;
+}
+
+.verso-indent #verso-article blockquote {
+  margin: var(--pg-line) 0;
+  padding: 0 18px;
+  background: none;
+}
+
+.verso-indent #verso-article hr {
+  margin: calc(var(--pg-line) - 1px) auto;
+}
+
+.verso-indent #verso-article :is(img, table, figure, .katex-display) {
+  margin-top: var(--pg-line);
+  margin-bottom: calc(var(--pg-line) + var(--pg-rest, 0px));
+}
+
+.verso-indent #verso-article :is(figure, table) img {
+  margin-block: 0;
+}
+
+/* 对照：左页原文、右页译文。译文是原文里的第一个孩子，浮到正好一页以外，两边顶对齐，下一段从高的那边底下接着排 */
+.verso-facing #verso-flow {
+  column-width: var(--pg-view);
+}
+
+.verso-facing :is(.verso-header, .verso-article) {
+  margin-right: calc(var(--pg-page) + var(--pg-gap));
+}
+
+.verso-facing #verso-article [data-block-id] {
+  break-inside: avoid;
+}
+
+.verso-facing #verso-article [data-block-id]::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+
+.verso-facing #verso-article span[data-block-id] {
+  display: block;
+}
+
+.verso-facing #verso-article [data-block-id] > .verso-zh {
+  float: right;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 calc(0px - var(--pg-page) - var(--pg-gap)) 0 0;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+}
+
+.verso-facing #verso-article [data-block-id] > .verso-zh:not(.verso-zh-pending):not(.verso-zh-failed) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+.verso-facing #verso-article [data-block-id] > .verso-zh-pending {
+  padding-top: 0.6em;
+}
+
 @media (prefers-color-scheme: dark) {
   #verso-note {
     background: #212126;
