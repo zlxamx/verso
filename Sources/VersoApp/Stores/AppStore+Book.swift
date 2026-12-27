@@ -88,7 +88,6 @@ extension AppStore {
     guard bookReader != nil else { return }
     closeBook()
     bookWindow.resumeId = nil
-    shelf.rememberSide(selection)
     settleSelection()
   }
 
@@ -101,6 +100,7 @@ extension AppStore {
     r.focus.exit()
     bookWindow.reader = nil
     bookWindow.resumeId = r.bookId
+    shelf.rememberSide(selection)
     bookWindow.closing.append(r)
     Task {
       await r.close()

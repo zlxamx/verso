@@ -88,7 +88,7 @@ enum SmokeBookReader {
     while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
   }
 
-  private static func find<T: NSView>(_ v: NSView?, _ type: T.Type) -> T? { v.flatMap { v in (v as? T) ?? v.subviews.lazy.compactMap { find($0, type) }.first } }
+  static func find<T: NSView>(_ v: NSView?, _ type: T.Type) -> T? { v.flatMap { v in (v as? T) ?? v.subviews.lazy.compactMap { find($0, type) }.first } }
 
   // MARK: - 步骤
 

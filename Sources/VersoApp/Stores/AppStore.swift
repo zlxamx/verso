@@ -144,8 +144,8 @@ final class AppStore {
         try await env.backupDaily()
       } catch {
         Log.error("每日备份失败：\(error.detail ?? error.message)")
-        // 专注时先不打断，下一次再说
-        if !warned, !isFocused {
+        // 专注、读书时先不打断，下一次再说
+        if !warned, !isFocused, bookReader == nil {
           show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8))
           warned = true
         }
@@ -341,7 +341,8 @@ final class AppStore {
       let manual = manualRefresh
       manualRefresh = false
       let found = summary.added > 0 ? "新增 \(summary.added) 篇文章" : "已是最新"
-      if !manual, isFocused { break }
+      // 专注、读书时不拿订阅的事打扰；侧栏里照样标着
+      if !manual, isFocused || bookReader != nil { break }
       if !summary.failed.isEmpty {
         show("\(manual ? "\(found)；" : "")\(summary.failed.count) 个订阅源刷新失败，已在侧栏标出")
       } else if manual {

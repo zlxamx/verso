@@ -7,7 +7,7 @@ DEV_DB ?= $(WORK_DB)
 # make smoke-book-notes 量 release 的速度时换成 build/release/Verso.app
 SMOKE_APP ?= build/debug/Verso.app
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-notes smoke-books smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -91,6 +91,11 @@ smoke-books: app       ## 电子书主流程（真实库副本 + 脚本生成的
 	  VERSO_DB="$(CURDIR)/.local/smoke-books/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-books.png" VERSO_SMOKE_BOOKS=$$m VERSO_NO_KEYCHAIN=1 \
 	  VERSO_SMOKE_BOOKS_FILE="$(CURDIR)/.local/smoke-books/novel.epub" VERSO_TRASH_DIR="$(CURDIR)/.local/smoke-books/trash" \
 	  VERSO_MOCK_DEEPSEEK=http://127.0.0.1:8770 build/debug/Verso.app/Contents/MacOS/Verso || { RC=1; break; }; done; kill $$PID; exit $$RC
+
+book-ui-perf: app      ## 在真的窗口里量一本书：导入、打开、目录、换章（用法：make book-ui-perf F=<epub/txt>；量 release 加 SMOKE_APP=build/release/Verso.app；空库，不改原文件）
+	@rm -rf .local/book-ui-perf && mkdir -p .local/book-ui-perf
+	@VERSO_DB="$(CURDIR)/.local/book-ui-perf/rss.db" VERSO_SMOKE="$(CURDIR)/build/book-ui-perf.png" VERSO_SMOKE_BOOKS=perf VERSO_NO_KEYCHAIN=1 \
+	  VERSO_SMOKE_BOOKS_FILE="$(F)" $(SMOKE_APP)/Contents/MacOS/Verso
 
 smoke-notes: app work-db ## N1-03/N1-04 自查：JS 造选区 → 划词浮层四个操作 → 高亮面板换色 → 笔记页流转 → 跳回原文（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-notes.png" VERSO_SMOKE_NOTES=1 VERSO_SMOKE_ARTICLE=113 build/debug/Verso.app/Contents/MacOS/Verso
