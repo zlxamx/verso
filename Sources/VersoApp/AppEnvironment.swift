@@ -48,7 +48,7 @@ final class AppEnvironment {
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
     positions = db.map { LiveReadingProgressService($0) }
-    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir, trash: Self.bookTrash) } }
+    let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir, backupDir: $0.booksBackupDir, trash: Self.bookTrash) } }
     self.books = books
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }
     if let db, let refreshWorker, let readerWorker {
@@ -101,13 +101,14 @@ final class AppEnvironment {
     return env["VERSO_SMOKE_SHELF"] ?? env["VERSO_SMOKE_BOOKS"] == nil ? nil : UserDefaults(suiteName: "local.verso.reader.smoke-shelf")
   }
 
-  /// 今天还没备份过就备份一份（后台执行）；失败时抛出，由界面提示
+  /// 今天还没备份过就备份一份（后台执行），再备份新导入的书；失败时抛出，由界面提示
   func backupDaily() async throws(VersoError) {
     guard let backup else { return }
     let r = await Task.detached(priority: .utility) { () -> Result<String?, VersoError> in
       do throws(VersoError) { return .success(try backup.db.backupDaily(to: backup.dir)) } catch { return .failure(error) }
     }.value
     if let path = try r.get() { Log.info("每日备份：\(path)") }
+    if let n = try await books?.backupBooks(), n > 0 { Log.info("备份书：\(n) 本", "books") }
   }
 
   private static func openDatabase(_ loc: DataLocation, _ problems: inout [String]) -> LibraryDatabase? {
@@ -140,7 +141,9 @@ struct DataLocation {
     backupFirst ? URL(filePath: dbPath).deletingLastPathComponent().appending(path: "backups").path : nil
   }
 
-  /// 书的原文件副本和封面。每天的备份只备份库，不含它
+  var booksBackupDir: URL? { backupDir.map { URL(filePath: $0).appending(path: "books") } }
+
+  /// 书的原文件副本和封面
   var booksDir: URL { URL(filePath: dbPath).deletingLastPathComponent().appending(path: "books") }
 
   static let realDir = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Verso")

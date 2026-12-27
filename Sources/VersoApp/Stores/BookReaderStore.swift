@@ -89,6 +89,8 @@ final class BookReaderStore {
   private(set) var chapter: BookChapter?
   private(set) var loading = false
   private(set) var error: String?
+  /// 打不开是因为书的文件不见了：可以重新选
+  private(set) var fileMissing = false
   /// 本章读到百分之几（往下取整）
   private(set) var chapterPercent = 0
   /// 带小数的，和存进库的是同一个数：全书百分比用它算，才和书架上写的一样
@@ -176,9 +178,26 @@ final class BookReaderStore {
         }
       } catch {
         guard !Task.isCancelled else { return }
-        loading = false
-        self.error = error.message
+        await fail(error)
       }
+    }
+  }
+
+  private func fail(_ e: VersoError) async {
+    let missing = await !books.hasFile(bookId)
+    guard !Task.isCancelled, !closed else { return }
+    loading = false
+    fileMissing = missing
+    error = e.message
+  }
+
+  /// 用户重新选了原文件：接上就打开
+  func relink(to url: URL) async {
+    do throws(VersoError) {
+      try await books.relink(bookId, to: url)
+      if !closed { open() }
+    } catch {
+      app?.show(error.message)
     }
   }
 
@@ -260,7 +279,7 @@ final class BookReaderStore {
       loading = false
       Log.error("打开一章失败 chapter=\(id)：\(error.detail ?? error.message)")
       // 已经在读别的一章：留在原处，说一声
-      if chapter == nil { self.error = error.message } else { app?.show(error.message) }
+      if chapter == nil { await fail(error) } else { app?.show(error.message) }
     }
   }
 

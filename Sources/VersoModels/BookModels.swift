@@ -371,6 +371,11 @@ public protocol BookService: ChapterProviding, BookImageProviding {
   /// 原文件副本移到废纸篓；译文、位置一起删，摘录和卡片保留。要先请用户确认
   func delete(_ id: Int64) async throws(VersoError)
 
+  /// 书的文件还在不在（书本身不存在时为 true）
+  func hasFile(_ bookId: Int64) async -> Bool
+  /// 文件不见了，用户重新选了一份：和当初导入的一模一样才接上，否则抛 VALIDATION
+  func relink(_ bookId: Int64, to url: URL) async throws(VersoError)
+
   // 导入：先预览，用户确认后逐本入库
   /// 按 urls 的顺序，解析好一本给一本；不写库、不复制文件。停止读取这个流就停止解析
   func previewImport(_ urls: [URL]) -> AsyncStream<BookImportItem>

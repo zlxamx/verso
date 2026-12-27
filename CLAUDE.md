@@ -50,6 +50,7 @@
 - **⌘1 / ⌘2**：`showSubscriptions()` / `switchToShelf()`。`resumeId` 记着离开时还开着的书，只在内存里；点「书架」这样明确离开的不记。
 - **书的进度**：全书百分比一律用 `ShelfText.percent`（往下取整），读到章末存 100%、不清掉。`linear = false` 的章（书末注释）列在目录里、能打开，但不计章数、进度，也不改读到哪。
 - **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
+- **书文件的备份**：只在 `BookBackup.swift`，`backups/books/<uid>/` 一本一份、不重复备份。库里没有的先做标记、过 7 天才删，不要改成马上清理：库被换成旧的或空的时会把备份清光。重新选文件按 sha256 核对，不能放宽（章的位置都按原文件记）。
 - **拖文件进窗口**：只能用 `BookDropArea` 这层 AppKit 视图接，WKWebView 会先截走文件，SwiftUI 的 `dropDestination` 收不到。
 - **阅读页里的点击**：会触发 App 动作的按钮用 `reader-bridge.js` 的 `onTap(node, …)` 登记，按节点本身认；不要按属性、class 或选择器判断，那些订阅源都能抄。这份脚本手机端也在用。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。

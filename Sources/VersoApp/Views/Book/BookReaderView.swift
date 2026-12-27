@@ -41,7 +41,9 @@ struct BookReaderView: View {
       }
       if book.chapter == nil {
         if let error = book.error {
-          PlaceholderView(systemImage: "exclamationmark.triangle", text: error)
+          PlaceholderView(
+            systemImage: "exclamationmark.triangle", text: error, actionTitle: book.fileMissing ? "选择原文件…" : nil,
+            action: book.fileMissing ? { app.chooseFile(for: book) } : nil)
         } else {
           ProgressView().controlSize(.small)
         }

@@ -8,9 +8,11 @@ public actor LiveBookService: BookService {
   /// 把原文件副本移走。默认移到废纸篓（iOS 没有废纸篓，直接删）；测试换成别的
   public typealias Trash = @Sendable (URL) throws -> Void
 
-  private let repo: BookRepository
-  private let booksDir: URL
-  private let clock: any VersoClock
+  let repo: BookRepository
+  let booksDir: URL
+  /// 书文件的备份放哪；nil = 不备份（开发副本、手机）
+  let backupDir: URL?
+  let clock: any VersoClock
   private let trash: Trash
 
   private enum Reader { case epub(EPUBBook), txt(TextBook) }
@@ -21,9 +23,13 @@ public actor LiveBookService: BookService {
   private static let keptChapters = 6
 
   /// booksDir：数据目录下的 books/，第一次导入时才建
-  public init(_ db: LibraryDatabase, booksDir: URL, clock: any VersoClock = SystemClock(), trash: @escaping Trash = LiveBookService.moveToTrash) {
+  public init(
+    _ db: LibraryDatabase, booksDir: URL, backupDir: URL? = nil, clock: any VersoClock = SystemClock(),
+    trash: @escaping Trash = LiveBookService.moveToTrash
+  ) {
     self.repo = BookRepository(db, booksDir: booksDir)
     self.booksDir = booksDir
+    self.backupDir = backupDir
     self.clock = clock
     self.trash = trash
   }
@@ -131,7 +137,7 @@ public actor LiveBookService: BookService {
     return inserted ? .added(book) : .skipped(existing: book)
   }
 
-  private static let coverName = "cover.jpg"
+  static let coverName = "cover.jpg"
 
   // MARK: - 阅读
 
@@ -146,8 +152,8 @@ public actor LiveBookService: BookService {
       return (file, readers[readers.count - 1].reader)
     }
     let url = booksDir.appending(path: file.uid).appending(path: file.fileName)
-    guard FileManager.default.fileExists(atPath: url.path) else {
-      throw VersoError(.validation, "找不到这本书的文件，可能被移走了。请删除后重新导入。", detail: url.path)
+    guard FileManager.default.fileExists(atPath: url.path) || restoreFromBackup(file) else {
+      throw VersoError(.validation, "找不到这本书的文件，可能被移走了。选择当初导入的文件，进度、译文和笔记都会接上。", detail: url.path)
     }
     let data = try BookParser.read(url)
     let r: Reader

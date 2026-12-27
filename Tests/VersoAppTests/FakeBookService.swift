@@ -81,6 +81,8 @@ actor FakeBookService: BookService {
   func setState(_ id: Int64, _ state: BookState) { calls.append("\(id) \(state)") }
   func restart(_ id: Int64) { calls.append("\(id) restart") }
   func delete(_ id: Int64) { calls.append("\(id) delete") }
+  func hasFile(_ bookId: Int64) -> Bool { true }
+  func relink(_ bookId: Int64, to url: URL) {}
   func outline(_ bookId: Int64) throws(VersoError) -> BookOutline { throw unused }
   nonisolated func observeOutline(_ bookId: Int64) -> AsyncStream<BookOutline> { AsyncStream { $0.finish() } }
   func openChapter(_ chapterId: Int64) {}

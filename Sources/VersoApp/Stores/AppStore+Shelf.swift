@@ -71,6 +71,16 @@ extension AppStore {
     shelf.importer.add(panel.urls)
   }
 
+  /// 书的文件不见了：重新选当初导入的那一份
+  func chooseFile(for book: BookReaderStore) {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.epub, .plainText]
+    panel.message = "选择当初导入的「\(book.book?.fileName ?? "")」"
+    panel.prompt = "选择"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    Task { await book.relink(to: url) }
+  }
+
   func booksImported(_ r: BookImportStore.Outcome) {
     Log.info("导入书：放进书架 \(r.added.count) 本，已有 \(r.skipped) 本", "books")
     guard let first = r.added.first else { return show("书架上已经有了，没有再加") }

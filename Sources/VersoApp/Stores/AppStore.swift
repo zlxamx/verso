@@ -146,7 +146,7 @@ final class AppStore {
         Log.error("每日备份失败：\(error.detail ?? error.message)")
         // 专注、读书时先不打断，下一次再说
         if !warned, !isFocused, bookReader == nil {
-          show("数据库自动备份失败，请检查磁盘空间", duration: .seconds(8))
+          show("自动备份失败，请检查磁盘空间", duration: .seconds(8))
           warned = true
         }
       }

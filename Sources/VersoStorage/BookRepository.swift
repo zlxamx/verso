@@ -75,6 +75,7 @@ public struct BookFile: Hashable, Sendable {
   public var format: BookFormat
   public var title: String
   public var fileName: String
+  public var fileHash: String
   public var textEncoding: String?
 }
 
@@ -293,13 +294,18 @@ public struct BookRepository: Sendable {
   private static func file(_ r: Row) -> BookFile {
     BookFile(
       id: r["id"], uid: r["uid"], format: BookFormat(rawValue: r["format"]) ?? .epub, title: r["title"], fileName: r["file_name"],
-      textEncoding: r["text_encoding"])
+      fileHash: r["file_hash"], textEncoding: r["text_encoding"])
   }
 
   public func file(_ bookId: Int64) throws(VersoError) -> BookFile {
     let row = try wrap("读取书") { try db.writer.read { try Row.fetchOne($0, sql: "SELECT * FROM books WHERE id = ?", arguments: [bookId]) } }
     guard let row else { throw Self.notFound(bookId) }
     return Self.file(row)
+  }
+
+  /// 全部书的文件，备份用
+  public func files() throws(VersoError) -> [BookFile] {
+    try wrap("读取书") { try db.writer.read { try Row.fetchAll($0, sql: "SELECT * FROM books ORDER BY id").map(Self.file) } }
   }
 
   /// 一本书各章在原文件里的位置，按 idx 排

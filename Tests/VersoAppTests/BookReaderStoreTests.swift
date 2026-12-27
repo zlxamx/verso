@@ -86,6 +86,19 @@ struct BookReaderStoreTests {
     #expect(r.error == nil, "文件放回来以后能再打开")
   }
 
+  @Test func missingFileCanBeChosenAgain() async throws {
+    await books.set(failing: [1])
+    let r = make()
+    r.open()
+    try await wait { r.error != nil }
+    #expect(r.fileMissing)
+    await r.relink(to: URL(filePath: "/tmp/other.epub"))
+    #expect(r.error != nil && r.chapter == nil, "不是原来那份：留在原处")
+    await r.relink(to: URL(filePath: "/tmp/a.epub"))
+    try await settled(r, chapter: 1)
+    #expect(r.error == nil)
+  }
+
   @Test func stopsAtTheEndUntilAsked() async throws {
     let r = try await opened()
     await scroll(r, 99, end: true)
@@ -585,6 +598,11 @@ actor FakeBooks: BookService, ReadingProgressService {
   nonisolated func observeBooks() -> AsyncStream<[Book]> { AsyncStream { $0.finish() } }
   func book(_ id: Int64) throws(VersoError) -> Book { try outline(id).book }
   func restart(_ id: Int64) throws(VersoError) {}
+  func hasFile(_ bookId: Int64) -> Bool { failing.isEmpty }
+  func relink(_ bookId: Int64, to url: URL) throws(VersoError) {
+    if url.lastPathComponent != "a.epub" { throw VersoError(.validation, "对不上") }
+    failing = []
+  }
   func delete(_ id: Int64) throws(VersoError) {}
   nonisolated func previewImport(_ urls: [URL]) -> AsyncStream<BookImportItem> { AsyncStream { $0.finish() } }
   func importBook(_ item: BookImportItem, keepBoth: Bool) throws(VersoError) -> BookImportResult { throw VersoError(.validation, "") }

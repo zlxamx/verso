@@ -194,6 +194,62 @@ struct BookServiceTests {
     #expect(try lib.count("books") == 0)
   }
 
+  @Test("备份：每本一份，文件不见了自动拿回来；坏文件不备份；删掉的书过 7 天才清")
+  func backup() async throws {
+    let lib = try Library()
+    let backups = lib.dir.appending(path: "backups/books"), fm = FileManager.default
+    let clock = MovingClock()
+    func service() -> LiveBookService {
+      LiveBookService(lib.db, booksDir: lib.booksDir, backupDir: backups, clock: clock, trash: { try FileManager.default.removeItem(at: $0) })
+    }
+    let books = service()
+    let a = try await lib.add("a.epub", bookKit.data())
+    #expect(try await books.backupBooks() == 1)
+    #expect(try await books.backupBooks() == 0, "只备份一次")
+    let id = try await books.outline(a.id).chapters[0].id
+    let before = try await books.chapter(id)
+
+    try fm.removeItem(at: lib.booksDir.appending(path: a.uid))
+    #expect(try await service().chapter(id) == before, "整个目录没了也能打开")
+    #expect(await books.hasFile(a.id))
+
+    let b = try await lib.add("b.txt", Data("第一章 甲\n正文\n第二章 乙\n正文".utf8))
+    try Data("坏了".utf8).write(to: lib.booksDir.appending(path: b.uid).appending(path: "b.txt"))
+    #expect(try await books.backupBooks() == 0)
+    #expect(!fm.fileExists(atPath: backups.appending(path: b.uid).path))
+
+    try await books.delete(a.id)
+    let kept = backups.appending(path: a.uid).path
+    try await books.backupBooks()
+    clock.advance(6 * 86_400_000)
+    try await books.backupBooks()
+    #expect(fm.fileExists(atPath: kept))
+    clock.advance(2 * 86_400_000)
+    try await books.backupBooks()
+    #expect(!fm.fileExists(atPath: kept))
+  }
+
+  @Test("重新选原文件：一模一样才接上，进度和笔记都在，改过文件名也行")
+  func relink() async throws {
+    let lib = try Library()
+    let book = try await lib.add("a.epub", bookKit.data())
+    let chapter = try await lib.books.outline(book.id).chapters[1].id
+    try await lib.positions.saveProgress(.chapter(chapter), ReadingProgress(percent: 40))
+    _ = try await lib.notes.createExcerpt(NewExcerpt(source: .chapter(chapter), anchor: ExcerptAnchor(quoteText: "渡口")))
+    try FileManager.default.removeItem(at: lib.booksDir.appending(path: book.uid))
+    #expect(await !lib.books.hasFile(book.id))
+    var other = bookKit
+    other.title = "别的书"
+    let wrong = try lib.file("wrong.epub", other.data()), right = try lib.file("改了名.epub", bookKit.data())
+    await #expect(throws: VersoError.self) { try await lib.books.relink(book.id, to: wrong) }
+    #expect(await !lib.books.hasFile(book.id))
+    try await lib.books.relink(book.id, to: right)
+    _ = try await lib.books.chapter(chapter)
+    let now = try await lib.books.book(book.id)
+    #expect(now.position?.chapterId == chapter && now.position?.progress.percent == 40)
+    #expect(try await lib.notes.excerpts(forChapter: chapter).count == 1)
+  }
+
   @Test("观察：书架和目录有变化就推；书删掉后目录的流结束")
   func observe() async throws {
     let lib = try Library()
@@ -219,4 +275,11 @@ struct BookServiceTests {
     #expect(book.title == "旧城故事" && o.toc.map(\.title) == ["第一章 出发", "第二章 渡口"])
     #expect(try await lib.books.chapter(o.chapters[1].id).html == "<h2>第二章 渡口</h2><p>他们都来了。</p>")
   }
+}
+
+private final class MovingClock: VersoClock, @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: EpochMillis = 1_800_000_000_000
+  func now() -> EpochMillis { lock.withLock { value } }
+  func advance(_ ms: Int64) { lock.withLock { value += ms } }
 }
