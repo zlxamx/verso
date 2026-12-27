@@ -83,6 +83,17 @@ struct ChapterTests {
     #expect(try c.row("SELECT COUNT(*) AS n FROM usage_log WHERE article_id IS NULL")?["n"] == 1)
   }
 
+  @Test("很长的注释分批翻；中途断了，译好的留着，再点只翻剩下的")
+  func longNote() async throws {
+    let chapter = ContentID.chapter(1), html = (1...5).map { "<p>Paragraph number \($0) of a long note.</p>" }.joined()
+    c.ds.queue = [.ok, .hang]
+    await #expect(throws: VersoError.self) { try await t.translateNote(html, of: chapter) }
+    #expect(c.ds.calls.map(\.count) == [2, 2])
+    #expect(try c.row("SELECT COUNT(*) AS n FROM chapter_translations")?["n"] == 2)
+    #expect(try await t.translateNote(html, of: chapter).count == 5)
+    #expect(c.ds.calls.map(\.count) == [2, 2, 2, 1])
+  }
+
   @Test("翻到一半书被删掉：停下来，不再发请求")
   func deletedMidway() async throws {
     c.ds.delayMs = 50

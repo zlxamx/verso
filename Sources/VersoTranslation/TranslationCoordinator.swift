@@ -243,29 +243,42 @@ public actor TranslationCoordinator: TranslationService {
     if !missing.isEmpty {
       guard let key = try apiKey() else { throw Self.noKey }
       let s = (try? settings()) ?? Settings()
-      let req = ChatRequest(
-        baseUrl: s.baseUrl, apiKey: key, model: s.model,
-        messages: Prompt.messages(style: s.translationStyle, title: a.title, prevContext: nil, items: missing.map { PromptItem(id: $0.id, text: $0.source) }),
-        json: true, stream: true, timeout: opts.requestTimeout)
-      var response: ChatResponse?
-      do {
-        for try await ev in client.events(req) { if case .done(let r) = ev { response = r } }
-      } catch {
-        throw (error as? VersoError) ?? DeepSeekClient.wrap(error)
-      }
-      guard let response else { throw VersoError(.cancelled, "已取消。") }
-      try repo.logUsage(
-        articleId: content.articleId, model: s.model, promptTokens: response.usage.promptTokens,
-        completionTokens: response.usage.completionTokens, at: clock.now())
-      let texts = try parseTranslations(response.content)
-      for b in missing {
-        guard let text = texts[b.id] else { continue }
-        let zh = try await worker.restore(text, source: b.source, links: b.links).html
-        try repo.saveBlock(content, hash: b.hash, html: zh, model: s.model, at: clock.now())
-        done[b.hash] = zh
+      // 和整章一样分批、来一段存一段：很长的注释超时了，下次接着翻剩下的
+      for batch in BatchPlanner.batches(missing.map { .block($0) }, fastFirst: false, maxChars: opts.batchChars, maxItems: opts.batchMaxItems) {
+        let req = ChatRequest(
+          baseUrl: s.baseUrl, apiKey: key, model: s.model,
+          messages: Prompt.messages(style: s.translationStyle, title: a.title, prevContext: nil, items: batch.map { PromptItem(id: $0.id, text: $0.text) }),
+          json: true, stream: true, timeout: opts.requestTimeout)
+        var response: ChatResponse?
+        do {
+          for try await ev in client.events(req) {
+            switch ev {
+            case .item(let id, let text):
+              guard let b = missing.first(where: { $0.id == id }), done[b.hash] == nil else { continue }
+              done[b.hash] = try await saveNote(content, b, text, model: s.model)
+            case .done(let r): response = r
+            }
+          }
+        } catch {
+          throw (error as? VersoError) ?? DeepSeekClient.wrap(error)
+        }
+        guard let response else { throw VersoError(.cancelled, "已取消。") }
+        try repo.logUsage(
+          articleId: content.articleId, model: s.model, promptTokens: response.usage.promptTokens,
+          completionTokens: response.usage.completionTokens, at: clock.now())
+        let texts = try parseTranslations(response.content)
+        for b in missing where done[b.hash] == nil {
+          if let text = texts[b.id] { done[b.hash] = try await saveNote(content, b, text, model: s.model) }
+        }
       }
     }
     return blocks.compactMap { done[$0.hash] }
+  }
+
+  private func saveNote(_ content: ContentID, _ b: SegBlock, _ text: String, model: String) async throws(VersoError) -> String {
+    let zh = try await worker.restore(text, source: b.source, links: b.links).html
+    try repo.saveBlock(content, hash: b.hash, html: zh, model: model, at: clock.now())
+    return zh
   }
 
   public func stop(_ content: ContentID) {

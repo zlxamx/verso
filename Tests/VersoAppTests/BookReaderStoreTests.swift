@@ -473,6 +473,29 @@ struct BookReaderStoreTests {
     #expect(await books.position?.chapterId == 2, "接着往回翻：算读到那儿")
   }
 
+  @Test func turningAPageClosesTheHighlightPanel() async throws {
+    let r = try await opened()
+    page.send(.pages(spread))
+    await notes.seed(chapter: 1, "海走了", note: "一")
+    await r.notes.reload()
+    let rect = ReaderBridge.Rect(x: 400, y: 100, width: 80, height: 20)
+    page.send(.highlightClicked(excerptId: r.notes.excerpts[0].id, rect: rect, margin: nil))
+    try await wait { r.notes.panel.excerpt != nil }
+    r.turnPage(up: false)
+    #expect(r.notes.panel.excerpt == nil && r.notes.panelRect == nil)
+  }
+
+  @Test func aTurnThatKeepsThePercentIsStillSaved() async throws {
+    let r = try await opened()
+    page.send(.pages(spread))
+    try await wait { !r.hasUnsaved }
+    page.send(.pages(.init(first: 7, last: 8, total: 14, left: 132, right: 132)))
+    #expect(r.hasUnsaved)
+    page.unreported = .init(articleId: 1, end: false, percent: 3.4, blockHash: "h9", blockOffset: 0)
+    await r.flush()
+    #expect(await books.position?.progress.blockHash == "h9")
+  }
+
   @Test func pageNumbersShowNearTheSides() async throws {
     let r = try await opened()
     r.mouseMoved(fromTop: 400, fromBottom: 400, fromSide: 10)

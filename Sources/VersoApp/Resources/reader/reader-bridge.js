@@ -2340,7 +2340,10 @@
 
   /** 贴着注释号放，默认在下面，下面放不下就到上面 */
   function placePopup() {
-    var at = note.link && note.link.isConnected ? note.link.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 }
+    var link = noteAnchor(note)
+    // 注释号没了（那段正在重画）：已经放好的留在原处
+    if (!link && note.node.style.top) return
+    var at = link ? link.getBoundingClientRect() : { left: 0, top: 0, bottom: 0 }
     var box = note.node.getBoundingClientRect()
     var h = window.innerHeight || 0
     var y = at.bottom + 10

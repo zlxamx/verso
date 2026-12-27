@@ -318,6 +318,21 @@ describe.concurrent('右边够宽：注释和想法放在旁边', () => {
     expect([...notes(ctx)[0].querySelectorAll('.verso-note-zh p')].map((p) => p.innerHTML)).toEqual(['大干', '第二段'])
   })
 
+  it('弹出的注释：注释号那段重画了就按地址再找，找不到留在原处', () => {
+    const ctx = open(800)
+    ctx.window.scrollTo(0, 100)
+    const a = ctx.tap(URL1, '<p>A dry spell.</p>')
+    const pop = ctx.document.getElementById('verso-note')
+    const at = [pop.style.left, pop.style.top]
+    expect(parseFloat(pop.style.top)).toBeGreaterThan(0)
+    a.replaceWith(a.cloneNode(true))
+    ctx.reader.setNoteTranslation(URL1, ['大干'])
+    expect([pop.style.left, pop.style.top]).toEqual(at)
+    ctx.document.querySelectorAll(`#verso-article a[href="${URL1}"]`).forEach((n) => n.remove())
+    ctx.reader.setNoteTranslation(URL1, ['大干'])
+    expect([pop.style.left, pop.style.top]).toEqual(at)
+  })
+
   it('只有写了想法的放在旁边；挤在一起的往下让；点了告诉 App 面板放哪', () => {
     const ctx = open()
     ctx.reader.setHighlights([hl(1, '海走了', '一'), hl(2, '但没有全走', ''), hl(3, '海走了', '<b>二</b>', 'green')])

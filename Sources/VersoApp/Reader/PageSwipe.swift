@@ -6,19 +6,28 @@ import AppKit
 struct PageSwipe {
   static let distance: CGFloat = 30
   static let wheelGap: TimeInterval = 0.25
+  /// 滚轮停这么久再拨才算新的一下
+  static let wheelPause: TimeInterval = 0.4
 
   private var total = CGVector.zero
   private var turned = false
   private var lastWheel: TimeInterval = -1
+  private var lastNotch: TimeInterval = -1
+  /// 刚才那次翻页是滚轮连着拨的：和按住键不放一样，到章末就停
+  private(set) var held = false
 
   /// 往下、往左是下一页。返回 true = 往回翻，false = 往后翻，nil = 不翻
   mutating func add(_ d: CGVector, phase: NSEvent.Phase, momentum: NSEvent.Phase, time: TimeInterval) -> Bool? {
     guard momentum.isEmpty else { return nil }
     guard !phase.isEmpty else {
-      guard d != .zero, time - lastWheel >= Self.wheelGap else { return nil }
+      guard d != .zero else { return nil }
+      held = time - lastNotch < Self.wheelPause
+      lastNotch = time
+      guard time - lastWheel >= Self.wheelGap else { return nil }
       lastWheel = time
       return Self.main(d) > 0
     }
+    held = false
     if phase.contains(.began) || phase.contains(.mayBegin) {
       total = .zero
       turned = false

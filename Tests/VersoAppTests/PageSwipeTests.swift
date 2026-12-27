@@ -34,4 +34,15 @@ struct PageSwipeTests {
     #expect(s.add(CGVector(dx: 0, dy: 1), phase: [], momentum: [], time: 11) == true)
     #expect(s.add(.zero, phase: [], momentum: [], time: 12) == nil)
   }
+
+  @Test func spinningTheWheelCountsAsHolding() {
+    var s = PageSwipe()
+    let down = CGVector(dx: 0, dy: -1)
+    #expect(s.add(down, phase: [], momentum: [], time: 10) == false && !s.held)
+    _ = s.add(down, phase: [], momentum: [], time: 10.15)
+    #expect(s.add(down, phase: [], momentum: [], time: 10.3) == false && s.held, "连着拨：到章末就停")
+    #expect(s.add(down, phase: [], momentum: [], time: 11) == false && !s.held, "停一下再拨：可以换章")
+    _ = s.add(down, phase: [], momentum: [], time: 11.3)
+    #expect(gesture(&s, CGVector(dx: -20, dy: 0)) == [false] && !s.held, "触控板一次一下")
+  }
 }

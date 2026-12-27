@@ -409,6 +409,8 @@ final class BookReaderStore {
   /// 双页：翻一页。到章末（章首）还翻就换章；held = 按住不放，到头就停
   func turnPage(up: Bool, held: Bool = false) {
     guard pages != nil, !loading else { return }
+    // 高亮面板指着的那句翻走了
+    notes.dismissForOutsideAction()
     Task { await page.turnPage(up: up, held: held) }
   }
 
@@ -427,7 +429,7 @@ final class BookReaderStore {
     guard pages != nil else { return false }
     let d = CGVector(dx: e.scrollingDeltaX, dy: e.scrollingDeltaY)
     if noteOpen, abs(d.dy) >= abs(d.dx) { return false }
-    if let up = swipe.add(d, phase: e.phase, momentum: e.momentumPhase, time: e.timestamp) { turnPage(up: up) }
+    if let up = swipe.add(d, phase: e.phase, momentum: e.momentumPhase, time: e.timestamp) { turnPage(up: up, held: swipe.held) }
     return true
   }
 
@@ -715,7 +717,10 @@ final class BookReaderStore {
     case .openBookLink(let link, _): open(link)
     case .openNote(let link): openNotePage(link)
     case .noteClosed: noteOpen = false
-    case .pages(let p): pages = p
+    case .pages(let p):
+      // 很长的一章翻一页不到 1%，不能只靠百分比知道位置变了
+      if let p, let old = pages, p.first != old.first { positionPending = true }
+      pages = p
     case .pageEdge(let id, let up):
       if chapter?.id == id, !loading { turnPastEdge(up: up) }
     case .openImage(let src, _, _): openImage(src)
