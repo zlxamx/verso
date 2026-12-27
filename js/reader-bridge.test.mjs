@@ -846,7 +846,7 @@ describe('reader-bridge.js', () => {
         ctx.reader.loadArticle({ articleId: 1, segmentedHtml: HTML, blocks: {}, running: false, mode: 'bilingual', lang: 'en', header: null, ...(track ? { track, blockHashes: {} } : {}) })
         ctx.reader.applyBlock('b0', { status: 'done', html: '甲乙。<em>丙丁</em>。' }, false)
         ctx.reader.applyBlock('b1', { status: 'done', html: '戊己。' }, false)
-        ctx.bars = () => [...ctx.document.querySelectorAll('.verso-pair')].map((b) => [b.style.left, b.style.top, b.style.height])
+        ctx.bars = () => [...ctx.document.querySelectorAll('.verso-pair')].map((b) => [b.style.left, b.style.top, b.style.height, b.style.width])
         ctx.pick = async (...args) => {
           select(ctx, ...args)
           ctx.document.dispatchEvent(new ctx.window.Event('selectionchange'))
@@ -859,13 +859,13 @@ describe('reader-bridge.js', () => {
       it('选译文标原文，选原文标译文；取消就没有；没译的没有', async () => {
         const ctx = await setupPair()
         await ctx.pick(zhOf(ctx, 'b0'), '乙')
-        expect(ctx.bars()).toEqual([['86px', '0px', '40px']])
+        expect(ctx.bars()).toEqual([['86px', '0px', '40px', '622px']])
         await ctx.pick(zhOf(ctx, 'b0'), '乙', zhOf(ctx, 'b1'), '戊')
         expect(ctx.bars()).toEqual([]) // 中间那段原文已经一起选中了
         await ctx.pick(block(ctx, 'b0'), 'Gamma', block(ctx, 'b1'), 'Epsilon')
         expect(ctx.bars().map((b) => b[1])).toEqual(['150px'])
         await ctx.pick(block(ctx, 'b1'), 'zeta')
-        expect(ctx.bars()).toEqual([['86px', '150px', '20px']])
+        expect(ctx.bars()).toEqual([['86px', '150px', '20px', '622px']])
         await ctx.pick(block(ctx, 'b2'), 'theta')
         expect(ctx.bars()).toEqual([])
         await ctx.pick(zhOf(ctx, 'b0'), '乙')

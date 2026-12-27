@@ -1447,7 +1447,8 @@
   var CONTEXT_CHARS = 32
   var SEL_DEBOUNCE_MS = 150
   var SEL_SCROLL_IDLE_MS = 200
-  var PAIR_OUT = 14 // 离正文栏多远
+  var PAIR_OUT = 14 // 竖线离正文栏多远
+  var PAIR_PAD = 8 // 底色在文字右边多铺一点
   var XHTML_NS = 'http://www.w3.org/1999/xhtml'
   /** 这些元素的边界算一个空白（段与段之间、<br> 两侧），和段内空白一起折叠 */
   var TEXT_BOUNDARY_TAGS = {
@@ -1859,7 +1860,7 @@
     drawPair()
   }
 
-  /** 一段一条细线，画在正文栏外侧。还按着鼠标时先不画，免得拖选时一直闪 */
+  /** 一段一块：正文栏外侧的竖线，加铺到文字右边的淡底色。还按着鼠标时先不画，免得拖选时一直闪 */
   function drawPair() {
     pairBars.forEach(function (b) { b.remove() })
     pairBars = []
@@ -1874,6 +1875,7 @@
         var bar = el('div', 'verso-pair')
         bar.setAttribute('aria-hidden', 'true')
         bar.style.left = Math.round(column - PAIR_OUT) + 'px'
+        bar.style.width = Math.round(r.right + PAIR_PAD - column + PAIR_OUT) + 'px'
         bar.style.top = Math.round(r.top + (pg ? 0 : scrollTop())) + 'px'
         bar.style.height = Math.max(0, Math.round(Math.min(r.bottom, end) - r.top)) + 'px'
         document.body.appendChild(bar)
