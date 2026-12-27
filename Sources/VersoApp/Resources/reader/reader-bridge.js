@@ -142,9 +142,6 @@
   var selScrollTimer = 0
   var selScrolling = false
   var selReported = false
-  var pairOn = false // 选中后标出对应的那段原文（译文），只有 Mac 端开
-  var pairNodes = [] // 要标的段落
-  var pairBars = []
   // 文末导航和阅读位置：loadArticle 带了 nav / track 才有，手机端不带，行为不变
   var nav = null
   var endNav = null // 正文后面的 <nav>，第一次用到时建
@@ -1321,7 +1318,6 @@
   /** 图片载入、译文插入让正文变高：恢复中的跟着修正；已经滚动过的，眼前换了内容，按新布局重报 */
   function onBodyResize() {
     scheduleMargin()
-    if (pairNodes.length) drawPair()
     if (!posOn) return
     // 开始观察时会先回调一次，那时入场动画还没走完，坐标是偏的：高度没变就不动
     if (bodyHeight() === posHeight) return
@@ -1447,8 +1443,6 @@
   var CONTEXT_CHARS = 32
   var SEL_DEBOUNCE_MS = 150
   var SEL_SCROLL_IDLE_MS = 200
-  var PAIR_OUT = 14 // 竖线离正文栏多远
-  var PAIR_PAD = 8 // 底色在文字右边多铺一点
   var XHTML_NS = 'http://www.w3.org/1999/xhtml'
   /** 这些元素的边界算一个空白（段与段之间、<br> 两侧），和段内空白一起折叠 */
   var TEXT_BOUNDARY_TAGS = {
@@ -1835,57 +1829,10 @@
       var msg = { type: 'selectionChanged' }
       for (var k in p) msg[k] = p[k]
       post(msg)
-      findPair(p)
     } else if (selReported) {
       selReported = false
-      hidePair()
       post({ type: 'selectionCleared' })
     }
-  }
-
-  /** 选中的是译文就找对应的原文段落，反过来也一样；两边都看得见（对照）才有 */
-  function findPair(p) {
-    pairNodes = []
-    if (pairOn && currentMode === 'bilingual') {
-      var sel = window.getSelection()
-      var range = sel.rangeCount ? sel.getRangeAt(0) : null
-      var all = Array.prototype.map.call(root.querySelectorAll('[data-block-id]'), function (e) { return e.getAttribute('data-block-id') })
-      var from = all.indexOf(p.startBlockId)
-      if (from >= 0) all.slice(from, all.indexOf(p.endBlockId) + 1).forEach(function (id) {
-        var node = p.side === 'translation' ? blockEl(id) : doneZh(id)
-        // 从原文拖过译文时，译文自己也选中了
-        if (node && displayed(node) && !(p.side !== 'translation' && range && range.intersectsNode(node))) pairNodes.push(node)
-      })
-    }
-    drawPair()
-  }
-
-  /** 一段一块：正文栏外侧的竖线，加铺到文字右边的淡底色。还按着鼠标时先不画，免得拖选时一直闪 */
-  function drawPair() {
-    pairBars.forEach(function (b) { b.remove() })
-    pairBars = []
-    if (mouseHeld) return
-    pairNodes.forEach(function (node) {
-      var zh = node.querySelector('[data-verso-for]')
-      var end = zh && !(pg && pg.facing) ? zh.getBoundingClientRect().top - 4 : Infinity // 列表项的译文住在原文里面
-      var right = !!(pg && pg.facing) && node.hasAttribute('data-verso-for')
-      Array.prototype.forEach.call(node.getClientRects(), function (r) {
-        if (pg && (r.left < pg.left - 2 || r.left > pg.left + pg.width)) return
-        var column = !pg ? root.getBoundingClientRect().left : pg.left + (right || (!pg.facing && r.left >= pg.left + pg.page) ? pg.page + pg.gap : 0)
-        var bar = el('div', 'verso-pair')
-        bar.setAttribute('aria-hidden', 'true')
-        bar.style.left = Math.round(column - PAIR_OUT) + 'px'
-        bar.style.width = Math.round(r.right + PAIR_PAD - column + PAIR_OUT) + 'px'
-        bar.style.top = Math.round(r.top + (pg ? 0 : scrollTop())) + 'px'
-        bar.style.height = Math.max(0, Math.round(Math.min(r.bottom, end) - r.top)) + 'px'
-        document.body.appendChild(bar)
-        pairBars.push(bar)
-      })
-    })
-  }
-  function hidePair() {
-    pairNodes = []
-    drawPair()
   }
 
   function onSelectionChange() {
@@ -1895,7 +1842,6 @@
       // 收起时立刻隐藏浮层，不等防抖
       selTimer = 0
       selReported = false
-      hidePair()
       post({ type: 'selectionCleared' })
       return
     }
@@ -1913,7 +1859,6 @@
   function onScrollForSelection() {
     if (selReported) {
       selReported = false
-      hidePair()
       post({ type: 'selectionCleared' })
     }
     selScrolling = true
@@ -2506,7 +2451,6 @@
   }
   window.addEventListener('resize', function () {
     applySide()
-    if (pairNodes.length) drawPair()
     if ((pg || (pagedWanted && bookImages)) && articleId != null) {
       if (focusPadded !== focusOn) setFocusPad(focusOn)
       repage()
@@ -2627,10 +2571,7 @@
   /** 旁白、查找会自己把后面的页滚出来（page 是 overflow: hidden，脚本和系统仍能滚）：换成翻到那一页。拖选时不跟 */
   var mouseHeld = false
   document.addEventListener('mousedown', function (e) { mouseHeld = e.button === 0 }, true)
-  document.addEventListener('mouseup', function () {
-    mouseHeld = false
-    if (pairNodes.length) drawPair()
-  }, true)
+  document.addEventListener('mouseup', function () { mouseHeld = false }, true)
   function followReveal() {
     var dx = page.scrollLeft
     if (!dx && !page.scrollTop) return
@@ -2974,7 +2915,6 @@
       if (sel) sel.removeAllRanges()
       if (selReported) {
         selReported = false
-        hidePair()
         post({ type: 'selectionCleared' })
       }
       post({ type: 'highlightContextMenu', excerptId: hit.excerptId, x: e.clientX, y: e.clientY, rect: hit.rect })
@@ -3039,7 +2979,7 @@
   window.VersoReader = {
     /**
      * 可选字段（不带 = 关闭，手机端不带）：
-     * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash），也打开「选中后标出对应段落」；restore 上次的位置；
+     * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash）；restore 上次的位置；
      * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方；
      * book = 书的 id：读的是书里的一章，这时 articleId 是章的 id。读到章末不停止上报；nav.unit 换掉「篇」字，nav.finished 是读完
      */
@@ -3077,7 +3017,6 @@
       clearSelScroll()
       if (selReported) {
         selReported = false
-        hidePair()
         post({ type: 'selectionCleared' })
       }
       readingHold = null
@@ -3098,8 +3037,6 @@
       if (mermaidItems.length) renderMermaidItems(gen)
       window.scrollTo(0, 0)
       posOn = !!a.track
-      pairOn = posOn
-      hidePair()
       posHashes = a.blockHashes || {}
       posDone = false
       posReported = false
@@ -3166,7 +3103,6 @@
     },
 
     setMode: function (mode) {
-      hidePair()
       if (pg) {
         repage(function () {
           setModeClass(mode)
@@ -3327,7 +3263,6 @@
       selTimer = 0
       clearSelScroll()
       selReported = false
-      hidePair()
       var sel = window.getSelection ? window.getSelection() : null
       if (sel) sel.removeAllRanges()
     },

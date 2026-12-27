@@ -52,7 +52,6 @@
 - **⌘1 / ⌘2**：`showSubscriptions()` / `switchToShelf()`。`resumeId` 记着离开时还开着的书，只在内存里；点「书架」这样明确离开的不记。
 - **书的进度**：全书百分比一律用 `ShelfText.percent`（往下取整），读到章末存 100%、不清掉。`linear = false` 的章（书末注释）列在目录里、能打开，但不计章数、进度，也不改读到哪。
 - **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
-- **选中后标出对应段落**：`findPair` / `drawPair`，跟着 `loadArticle` 的 `track` 开，手机端没有。竖线和淡底色是 `body` 上的一块（盖在字上，底色要比选中色浅），不进正文。只精确到段，不要改成把对侧也选中：复制和高亮只算用户选的。
 - **书的旁注**：画在网页的 `#verso-margin`（在 `#verso-page` 外面，不影响正文高度和阅读位置），排布只在 `layoutMargin`。会让正文挪动的新操作要跟着调 `scheduleMargin`。开关抽屉先由 `ReaderBridge.setSide` 当场通知网页、再改布局；正文停在哪的算法有两份，`reader.css` 的 `.verso-book #verso-page` 和 `BookColumn.shift`，要一起改。
 - **双页版式**：设置 `bookLayout`（所有书共用），经 `Appearance.paged` 传给网页，文章和手机端不带。网页里 `pg` 不为空就是按页显示，算法都在 `reader-bridge.js` 的「书：双页」一节：CSS 多栏，一栏一页；位置用 `boxOf` 换成「接起来的坐标」，不要直接拿 `getBoundingClientRect` 和 `innerHeight` 比。会让正文重排的新操作要套在 `repage(change, hold)` 里，才会停在原处。
 - **双页的尺寸**：网页宽 1000 起放两页，窄了是单页（仍翻页）；行距、边距都是 `layoutPages` 算好写进 `--pg-*`，CSS 里新加的块要占整数行（`--pg-line`），否则左右两页的行对不齐。

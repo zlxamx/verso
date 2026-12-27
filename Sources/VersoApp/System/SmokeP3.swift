@@ -133,10 +133,6 @@ enum SmokeP3 {
     guard let ids = (await bridge.call(inject) as? String)?.split(separator: ",").map(String.init), ids.count == 2 else {
       return fail("塞不进假译文")
     }
-    await bridge.call("document.querySelector('[data-block-id=\"' + id + '\"]').scrollIntoView({ block: 'center' })", ["id": ids[0]])
-    try? await Task.sleep(for: .milliseconds(400))
-    await SmokePair.check(bridge, "文章") { await snapshot(app, "pair") }
-    Smoke.exitIfFailed()
     // 划原文：带上那一段的整段译文
     guard let q1 = await SmokeNotes.select(app, block: 7), rn.selection != nil else { return fail("造不出原文选区") }
     guard rn.selection?.quoteTranslated == "SP3 第一段译文，用来核对划原文时带上译文。" else {

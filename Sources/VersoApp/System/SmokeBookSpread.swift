@@ -483,7 +483,6 @@ enum SmokeBookSpread {
     await pause()
     Smoke.check(r.pages?.first == 1 && r.pages?.last == 2, "页码仍按左右两页算：\(r.pages?.text ?? "-")")
     await snap(app, "facing")
-    await SmokePair.check(r.bridge!, "双页") { await snap(app, "pair") }
     await press(" ", 49)
     let place = await spot(app)
     t.cycleMode()
