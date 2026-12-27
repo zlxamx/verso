@@ -32,11 +32,17 @@ enum TextDecoding {
     if head.starts(with: [0xef, 0xbb, 0xbf]) { return .utf8 }
     if head.starts(with: [0xff, 0xfe]) { return .utf16le }
     if head.starts(with: [0xfe, 0xff]) { return .utf16be }
-    // 0 字节只会出现在 UTF-16 里；没有 BOM 时看它在单数还是双数位
+    // 0 字节只会出现在 UTF-16 里。没有 BOM 时两种字节序各解一遍，常见字多的那种才对：
+    // 不能看 0 在单数还是双数位，全角空格（30 00）和「一」（4E 00）都会让它认反
     let sample = data.prefix(64 << 10)
-    var zeros = (even: 0, odd: 0)
-    for (i, b) in sample.enumerated() where b == 0 { if i % 2 == 0 { zeros.even += 1 } else { zeros.odd += 1 } }
-    if zeros.even + zeros.odd > sample.count / 200 { return zeros.odd >= zeros.even ? .utf16le : .utf16be }
+    if sample.count(where: { $0 == 0 }) > sample.count / 200 {
+      let bytes = [UInt8](sample)
+      func familiar(_ high: Int) -> Int {
+        let units = stride(from: 0, to: bytes.count - 1, by: 2).lazy.map { UInt16(bytes[$0 + high]) << 8 | UInt16(bytes[$0 + 1 - high]) }
+        return String(decoding: Array(units), as: UTF16.self).unicodeScalars.count { (0x20..<0x7f).contains($0.value) || common.contains($0) }
+      }
+      return familiar(1) >= familiar(0) ? .utf16le : .utf16be
+    }
     if String(data: data, encoding: .utf8) != nil { return .utf8 }
     func score(_ n: Name) -> Double {
       // 按行解，取样末尾切断的半个字只影响一行

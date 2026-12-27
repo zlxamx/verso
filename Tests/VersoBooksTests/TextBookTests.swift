@@ -21,6 +21,10 @@ struct TextBookTests {
     check(Self.simplified, .utf16be, bom: [0xfe, 0xff])
     check("Chapter 1\n" + Self.simplified, .utf16le)
     check("Chapter 1\n" + Self.simplified, .utf16be)
+    // 段首的全角空格（U+3000）比换行多，不能因此认反
+    let indented = String(repeating: "　　退潮以后，滩上留着一条船。\n", count: 40)
+    check(indented, .utf16le)
+    check(indented, .utf16be)
     check(Self.simplified, .gb18030)
     check(Self.traditional, .gb18030)
     check(Self.traditional, .big5)
