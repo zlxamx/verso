@@ -171,6 +171,20 @@ describe.concurrent('双页版式', () => {
     expect(ctx.document.querySelector('[data-verso-gap], [data-verso-pin]')).toBe(null)
   })
 
+  it('刚打开、还在恢复位置时就重新排版：之后仍认准那一段', () => {
+    const ctx = setup()
+    ctx.load(80, { restore: { percent: 50, blockHash: 'h50', blockOffset: 0 } })
+    ctx.resize(1440, 400)
+    ctx.resize(1440, 848)
+    ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
+    const { id } = ctx.top()
+    expect(ctx.reader.visibleBlockIds()).toContain('b50')
+    ctx.resize(1440, 420)
+    expect(ctx.reader.visibleBlockIds()).toContain(id)
+    ctx.resize(1440, 848)
+    expect(ctx.top().id).toBe(id)
+  })
+
   it('读到章末算 100%；只是跳去看一处不上报', async () => {
     const ctx = setup()
     ctx.load(40)

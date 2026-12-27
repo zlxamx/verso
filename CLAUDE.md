@@ -17,6 +17,7 @@
 | `make smoke-book` | 真的 WebKit 里核对书内图片通道、CSP、书内链接、章内定位、按章翻译 |
 | `make smoke-shelf` | 书架、侧栏、导入（EPUB / TXT / 重复 / 损坏）、首次打开、拖放、重启回到书架；截图在 `build/smoke-shelf/`（要录屏权限） |
 | `make smoke-book-reader` | 图书阅读视图走一遍；`VERSO_SMOKE_SCREENCAPTURE=1` 用系统截图（能拍到目录和浮层），`VERSO_SMOKE_SCHEME=dark` 拍深色 |
+| `make smoke-book-spread [PART=zh\|en]` | 双页版式：分页、翻页、位置、划线、注释、左原文右译文、很长的一章的速度；两个进程同时跑，约 40 秒，浅色和深色截图在 `build/smoke-book-spread/`（要录屏权限） |
 | `make smoke-book-notes` | 笔记按书、按章整理；`CLICK=1` 再加真实鼠标点击（抢一两秒前台） |
 | `make smoke-books` | 电子书整条主流程：没有书 → 导入 → 读 → 划线、翻译 → ⌘1 / ⌘2 → 笔记页 → 读完 → 重启 → 删除 → 笔记还在 |
 | `make book F=<epub/txt/目录>` | 解析并打印章目录、字数、耗时、警告；只读，不入库 |
@@ -51,6 +52,9 @@
 - **书的进度**：全书百分比一律用 `ShelfText.percent`（往下取整），读到章末存 100%、不清掉。`linear = false` 的章（书末注释）列在目录里、能打开，但不计章数、进度，也不改读到哪。
 - **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
 - **书的旁注**：画在网页的 `#verso-margin`（在 `#verso-page` 外面，不影响正文高度和阅读位置），排布只在 `layoutMargin`。会让正文挪动的新操作要跟着调 `scheduleMargin`。开关抽屉先由 `ReaderBridge.setSide` 当场通知网页、再改布局；正文停在哪的算法有两份，`reader.css` 的 `.verso-book #verso-page` 和 `BookColumn.shift`，要一起改。
+- **双页版式**：设置 `bookLayout`（所有书共用），经 `Appearance.paged` 传给网页，文章和手机端不带。网页里 `pg` 不为空就是按页显示，算法都在 `reader-bridge.js` 的「书：双页」一节：CSS 多栏，一栏一页；位置用 `boxOf` 换成「接起来的坐标」，不要直接拿 `getBoundingClientRect` 和 `innerHeight` 比。会让正文重排的新操作要套在 `repage(change, hold)` 里，才会停在原处。
+- **双页的尺寸**：网页宽 1000 起放两页，窄了是单页（仍翻页）；行距、边距都是 `layoutPages` 算好写进 `--pg-*`，CSS 里新加的块要占整数行（`--pg-line`），否则左右两页的行对不齐。
+- **双页的翻页**：按键在 `bookKey`，触控板和滚轮在 `ReaderWKWebView.onSwipe` → `PageSwipe`（网页拿不到手势阶段，分不出惯性）；换不换章由 `BookReaderStore` 收到 `pageEdge` 后定。
 - **书文件的备份**：只在 `BookBackup.swift`，`backups/books/<uid>/` 一本一份、不重复备份。库里没有的先做标记、过 7 天才删，不要改成马上清理：库被换成旧的或空的时会把备份清光。重新选文件按 sha256 核对，不能放宽（章的位置都按原文件记）。
 - **拖文件进窗口**：只能用 `BookDropArea` 这层 AppKit 视图接，WKWebView 会先截走文件，SwiftUI 的 `dropDestination` 收不到。
 - **阅读页里的点击**：会触发 App 动作的按钮用 `reader-bridge.js` 的 `onTap(node, …)` 登记，按节点本身认；不要按属性、class 或选择器判断，那些订阅源都能抄。这份脚本手机端也在用。
@@ -131,6 +135,13 @@
 - **`WKWebView` 只能停在整像素上**：连续插入译文、每次都重新量一遍再补偿，误差会累积到十几像素。`keepReading` 一直对着最初那个位置，用户滚动后才重新定。
 - **文章列表的行高是估的**：表格重建后同一行的绝对高度会变，记「最上面是哪一行、露出多少」（`ArticleListStore.topRow`），不要记 `contentOffset`。
 - **`pgrep -f` 查不全开发版进程**：用 `ps -axo pid,command | grep Verso.app/Contents/MacOS`。
+
+## 踩过的坑（双页）
+
+- **WebKit 的多栏不认 `break-after: avoid`**：标题会单独留在页底，由 `keepHeadings` 给它加 `data-verso-pin`（`break-before: column`）。`tr` 的 `break-inside: avoid` 也不认，所以整张表不拆开，比一页还高的才拆。
+- **表格落在页里的位置一变，高度也会变**（跨页的行会被垫空）：`fillLines` 要量到不再变为止。
+- **画在盒子外面的描边会漏到上一页的底边**（`box-shadow`）：图片改用往里画的 `outline`。
+- **量发布版要带 `VERSO_DEV_ID=1`**：`Scripts/assemble-app.sh release` 默认是正式的 Bundle ID，跑自查会改到正式版的窗口大小等偏好。
 
 ## 踩过的坑（iOS）
 

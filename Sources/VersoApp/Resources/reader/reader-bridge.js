@@ -2440,7 +2440,7 @@
   }
   window.addEventListener('resize', function () {
     applySide()
-    if (pagedWanted && bookImages && articleId != null) {
+    if ((pg || (pagedWanted && bookImages)) && articleId != null) {
       if (focusPadded !== focusOn) setFocusPad(focusOn)
       repage()
     }
@@ -2603,7 +2603,7 @@
     if (!pg && !was) return
     var y = targetTop(Object.assign({ percent: before }, at))
     moveTo(y)
-    if (pg && !target) pg.keep = Object.assign({}, at, { view: pg.view })
+    if (pg) pg.keep = target ? null : Object.assign({}, at, { view: pg.view })
     posHeight = bodyHeight()
     // 不是用户翻的；但百分比变了，读过的要按新版面再报一次
     posBaseY = moved || (posReported && !target) ? -Infinity : scrollTop()
