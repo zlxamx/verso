@@ -74,6 +74,8 @@ final class AppStore {
   var exportingMarkdown = false
   @ObservationIgnored let scheduler: RefreshScheduler?
   @ObservationIgnored var systemStarted = false
+  /// 提示说过几次；测试换成别的
+  @ObservationIgnored var hintDefaults = UserDefaults.standard
   @ObservationIgnored var scheduleStarted = false
   /// 只在翻译状态变化时写日志（进度事件每段都发）
   @ObservationIgnored var loggedStatus: [ContentID: TranslationStatus] = [:]

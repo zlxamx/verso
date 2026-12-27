@@ -575,6 +575,23 @@ struct BookReaderStoreTests {
     #expect(r.notes.thought.isEmpty)
   }
 
+  @Test func saysTheOriginalIsKeptThreeTimes() async throws {
+    let suite = "hint-tests-\(UUID().uuidString)"
+    let d = UserDefaults(suiteName: suite)!
+    defer { d.removePersistentDomain(forName: suite) }
+    app.hintDefaults = d
+    let r = try await opened()
+    func mark(_ side: String) async -> String? {
+      app.dismissToast()
+      page.send(.selectionChanged(.init(rect: .init(x: 0, y: 0, width: 9, height: 9), quoteText: "原文", quoteTranslated: "译文", startBlockId: "b1", startOffset: 0, endBlockId: "b1", endOffset: 2, prefixText: "", suffixText: "", side: side)))
+      await r.notes.saveSelection(withThought: false)
+      return app.toast?.message
+    }
+    #expect(await mark("original") == nil, "划原文不用说")
+    for _ in 0..<3 { #expect(await mark("translation") == "已存进笔记，对应的原文也一起存下了") }
+    #expect(await mark("translation") == nil, "说过三次就不说了")
+  }
+
   @Test func drawerListsTheChapterOrTheBook() async throws {
     await notes.seed(chapter: 1, "甲")
     await notes.seed(chapter: 2, "乙", note: "想法")

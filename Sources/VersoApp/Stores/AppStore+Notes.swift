@@ -99,3 +99,17 @@ extension HighlightAnchor {
       endBlockHash: e.anchor.endBlockHash, endOffset: e.anchor.endOffset, quoteTranslated: e.quoteTranslated, side: e.anchor.side)
   }
 }
+
+// MARK: - 划在译文上
+
+extension AppStore {
+  static let originalKeptKey = "verso.originalKeptHintCount"
+
+  /// 在译文上划线时，那一段原文也一起存了：头三次说一声
+  func hintOriginalKept(_ e: NewExcerpt) {
+    let shown = hintDefaults.integer(forKey: Self.originalKeptKey)
+    guard e.anchor.side == .translation, !e.anchor.quoteText.isEmpty, shown < 3 else { return }
+    hintDefaults.set(shown + 1, forKey: Self.originalKeptKey)
+    show("已存进笔记，对应的原文也一起存下了")
+  }
+}

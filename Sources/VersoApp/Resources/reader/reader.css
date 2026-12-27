@@ -1440,6 +1440,20 @@ mark.verso-hl.verso-hl-pulse {
   color: var(--color-muted);
 }
 
+/* 选中译文（原文）时，标出对应的那段原文（译文） */
+.verso-pair {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.verso-print .verso-pair {
+  display: none;
+}
+
 /* ---------- 读书（html 带 .verso-book） ---------- */
 
 /* 章名：App 画的（正文里没有时）和正文自带的一个样子 */

@@ -184,6 +184,7 @@ final class ReaderNotesStore {
   func highlightSelection() async {
     guard let input = newExcerpt() else { return }
     await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
+    if selection == nil { app?.hintOriginalKept(input) }
   }
 
   /// 「记想法」：存为带想法的摘录
@@ -191,6 +192,7 @@ final class ReaderNotesStore {
     let note = thought.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !note.isEmpty, let input = newExcerpt(note: note) else { return }
     await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
+    if selection == nil { app?.hintOriginalKept(input) }
   }
 
   /// 保存成功后：清掉草稿、浮层和网页里的选区，重画高亮

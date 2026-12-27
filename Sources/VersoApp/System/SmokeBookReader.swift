@@ -352,6 +352,7 @@ enum SmokeBookReader {
     Smoke.check(overlap == 0, "旁边的几条不叠在一起")
     await snap(app, "beside")
     _ = r.escape()
+    await SmokePair.check(r.bridge!, "书") { await snap(app, "pair") }
     try? await Task.sleep(for: .milliseconds(300))
 
     await js(app, "document.querySelector('.verso-thought').click()")

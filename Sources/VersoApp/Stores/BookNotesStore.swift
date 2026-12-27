@@ -219,6 +219,7 @@ final class BookNotesStore {
     defer { saving = false }
     do throws(VersoError) { _ = try await service.createExcerpt(input) } catch { return show(error) }
     cancelSelection()
+    app?.hintOriginalKept(input)
     pendingClears += 1
     await page.clearSelection()
     pendingClears -= 1
