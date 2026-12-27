@@ -14,6 +14,13 @@
 | `make smoke-fulltext` | 翻译途中自动抓到全文时译文不错位、网页进程被杀后正文自动恢复（临时库 + 本地模拟网页，不联网） |
 | `make smoke-reading` | 文末上一篇 / 下一篇；阅读位置在切走、去笔记、进速览、杀网页进程、退出前都不丢，读完和手动标已读后清掉；缩略图开关（改 `.local/work.db`，不读钥匙串） |
 | `make smoke-focus` | 专注模式：平时 / 窄窗口 / 系统全屏 / 翻译途中进出时正在读的那段不动、不误存位置，工具栏、文末、自动取下一页、最后一篇（改 `.local/work.db`，本地模拟翻译，不读钥匙串；会短暂切到系统全屏） |
+| `make smoke-book` | 真的 WebKit 里核对书内图片通道、CSP、书内链接、章内定位、按章翻译 |
+| `make smoke-shelf` | 书架、侧栏、导入（EPUB / TXT / 重复 / 损坏）、首次打开、拖放、重启回到书架；截图在 `build/smoke-shelf/`（要录屏权限） |
+| `make smoke-book-reader` | 图书阅读视图走一遍；`VERSO_SMOKE_SCREENCAPTURE=1` 用系统截图（能拍到目录和浮层），`VERSO_SMOKE_SCHEME=dark` 拍深色 |
+| `make smoke-book-notes` | 笔记按书、按章整理；`CLICK=1` 再加真实鼠标点击（抢一两秒前台） |
+| `make smoke-books` | 电子书整条主流程：没有书 → 导入 → 读 → 划线、翻译 → ⌘1 / ⌘2 → 笔记页 → 读完 → 重启 → 删除 → 笔记还在 |
+| `make book F=<epub/txt/目录>` | 解析并打印章目录、字数、耗时、警告；只读，不入库 |
+| `make book-ui-perf F=<epub/txt>` | 真窗口里量导入、打开、目录、换章；量 release 加 `SMOKE_APP=build/release/Verso.app` |
 | `make verify` | `codesign --verify --deep --strict` + `--self-check`（从 Contents/Resources 读资源） |
 | `make reconcile` | 真实库副本上的译文缓存对账 |
 | `make dom-worker` | 重新打包 `dom-worker.js`（需要 Node，改 `js/dom-worker/` 或升级 `linkedom` / `readability` 时用） |
@@ -28,8 +35,8 @@
 
 ## 项目规则
 
-- **依赖方向**：`VersoApp → Feeds/Translation/DOM → Storage → Models`。只有 `VersoApp`（Mac）和 `ios/VersoPhone`（iPhone）这两个 App 目标能 `import SwiftUI / AppKit / UIKit / WebKit`；五个核心模块要同时能为 macOS 14 和 iOS 17 编译，只在 macOS 上有的 API 用 `#if os(macOS)` 包起来。
-- **手机端（`ios/`）**：XcodeGen 工程，App 模块名 `VersoPhone`，引用本地 package 的五个 library product。页面之间只经 `ios/VersoPhone/App/Route.swift` 的 `Route` 跳转，目的地映射只在 `RootView.destination`；每个页面在自己的目录里（`Feeds/` `Articles/` `Reader/` `Notes/` `Settings/`）。资源同 Mac 版走 `Bundle.main`：`dom-worker.js` 在 bundle 根目录，阅读页资源在 `reader/` 子目录（`project.yml` 里直接引用 `Sources/` 下的同一份文件，不复制）。库在 App 沙盒 `Application Support/Verso/rss.db`（`PhoneEnvironment`）。
+- **依赖方向**：`VersoApp → Feeds/Translation/DOM/Books → Storage → Models`。只有 `VersoApp`（Mac）和 `ios/VersoPhone`（iPhone）这两个 App 目标能 `import SwiftUI / AppKit / UIKit / WebKit`；六个核心模块要同时能为 macOS 14 和 iOS 17 编译，只在 macOS 上有的 API 用 `#if os(macOS)` 包起来。
+- **手机端（`ios/`）**：XcodeGen 工程，App 模块名 `VersoPhone`，引用本地 package 的六个 library product（`VersoBooks` 手机端还没用，链上只为保证能编译）。页面之间只经 `ios/VersoPhone/App/Route.swift` 的 `Route` 跳转，目的地映射只在 `RootView.destination`；每个页面在自己的目录里（`Feeds/` `Articles/` `Reader/` `Notes/` `Settings/`）。资源同 Mac 版走 `Bundle.main`：`dom-worker.js` 在 bundle 根目录，阅读页资源在 `reader/` 子目录（`project.yml` 里直接引用 `Sources/` 下的同一份文件，不复制）。库在 App 沙盒 `Application Support/Verso/rss.db`（`PhoneEnvironment`）。
 - **单个 View 的 `body` 不超过 50 行**，复杂分支拆子视图；数据映射在 Store 里预先算好（行视图只接收值类型、实现 `Equatable`），避免「编译器无法在合理时间内检查类型」。
 - **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
@@ -38,6 +45,12 @@
 - **阅读位置**：表 `article_progress`（v7），只经 `ReadingProgressService` 读写；Mac 上存和清都走 `ReaderStore.setPosition` 排队，别处不要直接写。段落按内容 hash 存，不存「b12」。程序滚动（恢复位置、跳回原文）不算读到那儿，新加的程序滚动要先调 `ignorePositionAt`。
 - **阅读页新行为由 Mac 端开启**：`loadArticle` 的 `track` / `nav` / `restore` / `reload` 手机端不传，表现不变。专注（`setFocus`）也只有 Mac 端用。
 - **专注模式**：状态只在 `FocusStore`，不改侧栏的收起状态，也不存盘。进出要先由 `ReaderBridge.setFocus` 当场通知网页、再改布局，网页靠 `resize` 对位；布局变化不要加动画（每帧都会重新换行）。浮在正文上的动画只挂在叠加层上。自动冒出来的提示条在专注时不弹（看 `app.focus.isActive`），用户操作的结果照常弹。
+- **电子书和 RSS 分开**：书和章不写进 `feeds` / `articles`，用自己的表（v8，只新增）。文章和章共用的翻译、位置、摘录用 `ContentID`（`.article` / `.chapter`）区分，两种 id 会撞号。没有书时 RSS 界面和行为不能有任何变化；读书时不弹订阅的自动提示（看 `app.bookReader`）。
+- **图书阅读的状态**：都在 `BookReaderStore`（每本书一个，自己有一个网页），`AppStore` 只有 `bookWindow`，不要写成全局单例。读书时原来的界面留在视图树里，由 `ParkedWhileReadingBook` 挪出窗口，所以离开书只要 `leaveBook()` 就回到打开它的地方（`BookOrigin`）。换到别处一律走 `select`，它会先 `closeBook()`；问「现在专注吗」用 `app.isFocused`。
+- **⌘1 / ⌘2**：`showSubscriptions()` / `switchToShelf()`。`resumeId` 记着离开时还开着的书，只在内存里；点「书架」这样明确离开的不记。
+- **书的进度**：全书百分比一律用 `ShelfText.percent`（往下取整），读到章末存 100%、不清掉。`linear = false` 的章（书末注释）列在目录里、能打开，但不计章数、进度，也不改读到哪。
+- **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
+- **拖文件进窗口**：只能用 `BookDropArea` 这层 AppKit 视图接，WKWebView 会先截走文件，SwiftUI 的 `dropDestination` 收不到。
 - **阅读页里的点击**：会触发 App 动作的按钮用 `reader-bridge.js` 的 `onTap(node, …)` 登记，按节点本身认；不要按属性、class 或选择器判断，那些订阅源都能抄。这份脚本手机端也在用。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
 - **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
@@ -110,6 +123,12 @@
 
 - **换签名证书后，同一个 Bundle ID 的 App 会一个窗口都不开**：系统读不出旧签名存下的窗口状态。`Main.main` 里注册了 `ApplePersistenceIgnoreState`，别删。换证书后要用正式 Bundle ID 跑 `s5-migrate-check.sh` / `s5-install-check.sh`，开发版 Bundle ID 测不出来。
 - **`xcrun --show-sdk-version` 必须带 `--sdk macosx`**：否则命令行工具的 SDK 链接失效时返回空，打出来的包是 `sdk n/a`。发版前用 `vtool -show-build` 看一眼。
+
+## 踩过的坑（电子书）
+
+- **`WKWebView` 只能停在整像素上**：连续插入译文、每次都重新量一遍再补偿，误差会累积到十几像素。`keepReading` 一直对着最初那个位置，用户滚动后才重新定。
+- **文章列表的行高是估的**：表格重建后同一行的绝对高度会变，记「最上面是哪一行、露出多少」（`ArticleListStore.topRow`），不要记 `contentOffset`。
+- **`pgrep -f` 查不全开发版进程**：用 `ps -axo pid,command | grep Verso.app/Contents/MacOS`。
 
 ## 踩过的坑（iOS）
 
