@@ -769,7 +769,7 @@ final class ReaderStore: TranslationControlling {
     case .openNeighbor(let articleId, let targetId):
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
     // 读文章的桥不会发
-    case .openBookLink, .openNote, .noteClosed: break
+    case .openBookLink, .openNote, .noteClosed, .pages, .pageEdge: break
     case .backToList:
       app?.focus.exit()
     case .retryBlock(let id):

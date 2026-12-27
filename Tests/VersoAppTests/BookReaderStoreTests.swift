@@ -443,6 +443,60 @@ struct BookReaderStoreTests {
     #expect(r.progressVisible)
   }
 
+  // MARK: - 双页
+
+  private let spread = ReaderBridge.Pages(first: 5, last: 6, total: 14, left: 132, right: 132)
+
+  @Test func pagesTurnAndCrossChapters() async throws {
+    let r = try await opened(at: (2, nil))
+    r.turnPage(up: false)
+    #expect(page.calls.allSatisfy { !$0.hasPrefix("turnPage") }, "滚动版式不翻页")
+    page.send(.pages(spread))
+    r.space(up: false, turn: true)
+    r.space(up: true, turn: false)
+    try await wait { page.calls.filter { $0.hasPrefix("turnPage") } == ["turnPage false false", "turnPage true true"] }
+    #expect(r.chapter?.id == 2 && !page.calls.contains { $0.hasPrefix("scrollPage") })
+    page.send(.pageEdge(chapterId: 1, up: false))
+    #expect(!r.loading, "上一章迟到的不算")
+    page.send(.pageEdge(chapterId: 2, up: false))
+    try await settled(r, chapter: 3)
+    #expect(page.loads.last?.restore == nil && r.returnPoint == nil)
+    page.send(.pageEdge(chapterId: 3, up: false))
+    #expect(!r.loading, "最后一章翻不过去")
+    page.send(.pageEdge(chapterId: 3, up: true))
+    try await settled(r, chapter: 2)
+    #expect(page.loads.last?.restore?.percent == 100, "往回翻到上一章的末页")
+    #expect(await books.position?.chapterId == 2)
+  }
+
+  @Test func pageNumbersShowNearTheSides() async throws {
+    let r = try await opened()
+    r.mouseMoved(fromTop: 400, fromBottom: 400, fromSide: 10)
+    #expect(!r.progressVisible, "滚动版式只看上下边")
+    page.send(.pages(spread))
+    #expect(r.pages?.text == "本章第 5–6 页，共 14 页")
+    r.mouseMoved(fromTop: 400, fromBottom: 400, fromSide: 100)
+    #expect(r.progressVisible)
+    r.mouseMoved(fromTop: 400, fromBottom: 400, fromSide: 140)
+    #expect(!r.progressVisible)
+    page.send(.pages(.init(first: 7, last: 7, total: 7, left: 72, right: 72)))
+    #expect(r.pages?.text == "本章第 7 页，共 7 页")
+    page.send(.pages(nil))
+    #expect(r.pages == nil)
+    #expect(BookColumn.shift(1079, drawer: true, paged: true) == 0, "双页总是居中")
+  }
+
+  @Test func layoutIsPassedToThePage() async throws {
+    let r = try await opened()
+    var s = VersoModels.Settings()
+    r.applyAppearance(s)
+    s.bookLayout = .spread
+    r.applyAppearance(s)
+    try await wait { page.looks.count == 2 }
+    #expect(page.looks.map(\.paged) == [false, true])
+    #expect(ReaderBridge.Appearance(s).paged == nil, "文章不带版式")
+  }
+
   // MARK: - 专注、Esc
 
   @Test func focusFollowsTheArticleRules() async throws {
@@ -565,8 +619,10 @@ final class FakePage: BookPage {
   func applyBlock(_ id: String, _ block: BlockView, running: Bool) async { calls.append("block \(id)") }
   func setRunning(_ running: Bool) async {}
   func setMode(_ mode: String) async { calls.append("mode \(mode)") }
-  func setAppearance(_ a: ReaderBridge.Appearance) async {}
+  var looks: [ReaderBridge.Appearance] = []
+  func setAppearance(_ a: ReaderBridge.Appearance) async { looks.append(a) }
   func visibleBlockIds() async -> [String] { ["b0"] }
+  func turnPage(up: Bool, held: Bool) async { calls.append("turnPage \(up) \(held)") }
   func scrollPage(up: Bool) async { calls.append("scrollPage \(up)") }
   func setFocus(_ on: Bool, nav: ReaderBridge.Nav?) { calls.append("focus \(on)") }
   func takePosition() async -> ReaderBridge.Position? {

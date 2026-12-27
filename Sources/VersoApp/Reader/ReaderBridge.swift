@@ -52,6 +52,10 @@ final class ReaderBridge: NSObject {
     case openNote(BookLink)
     /// 书：注释都收起了（点别处、滚远、换章）
     case noteClosed
+    /// 书、双页：现在是第几页；nil = 换回滚动了
+    case pages(Pages?)
+    /// 书、双页：已经是这一章的头（尾），还往外翻
+    case pageEdge(chapterId: Int64, up: Bool)
   }
 
   // MARK: - 文末的上一篇 / 下一篇
@@ -94,6 +98,17 @@ final class ReaderBridge: NSObject {
     var blockOffset: Double
     /// 书：不是滚到的，是停了一会儿、章末就在眼前（一屏放得下）
     var settled: Bool? = nil
+  }
+
+  /// 双页版式里眼前是哪几页，和两边的留白
+  struct Pages: Decodable, Equatable {
+    var first: Int
+    var last: Int
+    var total: Int
+    var left: Double
+    var right: Double
+    /// 「本章第 5–6 页，共 14 页」
+    var text: String { "本章第 \(first == last ? "\(first)" : "\(first)–\(last)") 页，共 \(total) 页" }
   }
 
   /// 打开文章时要回到的位置
@@ -247,6 +262,8 @@ final class ReaderBridge: NSObject {
     var quoteStyle: Bool
     var scheme: String
     var reduceMotion: Bool
+    /// 书按页显示；文章不传
+    var paged: Bool? = nil
   }
 
   func loadArticle(_ p: LoadPayload) async {
@@ -275,6 +292,9 @@ final class ReaderBridge: NSObject {
   }
 
   func scrollPage(up: Bool) async { await call("VersoReader.scrollPage(d)", ["d": up ? "up" : "down"]) }
+
+  /// 书、双页：翻一页。到头了发 pageEdge；held = 按住不放，到头就停
+  func turnPage(up: Bool, held: Bool) async { await call("VersoReader.turnPage(u, h)", ["u": up, "h": held]) }
 
   func setNav(_ nav: Nav?) async { await call("VersoReader.setNav(JSON.parse(n))", ["n": Self.json(nav)]) }
 
@@ -408,6 +428,10 @@ final class ReaderBridge: NSObject {
       if let link = BookLink(url: msg["url"] as? String ?? "") { onMessage?(.openNote(link)) }
     case "noteClosed":
       onMessage?(.noteClosed)
+    case "pages":
+      onMessage?(.pages(Self.decodeMessage(msg, as: Pages.self)))
+    case "pageEdge":
+      if let id = (msg["articleId"] as? NSNumber)?.int64Value { onMessage?(.pageEdge(chapterId: id, up: msg["up"] as? Bool ?? false)) }
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":
@@ -457,6 +481,13 @@ extension ReaderBridge: WKNavigationDelegate {
 
 /// 去掉 WKWebView 自带的「重新载入 / 后退」等右键菜单项，只留复制、查找等
 final class ReaderWKWebView: WKWebView {
+  /// 双页版式：滚轮、横扫是翻页。返回 false = 照常滚
+  var onSwipe: ((NSEvent) -> Bool)?
+
+  override func scrollWheel(with event: NSEvent) {
+    if onSwipe?(event) != true { super.scrollWheel(with: event) }
+  }
+
   override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
     let banned: Set<String> = ["WKMenuItemIdentifierReload", "WKMenuItemIdentifierGoBack", "WKMenuItemIdentifierGoForward",
       "WKMenuItemIdentifierOpenLinkInNewWindow", "WKMenuItemIdentifierOpenImageInNewWindow", "WKMenuItemIdentifierDownloadImage",

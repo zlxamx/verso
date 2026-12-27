@@ -373,6 +373,7 @@ public enum ListTitleMode: String, Codable, Sendable, CaseIterable {
 public enum Theme: String, Codable, Sendable, CaseIterable { case system, light, dark }
 public enum AccentColor: String, Codable, Sendable, CaseIterable { case blue, orange, teal, purple, pink, amber, slate }
 public enum ReaderFont: String, Codable, Sendable, CaseIterable { case sans, serif }
+public enum BookLayout: String, Codable, CaseIterable, Sendable { case scroll, spread }
 public enum ReaderLineHeight: String, Codable, Sendable, CaseIterable { case compact, normal, relaxed }
 /// 侧栏订阅源在各自文件夹内的排序；文件夹本身的顺序不变
 public enum FeedSortOrder: String, Codable, Sendable, CaseIterable {
@@ -454,6 +455,8 @@ public struct Settings: Equatable, Sendable {
   public var reduceMotion = false
   /// 文章列表显示缩略图（只有 Mac 端用）
   public var showThumbnails = true
+  /// 读书的版式（只有 Mac 端用）
+  public var bookLayout: BookLayout = .scroll
   public var price = Price.default
   /// 只存改过的快捷键；没有的用 `ShortcutAction.defaultKey`
   public var shortcuts: [ShortcutAction: String] = [:]

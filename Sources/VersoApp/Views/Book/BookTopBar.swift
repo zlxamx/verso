@@ -35,7 +35,7 @@ struct BookTopBar: View {
 
   /// 两边按宽的那边留，标题才在正文栏的正中
   private var titleInsets: (CGFloat, CGFloat) {
-    let center = width / 2 + BookColumn.shift(width, drawer: book.notes.drawerOpen)
+    let center = width / 2 + BookColumn.shift(width, drawer: book.notes.drawerOpen, paged: book.pages != nil)
     let half = max(0, min(center - sides[0], width - center - sides[1]) - 16)
     return (max(0, center - half), max(0, width - center - half))
   }
@@ -148,6 +148,10 @@ private struct BookMoreMenu: View {
     let dark = scheme == .dark
     Menu {
       TranslationMenuItems(reader: book.translation)
+      Section("版式") {
+        layoutItem("滚动", .scroll)
+        layoutItem("双页", .spread)
+      }
       Button("标为读完") {
         book.markFinished()
         app.show("已标为读完")
@@ -172,5 +176,9 @@ private struct BookMoreMenu: View {
     .onHover { hovered = $0 }
     .help("更多操作")
     .accessibilityLabel("更多操作")
+  }
+
+  private func layoutItem(_ title: String, _ layout: BookLayout) -> some View {
+    Toggle(title, isOn: Binding(get: { app.settings.bookLayout == layout }, set: { _ in app.updateSettings { $0.bookLayout = layout } }))
   }
 }

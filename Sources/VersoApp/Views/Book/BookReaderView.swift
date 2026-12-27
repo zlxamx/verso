@@ -6,9 +6,9 @@ import VersoModels
 
 /// 正文栏的中线离这一块（顶栏、网页）的中线多远。右边开着抽屉时正文尽量停在原处，算法同 reader.css 里 .verso-book #verso-page
 enum BookColumn {
-  static func shift(_ width: CGFloat, drawer: Bool) -> CGFloat {
-    // 748 = 正文 660 加两边留白
-    guard drawer, width > 748 else { return 0 }
+  static func shift(_ width: CGFloat, drawer: Bool, paged: Bool = false) -> CGFloat {
+    // 748 = 正文 660 加两边留白。双页总是居中
+    guard drawer, !paged, width > 748 else { return 0 }
     return max(0, min((width + BookNotesStore.drawerWidth - 748) / 2, width - 724)) + 374 - width / 2
   }
 }

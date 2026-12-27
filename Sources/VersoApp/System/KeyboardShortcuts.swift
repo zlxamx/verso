@@ -2,6 +2,7 @@
 // J/K 上下篇、M 已读、S 星标、V 浏览器打开、E 编辑当前源、R 刷新、[ 收起侧栏、L 速览、F 专注——这 10 个可在设置「快捷键」里改；
 // 空格/⇧空格 翻页、Esc 退出速览或专注、专注时 Tab 叫出工具栏、Enter 速览里打开固定不变。
 // 读书时另走一套（bookKey）：下一篇 / 上一篇换章，空格翻页、到章末换章，T 目录，F 专注，Esc 依次收起开着的东西；文章用的其余快捷键不起作用。
+// 双页版式里 ← →、PageUp / PageDown 也是翻页（⇧← 照旧是改选区）。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
 // 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
 // （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
@@ -81,6 +82,11 @@ final class KeyboardShortcuts {
       if book.focus.barPinned || book.tocOpen { return false }
       // 按住不放只翻页，不会一章接一章翻过去
       book.space(up: e.modifierFlags.contains(.shift), turn: !e.isARepeat)
+      return true
+    // ← → PageUp PageDown
+    case 123, 124, 116, 121:
+      if book.pages == nil || book.tocOpen || e.modifierFlags.contains(.shift) { return false }
+      book.turnPage(up: e.keyCode == 123 || e.keyCode == 116, held: e.isARepeat)
       return true
     default: break
     }

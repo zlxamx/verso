@@ -115,7 +115,7 @@ private struct FocusBarTriggers: View {
   let focus: FocusStore
 
   var body: some View {
-    EdgeMouseTracker { top, _ in focus.mouseMoved(fromTop: top) }
+    EdgeMouseTracker { top, _, _ in focus.mouseMoved(fromTop: top) }
       .modifier(FocusPopupWatcher(focus: focus))
       .onReceive(NSWorkspace.shared.publisher(for: \.isVoiceOverEnabled)) { focus.voiceOverChanged($0) }
   }
@@ -135,15 +135,15 @@ struct FocusPopupWatcher: ViewModifier {
   }
 }
 
-/// 垫在正文后面，只看鼠标在哪（离顶、离底多远；nil = 移出去了），不接点击
+/// 垫在正文后面，只看鼠标在哪（离顶、离底、离左右近的那边多远；nil = 移出去了），不接点击
 struct EdgeMouseTracker: NSViewRepresentable {
-  let onMove: (_ fromTop: CGFloat?, _ fromBottom: CGFloat?) -> Void
+  let onMove: (_ fromTop: CGFloat?, _ fromBottom: CGFloat?, _ fromSide: CGFloat?) -> Void
 
   func makeNSView(context: Context) -> TrackingView { TrackingView() }
   func updateNSView(_ nsView: TrackingView, context: Context) { nsView.onMove = onMove }
 
   final class TrackingView: NSView {
-    var onMove: (CGFloat?, CGFloat?) -> Void = { _, _ in }
+    var onMove: (CGFloat?, CGFloat?, CGFloat?) -> Void = { _, _, _ in }
 
     override func updateTrackingAreas() {
       super.updateTrackingAreas()
@@ -156,12 +156,13 @@ struct EdgeMouseTracker: NSViewRepresentable {
     override func mouseExited(with event: NSEvent) {
       // 系统全屏时鼠标顶到最上面，菜单栏和标题栏会盖下来、鼠标就算移出去了：工具栏留着
       if window?.styleMask.contains(.fullScreen) == true, fromTop(event) <= FocusStore.revealZone { return }
-      onMove(nil, nil)
+      onMove(nil, nil, nil)
     }
 
     private func report(_ event: NSEvent) {
       let top = fromTop(event)
-      onMove(top, bounds.height - top)
+      let x = convert(event.locationInWindow, from: nil).x
+      onMove(top, bounds.height - top, min(x, bounds.width - x))
     }
     private func fromTop(_ event: NSEvent) -> CGFloat { bounds.height - convert(event.locationInWindow, from: nil).y }
   }

@@ -14,10 +14,14 @@ struct BookChrome: ViewModifier {
     content
       .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
       .overlay(alignment: .bottom) {
-        BookBottom(app: app, book: book, shift: BookColumn.shift(width, drawer: book.notes.drawerOpen))
+        BookBottom(app: app, book: book, shift: BookColumn.shift(width, drawer: book.notes.drawerOpen, paged: book.pages != nil))
           .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: book.progressVisible)
           .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: book.returnPoint)
           .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: book.focus.hintVisible)
+      }
+      .overlay {
+        ZStack { if let pages = book.pages, book.progressVisible { BookPageButtons(book: book, pages: pages).transition(.opacity) } }
+          .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: book.progressVisible)
       }
       .overlay(alignment: .topLeading) {
         ZStack {
@@ -33,7 +37,7 @@ struct BookChrome: ViewModifier {
       }
       .overlay(alignment: .topLeading) { if book.tocOpen { BookTocPanel(app: app, book: book) } }
       .background {
-        EdgeMouseTracker { book.mouseMoved(fromTop: $0, fromBottom: $1) }
+        EdgeMouseTracker { book.mouseMoved(fromTop: $0, fromBottom: $1, fromSide: $2) }
           .modifier(FocusPopupWatcher(focus: book.focus))
           .onReceive(NSWorkspace.shared.publisher(for: \.isVoiceOverEnabled)) { book.voiceOverChanged($0) }
       }
@@ -89,7 +93,45 @@ private struct BookBottom: View {
   }
 }
 
-/// 「本章还有约 7 分钟 …… 全书 38%」
+/// 双页：左右两边的「上一页」「下一页」，在两边留白的中间
+private struct BookPageButtons: View {
+  let book: BookReaderStore
+  let pages: ReaderBridge.Pages
+
+  var body: some View {
+    HStack {
+      BookPageButton(title: "上一页", systemImage: "chevron.left") { book.turnPage(up: true) }.frame(width: pages.left)
+      Spacer(minLength: 0)
+      BookPageButton(title: "下一页", systemImage: "chevron.right") { book.turnPage(up: false) }.frame(width: pages.right)
+    }
+  }
+}
+
+private struct BookPageButton: View {
+  let title: String
+  let systemImage: String
+  let action: () -> Void
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovered = false
+
+  var body: some View {
+    let dark = scheme == .dark
+    Button(action: action) {
+      Image(systemName: systemImage)
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(VersoPalette.ink(dark))
+        .frame(width: 44, height: 44)
+        .background(VersoPalette.sel(dark).opacity(hovered ? 1 : 0.6), in: Circle())
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .help(title)
+    .accessibilityLabel(title)
+  }
+}
+
+/// 「本章还有约 7 分钟 …… 全书 38%」；双页时左边是「本章第 5–6 页，共 14 页」
 private struct BookProgressText: View {
   let book: BookReaderStore
   let shift: CGFloat
@@ -98,15 +140,16 @@ private struct BookProgressText: View {
   var body: some View {
     let dark = scheme == .dark
     HStack {
-      Text(book.chapterLeft ?? "")
+      Text(book.pages?.text ?? book.chapterLeft ?? "")
       Spacer()
       Text("全书 \(book.bookPercent)%")
     }
     .font(.system(size: 12).monospacedDigit())
     .foregroundStyle(VersoPalette.muted(dark))
     // 和正文栏一样宽
-    .frame(maxWidth: 660)
-    .padding(.horizontal, 20)
+    .frame(maxWidth: book.pages == nil ? 660 : .infinity)
+    .padding(.leading, book.pages?.left ?? 20)
+    .padding(.trailing, book.pages?.right ?? 20)
     .offset(x: shift)
     .frame(maxWidth: .infinity)
     .frame(height: 38)

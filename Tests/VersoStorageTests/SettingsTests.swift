@@ -39,6 +39,16 @@ struct SettingsTests {
     #expect(try rawApp(db)["showThumbnails"] as? Bool == false)
   }
 
+  @Test("读书的版式：默认滚动，选了双页能读回；不认识的值当滚动")
+  func bookLayout() async throws {
+    let (db, s, _) = try make(#"{"theme":"dark"}"#)
+    #expect(try await s.get().0.bookLayout == .scroll)
+    _ = try await s.update { $0.bookLayout = .spread }
+    #expect(try await s.get().0.bookLayout == .spread)
+    #expect(try rawApp(db)["bookLayout"] as? String == "spread")
+    #expect(SettingsCodec.decode(["bookLayout": "x"]).bookLayout == .scroll)
+  }
+
   @Test("单价只改一项时另一项保留")
   func pricePartial() async throws {
     let (_, s, _) = try make()

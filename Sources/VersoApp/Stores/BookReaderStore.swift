@@ -20,6 +20,7 @@ protocol BookPage: AnyObject {
   func setAppearance(_ a: ReaderBridge.Appearance) async
   func visibleBlockIds() async -> [String]
   func scrollPage(up: Bool) async
+  func turnPage(up: Bool, held: Bool) async
   func setFocus(_ on: Bool, nav: ReaderBridge.Nav?)
   func takePosition() async -> ReaderBridge.Position?
   func currentPosition() async -> ReaderBridge.Position?
@@ -107,6 +108,10 @@ final class BookReaderStore {
   /// 有注释开着（旁边的，或弹出的）
   private(set) var noteOpen = false
 
+  /// 双页版式里眼前是哪几页；nil = 滚动版式
+  private(set) var pages: ReaderBridge.Pages?
+  @ObservationIgnored private var swipe = PageSwipe()
+
   /// 「本章还有约 N 分钟」「全书 N%」正显示着
   private(set) var progressVisible = false
   @ObservationIgnored private var nearEdge = false
@@ -145,6 +150,7 @@ final class BookReaderStore {
     focus.host = self
     page.onMessage = { [weak self] in self?.handle($0) }
     page.onProcessTerminated = { [weak self] in self?.recover() }
+    (bridge?.webView as? ReaderWKWebView)?.onSwipe = { [weak self] in self?.swiped($0) ?? false }
   }
 
   /// 真的 WKWebView；测试里没有
@@ -400,8 +406,35 @@ final class BookReaderStore {
     if midway { jump(to: target.id, .start, commit: true) } else { turn(to: target.id) }
   }
 
+  /// 双页：翻一页。到章末（章首）还翻就换章；held = 按住不放，到头就停
+  func turnPage(up: Bool, held: Bool = false) {
+    guard pages != nil, !loading else { return }
+    Task { await page.turnPage(up: up, held: held) }
+  }
+
+  /// 往回翻过了章首：去上一章的末页
+  private func turnPastEdge(up: Bool) {
+    guard let c = chapter, c.linear, let outline else { return }
+    if up, let previous = outline.previous(before: c.id) {
+      returnPoint = nil
+      run { await $0.load(previous.id, .saved(ReadingProgress(percent: 100)), commit: true) }
+    } else if !up, let next = outline.next(after: c.id) {
+      turn(to: next.id)
+    }
+  }
+
+  /// 返回 false = 不归翻页管（滚动版式；注释开着时上下滚是看注释）
+  private func swiped(_ e: NSEvent) -> Bool {
+    guard pages != nil else { return false }
+    let d = CGVector(dx: e.scrollingDeltaX, dy: e.scrollingDeltaY)
+    if noteOpen, abs(d.dy) >= abs(d.dx) { return false }
+    if let up = swipe.add(d, phase: e.phase, momentum: e.momentumPhase, time: e.timestamp) { turnPage(up: up) }
+    return true
+  }
+
   /// 空格：翻页；章末的「下一章」已经整个露出来时换章
   func space(up: Bool, turn: Bool) {
+    guard pages == nil else { return turnPage(up: up, held: !turn) }
     guard !loading, let c = chapter else { return }
     Task {
       if !up, turn, let next = outline?.next(after: c.id), await page.atChapterEnd() {
@@ -503,13 +536,16 @@ final class BookReaderStore {
     return chapterPercent >= 100 ? "本章读完了" : "本章还有约 \(outline.minutesLeft(chapterId: c.id, chapterPercent: Double(chapterPercent))) 分钟"
   }
 
-  /// 鼠标离窗口顶和底多远；nil = 移出去了
-  func mouseMoved(fromTop: CGFloat?, fromBottom: CGFloat?) {
+  /// 鼠标离窗口顶、底和左右两边（近的那边）多远；nil = 移出去了。双页时靠近左右边也出现，连同翻页按钮
+  func mouseMoved(fromTop: CGFloat?, fromBottom: CGFloat?, fromSide: CGFloat? = nil) {
     focus.mouseMoved(fromTop: fromTop)
     let zone = progressVisible ? FocusStore.keepZone : FocusStore.revealZone
     nearEdge = [fromTop, fromBottom].contains { $0.map { $0 <= zone } ?? false }
+    if let pages, let fromSide, fromSide <= max(Self.sideZone, min(pages.left, pages.right) - 12) { nearEdge = true }
     updateProgress()
   }
+
+  static let sideZone: CGFloat = 72
 
   func voiceOverChanged(_ on: Bool) {
     voiceOver = on
@@ -658,7 +694,9 @@ final class BookReaderStore {
   }
 
   func applyAppearance(_ s: VersoModels.Settings) {
-    Task { await page.setAppearance(ReaderBridge.Appearance(s)) }
+    var a = ReaderBridge.Appearance(s)
+    a.paged = s.bookLayout == .spread
+    Task { await page.setAppearance(a) }
   }
 
   private func handle(_ msg: ReaderBridge.Message) {
@@ -678,6 +716,9 @@ final class BookReaderStore {
     case .openBookLink(let link, _): open(link)
     case .openNote(let link): openNotePage(link)
     case .noteClosed: noteOpen = false
+    case .pages(let p): pages = p
+    case .pageEdge(let id, let up):
+      if chapter?.id == id, !loading { turnPastEdge(up: up) }
     case .openImage(let src, _, _): openImage(src)
     case .retryBlock(let id): translation.retry(id)
     case .selectionChanged(let s): notes.selectionChanged(s)
