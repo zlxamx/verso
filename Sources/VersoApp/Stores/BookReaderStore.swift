@@ -85,6 +85,8 @@ final class BookReaderStore {
   let translation: ChapterTranslation
   let notes: BookNotesStore
   let focus = FocusStore()
+  /// 在这一章里查找（⌘F）；换章接着找
+  @ObservationIgnored private(set) lazy var find = FindStore { [weak self] in self?.bridge }
   /// 顶栏最左边那个按钮回哪
   let origin: BookOrigin
 
@@ -280,6 +282,7 @@ final class BookReaderStore {
       if first, !closed { focusPage() }
       await notes.reload()
       guard !Task.isCancelled else { return }
+      find.restore()
       await arrive(at: to)
       prefetch(after: id)
     } catch {
@@ -717,6 +720,7 @@ final class BookReaderStore {
     case .openBookLink(let link, _): open(link)
     case .openNote(let link): openNotePage(link)
     case .noteClosed: noteOpen = false
+    case .find(let r): find.changed(r)
     case .pages(let p):
       // 很长的一章翻一页不到 1%，不能只靠百分比知道位置变了
       if let p, let old = pages, p.first != old.first { positionPending = true }

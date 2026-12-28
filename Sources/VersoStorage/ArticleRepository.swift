@@ -77,6 +77,12 @@ public struct ArticleRepository: Sendable {
       conditions.append("(a.published_at < ? OR (a.published_at = ? AND a.id < ?))")
       args += [c.p, c.p, c.i]
     }
+    let terms = ArticleSearch.terms(q.search)
+    if !terms.isEmpty {
+      let match = ArticleSearch.condition(terms)
+      conditions.append(match.sql)
+      args += match.args
+    }
     let whereSql = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
     let sql = """
       SELECT a.id, a.feed_id, a.title, a.title_zh, a.snippet, a.published_at,
@@ -89,10 +95,18 @@ public struct ArticleRepository: Sendable {
       """
     args.append(q.limit + 1)
     let finalArgs = args
-    let rows = try wrap("读取文章列表") { try db.writer.read { try Row.fetchAll($0, sql: sql, arguments: StatementArguments(finalArgs)) } }
-    let items = rows.prefix(q.limit).map(Self.listItem)
-    let next = rows.count > q.limit ? items.last.map { Cursor.encode(publishedAt: $0.publishedAt, id: $0.id) } : nil
-    return Page(items: Array(items), nextCursor: next)
+    let (items, more) = try wrap("读取文章列表") {
+      try db.writer.read { db in
+        let rows = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(finalArgs))
+        var items = rows.prefix(q.limit).map(Self.listItem)
+        if !terms.isEmpty {
+          for i in items.indices { if let s = try ArticleSearch.context(db, items[i], terms) { items[i].snippet = s } }
+        }
+        return (items, rows.count > q.limit)
+      }
+    }
+    let next = more ? items.last.map { Cursor.encode(publishedAt: $0.publishedAt, id: $0.id) } : nil
+    return Page(items: items, nextCursor: next)
   }
 
   static func scopeCondition(_ scope: Scope) -> (String, [any DatabaseValueConvertible])? {

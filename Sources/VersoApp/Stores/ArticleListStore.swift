@@ -21,8 +21,22 @@ final class ArticleListStore {
   private(set) var loading = false
   private(set) var loadedOnce = false
   private(set) var error: String?
-  /// items 是哪个范围的；换范围后新的一页取到之前，仍是上一个范围
+  /// items 是哪个范围、哪次搜索的；换范围后新的一页取到之前，仍是上一个范围
   @ObservationIgnored private var loadedScope: Scope?
+  @ObservationIgnored private var loadedSearch = ""
+
+  // MARK: 搜索
+  /// 搜索框开着
+  private(set) var searchOpen = false
+  private(set) var searchText = ""
+  /// 列表正在按它搜；空 = 没在搜
+  private(set) var search = ""
+  /// 不限当前范围，搜全部文章
+  private(set) var searchEverywhere = false
+  /// 递增 = 把键盘焦点放进搜索框
+  private(set) var searchFocusSeq = 0
+  @ObservationIgnored private var searchTask: Task<Void, Never>?
+  @ObservationIgnored private var openFirstWhenLoaded = false
   /// 停在哪了（列表里已加载的文章）
   @ObservationIgnored private var progress: [Int64: ReadingProgress] = [:]
   /// 从头加载途中改的已读、阅读位置：查询可能早于写库，取到后补上
@@ -63,7 +77,66 @@ final class ArticleListStore {
 
   private var query: ListQuery? {
     guard let app, let scope = app.selection.scope else { return nil }
+    if !search.isEmpty { return ListQuery(scope: searchScope ?? scope, unreadOnly: false, search: search) }
     return ListQuery(scope: scope, unreadOnly: app.effectiveUnreadOnly)
+  }
+
+  // MARK: - 搜索
+
+  /// 搜哪个范围：要找的多半是读过的，所以「未读」和「只看未读」时也搜全部
+  private var searchScope: Scope? {
+    guard let scope = app?.selection.scope else { return nil }
+    return searchEverywhere || scope == .unread ? .all : scope
+  }
+  var searchesAll: Bool { searchScope == .all }
+
+  func startSearch() {
+    searchOpen = true
+    searchFocusSeq += 1
+  }
+
+  func typeSearch(_ s: String) {
+    guard s != searchText else { return }
+    searchText = s
+    searchTask?.cancel()
+    searchTask = Task {
+      try? await Task.sleep(for: .milliseconds(250))
+      if !Task.isCancelled { applySearch() }
+    }
+  }
+
+  private func applySearch() {
+    searchTask?.cancel()
+    let q = searchText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    guard q != search else { return }
+    search = q
+    reload()
+  }
+
+  /// 回车：打开第一条，键盘焦点离开搜索框，J / K 接着往下看
+  func submitSearch() {
+    applySearch()
+    guard !search.isEmpty else { return }
+    KeyboardShortcuts.shared.mainWindow?.makeFirstResponder(nil)
+    if loading { openFirstWhenLoaded = true } else { select(rows.first?.id) }
+  }
+
+  func searchAll() {
+    searchEverywhere = true
+    reload()
+  }
+
+  /// 换范围时由 AppStore 接着重新加载，这里不用（reloading: false）
+  func endSearch(reloading: Bool = true) {
+    guard searchOpen else { return }
+    searchTask?.cancel()
+    searchOpen = false
+    searchText = ""
+    searchEverywhere = false
+    openFirstWhenLoaded = false
+    guard !search.isEmpty else { return }
+    search = ""
+    if reloading { reload() }
   }
 
   /// 列表最上面一行（表格滚动时报来）
@@ -79,7 +152,7 @@ final class ArticleListStore {
 
   /// 列表里就是这个范围的内容，也没有已退订的源留下的文章：从书架回来不用重取
   func isShowing(_ item: SidebarItem) -> Bool {
-    loadedOnce && !loading && error == nil && item.scope != nil && item.scope == loadedScope && items.allSatisfy { feeds[$0.feedId] != nil }
+    loadedOnce && !loading && error == nil && loadedSearch.isEmpty && item.scope != nil && item.scope == loadedScope && items.allSatisfy { feeds[$0.feedId] != nil }
   }
 
   // MARK: - 加载
@@ -114,6 +187,7 @@ final class ArticleListStore {
       progress = read
       for (id, p) in progressWhileLoading { progress[id] = p }
       loadedScope = q.scope
+      loadedSearch = q.search
       items = page.items
       for i in items.indices { if let r = readWhileLoading[items[i].id] { items[i].isRead = r } }
       nextCursor = page.nextCursor
@@ -131,6 +205,10 @@ final class ArticleListStore {
     loading = false
     loadedOnce = true
     app?.reader.navChanged()
+    if openFirstWhenLoaded {
+      openFirstWhenLoaded = false
+      if let first = rows.first { select(first.id) }
+    }
   }
 
   func loadMore() {
@@ -266,8 +344,8 @@ final class ArticleListStore {
     let focus = app.focus.isActive
     if !focus { guard case .feed = app.selection else { return nil } }
     // 刚换范围、手里还是上一个范围的文章时没有
-    guard loadedScope != nil, loadedScope == app.selection.scope, let i = rows.firstIndex(where: { $0.id == id }) else { return nil }
-    if focus, i == rows.count - 1, nextCursor == nil { return ReaderBridge.Nav(lastOf: app.title(for: app.selection)) }
+    guard let q = query, loadedScope == q.scope, loadedSearch == q.search, let i = rows.firstIndex(where: { $0.id == id }) else { return nil }
+    if focus, i == rows.count - 1, nextCursor == nil { return ReaderBridge.Nav(lastOf: search.isEmpty ? app.title(for: app.selection) : "搜索「\(search)」") }
     func link(_ i: Int) -> ReaderBridge.Nav.Link? {
       guard rows.indices.contains(i) else { return nil }
       let r = rows[i]
@@ -306,7 +384,8 @@ final class ArticleListStore {
   }
 
   var titlesActive: Bool {
-    guard let app else { return false }
+    // 边打字边搜，每次都翻一页标题太费
+    guard let app, search.isEmpty else { return false }
     let skimAuto = app.skimMode && !skimTitlesPaused
     return (app.settings.autoTranslateTitles || titlesOn || skimAuto) && !titlesBlocked
   }

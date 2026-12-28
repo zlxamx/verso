@@ -10,6 +10,7 @@
 //   verso-tool s4-opml <.local/副本> <.local/空库>  S4-01：导出 → 导入空库结构一致、进度事件、中途取消
 //   verso-tool book <epub/txt/目录>… [--quiet]     解析书：章目录、字数、耗时、警告；目录会找里面全部的 EPUB / TXT。只读，不入库
 //   verso-tool book-perf <epub/txt>               在临时库里导入一本书，量导入和打开各章的时间
+//   verso-tool search <rss.db 副本> <词>…          文章搜索：每个词搜到多少篇、第一页和全部翻完各用多久。只读
 import Foundation
 import VersoDOM
 import VersoFeeds
@@ -71,6 +72,20 @@ do {
   case "parse-corpus":
     guard args.count == 3, let now = Int64(args[args.startIndex + 2]) else { fail("用法：verso-tool parse-corpus <目录> <now 毫秒>") }
     try await ParseCorpus.parse(args[args.startIndex + 1], now: now)
+  case "search":
+    guard args.count >= 3 else { fail("用法：verso-tool search <rss.db 副本> <词>…") }
+    let repo = ArticleRepository(try LibraryDatabase.openReadOnly(path: args[args.startIndex + 1]))
+    for word in args.dropFirst(2) {
+      let t0 = ContinuousClock.now
+      var page = try repo.list(ListQuery(scope: .all, unreadOnly: false, search: word))
+      let first = elapsedMs(since: t0)
+      var n = page.items.count
+      while let c = page.nextCursor {
+        page = try repo.list(ListQuery(scope: .all, unreadOnly: false, cursor: c, search: word))
+        n += page.items.count
+      }
+      print(String(format: "%@：%d 篇，第一页 %.0f ms，全部 %.0f ms；%@", word, n, first, elapsedMs(since: t0), page.items.first?.snippet.prefix(40).description ?? ""))
+    }
   case "book":
     guard args.count >= 2 else { fail("用法：verso-tool book <epub/txt/目录>… [--quiet]") }
     BookChecks.inspect(args.dropFirst().filter { $0 != "--quiet" }, quiet: args.contains("--quiet"))

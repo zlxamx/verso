@@ -7,7 +7,7 @@ DEV_DB ?= $(WORK_DB)
 # make smoke-book-notes 量 release 的速度时换成 build/release/Verso.app
 SMOKE_APP ?= build/debug/Verso.app
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-spread book-spread smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-search smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-spread book-spread smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -47,6 +47,13 @@ smoke-fulltext: app    ## 翻译途中自动抓到全文，译文不错位；网
 
 smoke-reading: app work-db ## 文末上一篇 / 下一篇、阅读位置（切走、去笔记、进速览、杀网页进程、退出前）、缩略图开关（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-reading.png" VERSO_SMOKE_READING=1 VERSO_NO_KEYCHAIN=1 build/debug/Verso.app/Contents/MacOS/Verso
+
+smoke-search: app      ## 文章搜索和正文查找（真实库副本 + 脚本生成的书，不联网）：列表里搜、打开后定位、⌘F / ⌘G / Esc、书的滚动和双页；截图在 build/smoke-search/
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	@rm -rf .local/smoke-search && mkdir -p .local/smoke-search && python3 Scripts/make-book.py novel-en .local/smoke-search/novel.epub
+	@sqlite3 .local/rss.db ".backup .local/smoke-search/rss.db" && sqlite3 .local/smoke-search/rss.db "select 1" >/dev/null
+	VERSO_DB="$(CURDIR)/.local/smoke-search/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-search.png" VERSO_NO_KEYCHAIN=1 \
+	  VERSO_SMOKE_SEARCH="$(CURDIR)/.local/smoke-search/novel.epub" build/debug/Verso.app/Contents/MacOS/Verso
 
 smoke-focus: app work-db ## 专注模式：进入、工具栏、切文章、文末、翻译途中进出、窄窗口、退出（改 .local/work.db，不读钥匙串，不联网翻译）
 	@python3 Scripts/mock-deepseek.py 8766 & PID=$$!; sleep 0.5; \

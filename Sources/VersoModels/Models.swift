@@ -135,11 +135,14 @@ public struct ListQuery: Sendable {
   public var unreadOnly: Bool
   public var cursor: String?
   public var limit: Int
-  public init(scope: Scope, unreadOnly: Bool, cursor: String? = nil, limit: Int = 50) {
+  /// 只列出含有这些词的（空白分开，都要有）；空 = 不搜
+  public var search: String
+  public init(scope: Scope, unreadOnly: Bool, cursor: String? = nil, limit: Int = 50, search: String = "") {
     self.scope = scope
     self.unreadOnly = unreadOnly
     self.cursor = cursor
     self.limit = limit
+    self.search = search
   }
 }
 

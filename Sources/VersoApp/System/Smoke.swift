@@ -43,6 +43,7 @@ enum Smoke {
     if let book = env["VERSO_SMOKE_BOOK"] { await SmokeBook.run(app, book: URL(filePath: book)) }
     if let book = env["VERSO_SMOKE_BOOK_READER"] { await SmokeBookReader.run(app, book: URL(filePath: book)) }
     if let dir = env["VERSO_SMOKE_BOOK_NOTES"] { await SmokeBookNotes.run(app, dir: URL(filePath: dir)) }
+    if let book = env["VERSO_SMOKE_SEARCH"] { await SmokeSearch.run(app, book: URL(filePath: book)) }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
     if let ids = env["VERSO_SMOKE_OPEN_IDS"] { await openTranslated(app, ids.split(separator: ",").compactMap { Int64($0) }) }
     if let id = env["VERSO_SMOKE_ARTICLE"].flatMap(Int64.init) {

@@ -61,6 +61,7 @@ struct BookReaderView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .modifier(FindBarOverlay(find: book.find, focus: book.focus))
   }
 }
 

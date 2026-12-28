@@ -28,6 +28,7 @@ struct ReaderColumn: View {
           if reader.article != nil { ReaderNotesOverlay(app: app) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(FindBarOverlay(find: reader.find, focus: app.focus))
       }
       .modifier(FocusChrome(app: app))
       // 「本文笔记」抽屉（N3-01）：与正文栏并排，自带 52pt 顶栏

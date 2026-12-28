@@ -225,6 +225,7 @@ final class AppStore {
     }
     // 正文栏马上拆掉，网页不一定还能按时报位置：现在就取来存
     if item.scope == nil { Task { await reader.flushPosition() } }
+    list.endSearch(reloading: false)
     // 从书架回到同一个范围：列表原样留着，只补上新文章
     let back = selection == .shelf && list.isShowing(item)
     selection = item
@@ -241,6 +242,20 @@ final class AppStore {
         list.reload()
       }
     }
+  }
+
+  /// ⇧⌘F：在书、笔记、书架里时先回到文章列表
+  func searchArticles() {
+    guard hasSubscriptions else { return }
+    if bookReader != nil || selection.scope == nil { showSubscriptions() }
+    focus.exit()
+    list.startSearch()
+  }
+
+  /// ⌘F 找的是哪里：正开着的书或文章；都没有时为 nil
+  var currentFind: FindStore? {
+    if let book = bookReader { return book.chapter == nil ? nil : book.find }
+    return selection.scope != nil && !skimMode && reader.article != nil ? reader.find : nil
   }
 
   func setUnreadOnly(_ on: Bool) {

@@ -4,6 +4,7 @@
 // 读书时另走一套（bookKey）：下一篇 / 上一篇换章，空格翻页、到章末换章，T 目录，F 专注，Esc 依次收起开着的东西；文章用的其余快捷键不起作用。
 // 双页版式里 ← →、PageUp / PageDown 也是翻页（⇧← 照旧是改选区）。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
+// ⇧⌘F 搜索文章，⌘F 正文查找（findCommand）。
 // 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
 // （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
 
@@ -35,7 +36,7 @@ final class KeyboardShortcuts {
   /// 返回 true = 已处理（吞掉这个按键）
   private func handle(_ e: NSEvent) -> Bool {
     guard let app, let window = e.window, window === mainWindow, window.attachedSheet == nil else { return false }
-    if noteCommand(e, app, in: window) || sideCommand(e, app) { return true }
+    if noteCommand(e, app, in: window) || sideCommand(e, app) || findCommand(e, app, in: window) { return true }
     let mods = e.modifierFlags.intersection([.command, .control, .option])
     guard mods.isEmpty else { return false }
     if app.image != nil {
@@ -124,6 +125,40 @@ final class KeyboardShortcuts {
       return false
     }
     if !e.isARepeat { run() }
+    return true
+  }
+
+  /// ⇧⌘F 搜索文章；⌘F 在正文里查找，⌘G / ⇧⌘G（焦点在查找框里时还有回车 / ⇧回车）下一处、上一处，Esc 收起
+  private func findCommand(_ e: NSEvent, _ app: AppStore, in window: NSWindow) -> Bool {
+    guard app.image == nil, !IMEState.composing else { return false }
+    let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+    let key = e.charactersIgnoringModifiers?.lowercased()
+    if mods == [.command, .shift], key == "f" {
+      if !e.isARepeat { app.searchArticles() }
+      return true
+    }
+    guard let find = app.currentFind else { return false }
+    if mods == .command, key == "f" {
+      find.open()
+      return true
+    }
+    guard find.isOpen else { return false }
+    if key == "g", mods == .command || mods == [.command, .shift] {
+      find.step(mods.contains(.shift) ? -1 : 1)
+      return true
+    }
+    if find.focused, [36, 76].contains(e.keyCode), mods.subtracting(.shift).isEmpty {
+      find.step(mods.contains(.shift) ? -1 : 1)
+      return true
+    }
+    // 正在别的框里打字时 Esc 归那个框；划词浮层自己接 Esc
+    let overlay = app.bookReader?.notes.hasOverlay ?? app.readerNotes.hasOverlay
+    guard e.keyCode == 53, mods.isEmpty, !overlay, find.focused || !isTyping(in: window) else { return false }
+    if !e.isARepeat {
+      find.close()
+      let web = app.bookReader?.bridge?.webView ?? app.reader.bridge.webView
+      window.makeFirstResponder(web)
+    }
     return true
   }
 

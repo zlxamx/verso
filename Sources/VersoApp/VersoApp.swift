@@ -77,6 +77,12 @@ struct AppCommands: Commands {
         .keyboardShortcut("s")
         .disabled(!(app.selection == .notes && app.notes.isEditingCard))
     }
+    CommandGroup(after: .textEditing) {
+      Button("在正文中查找…") { app.currentFind?.open() }.keyboardShortcut("f").disabled(app.currentFind == nil)
+      Button("下一处") { app.currentFind?.step(1) }.keyboardShortcut("g").disabled(app.currentFind?.isOpen != true)
+      Button("上一处") { app.currentFind?.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(app.currentFind?.isOpen != true)
+      Button("搜索文章…") { app.searchArticles() }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(!app.hasSubscriptions)
+    }
     CommandGroup(after: .toolbar) {
       if app.hasBooks {
         Button("订阅") { app.showSubscriptions() }.keyboardShortcut("1").disabled(!app.hasSubscriptions)

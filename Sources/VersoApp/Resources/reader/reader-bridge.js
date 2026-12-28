@@ -170,6 +170,9 @@
   var sideNotes = [] // 旁边开着的注释，同 note
   var thoughts = [] // 旁边的想法 { id, node }
   var side = { width: 0, target: 0, on: true } // 右边的笔记抽屉多宽；网页还没跟着变窄（变宽）时先不挪正文
+  // 正文查找（App 调 find 才有）：{ terms, hits: [Range], at, top: 跳到的那一处停在屏幕多高，用户一动手就作废 }
+  var finding = null
+  var findTimer = 0
   // 双页（书、版式选了「双页」才有）。pg 不为空 = 正在按页显示，见「书：双页」
   var flow = null
   var pagedWanted = false
@@ -650,6 +653,7 @@
   }
 
   function placeAll() {
+    refindSoon()
     inserted.forEach(function (rec, id) {
       var el = blockEl(id)
       if (el) place(el, rec.node, rec.key.indexOf('done:') === 0)
@@ -668,6 +672,7 @@
   function apply(id, b) {
     var el = blockEl(id)
     if (!el) return
+    refindSoon()
     var key = stateKey(b)
     var prev = inserted.get(id)
     if (b && b.status === 'done') el.setAttribute('data-verso-has-zh', '')
@@ -1003,6 +1008,7 @@
   function renderHeader(h) {
     headerData = h || null
     header.textContent = ''
+    refindSoon()
     if (!h) return
     if (h.title) {
       var h1 = el('h1', 'verso-title')
@@ -1288,6 +1294,7 @@
     posBaseY = scrollTop()
   }
   function endRestore() {
+    if (finding) finding.top = null
     if (!posTarget) return
     // 正文换过：百分比变了，按新正文重新报一次
     var changed = posTarget.keepY != null
@@ -1323,6 +1330,7 @@
     if (bodyHeight() === posHeight) return
     if (pg) return repage(null, true)
     if (focusHold) return holdSpot()
+    if (finding && finding.top != null) return keepHit()
     if (posTarget) applyTarget()
     else if (positionMoved()) schedulePosition()
   }
@@ -2011,6 +2019,7 @@
   }
 
   function setHighlights(items) {
+    refindSoon()
     clearHighlightMarks()
     hlItems.clear()
     zhPlans = []
@@ -2147,17 +2156,189 @@
     }
     var top = targets[0].getBoundingClientRect().top
     var bottom = targets[targets.length - 1].getBoundingClientRect().bottom
-    var y = (window.scrollY || document.documentElement.scrollTop || 0) + (top + bottom) / 2 - (window.innerHeight || 0) / 2
-    var smooth = document.documentElement.getAttribute('data-reduce-motion') !== 'on'
-    y = Math.max(0, Math.round(y))
-    // 跳去看一条摘录，不改「读到哪」；跳之前还没报的先报掉
+    glance((top + bottom) / 2, document.documentElement.getAttribute('data-reduce-motion') !== 'on')
+    pulse(targets, cls)
+    return true
+  }
+
+  /** 把屏幕上 middle 这个高度滚到中间。跳去看一眼，不改「读到哪」；跳之前还没报的先报掉 */
+  function glance(middle, smooth) {
+    var y = Math.max(0, Math.round((window.scrollY || document.documentElement.scrollTop || 0) + middle - (window.innerHeight || 0) / 2))
     endHold()
     endRestore()
     reportPosition()
     ignorePositionAt(Math.min(y, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0)))
     window.scrollTo({ top: y, behavior: smooth ? 'smooth' : 'auto' })
-    pulse(targets, cls)
-    return true
+  }
+
+  // ---------- 正文查找 ----------
+  // 用 CSS 自定义高亮画，不改正文的结构：不影响划线、切段和阅读位置。Safari 17.2 以前没有这个接口，跳到哪一段就闪一下哪一段。
+
+  var FIND_EDGE = 60
+
+  /** 不分大小写、弯引号当直引号（同 ArticleSearch.bytes）。长度不变，下标才对得上 */
+  function foldChar(ch) {
+    if (ch === '\u2018' || ch === '\u2019') return "'"
+    if (ch === '\u201c' || ch === '\u201d') return '"'
+    var low = ch.toLowerCase()
+    return low.length === 1 ? low : ch
+  }
+
+  /** 眼前这个模式下看得见的文字：标题、原文、译好的译文。段与段之间是换行，查找的词里不会有 */
+  function visibleText() {
+    var chars = []
+    var nodes = []
+    var offs = []
+    function push(ch, node, off) {
+      chars.push(ch)
+      nodes.push(node)
+      offs.push(off)
+    }
+    function boundary() {
+      if (chars.length && chars[chars.length - 1] !== '\n') push('\n', null, 0)
+    }
+    function text(tn) {
+      var v = tn.nodeValue || ''
+      for (var k = 0; k < v.length; k++) {
+        var ch = v.charAt(k)
+        if (!WS_RE.test(ch)) push(foldChar(ch), tn, k)
+        else if (chars.length && !WS_RE.test(chars[chars.length - 1])) push(' ', tn, k)
+      }
+    }
+    function walk(parent) {
+      for (var c = parent.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) text(c)
+        if (c.nodeType !== 1) continue
+        var zh = c.getAttribute('data-verso-for')
+        var edge = zh != null || TEXT_BOUNDARY_TAGS[c.tagName] === 1
+        if (edge) boundary()
+        if (zh != null ? doneZh(zh) !== c : skipForText(c)) continue
+        if (!displayed(c)) continue
+        walk(c)
+        if (edge) boundary()
+      }
+    }
+    ;[header.querySelector('.verso-title'), header.querySelector('.verso-title-zh'), root].forEach(function (n) {
+      if (!n || !displayed(n)) return
+      walk(n)
+      boundary()
+    })
+    return { text: chars.join(''), nodes: nodes, offs: offs }
+  }
+
+  function findHits(terms) {
+    var m = visibleText()
+    var spans = []
+    terms.forEach(function (t) {
+      for (var i = m.text.indexOf(t); i >= 0; i = m.text.indexOf(t, i + t.length)) spans.push([i, i + t.length - 1])
+    })
+    if (terms.length > 1) spans.sort(function (a, b) { return a[0] - b[0] || b[1] - a[1] })
+    var end = -1
+    var out = []
+    spans.forEach(function (s) {
+      if (s[0] <= end) return
+      end = s[1]
+      var r = document.createRange()
+      r.setStart(m.nodes[s[0]], m.offs[s[0]])
+      r.setEnd(m.nodes[s[1]], m.offs[s[1]] + 1)
+      out.push(r)
+    })
+    return out
+  }
+
+  /** 从眼前往后数的第一处；后面没有就回到第一处 */
+  function hitFromHere(hits) {
+    for (var i = 0; i < hits.length; i++) if (boxOf(hits[i]).bottom > viewTop() + 1) return i
+    return 0
+  }
+
+  function paintFind() {
+    var reg = window.CSS && window.CSS.highlights
+    if (reg && window.Highlight) {
+      var all = new window.Highlight()
+      var cur = new window.Highlight()
+      cur.priority = 1
+      if (finding) finding.hits.forEach(function (r, i) { (i === finding.at ? cur : all).add(r) })
+      reg.set('verso-find', all)
+      reg.set('verso-find-at', cur)
+    }
+    return findState()
+  }
+  function findState() {
+    var n = finding ? finding.hits.length : 0
+    return { at: n ? finding.at + 1 : 0, total: n }
+  }
+
+  function showHit() {
+    var r = finding && finding.hits[finding.at]
+    if (!r) return
+    var holder = r.startContainer.parentElement
+    if (pg) {
+      if (!inView(r)) peek(r)
+    } else {
+      var box = r.getBoundingClientRect()
+      if (box.top < viewTop() + FIND_EDGE || box.bottom > (window.innerHeight || 0) - FIND_EDGE) glance((box.top + box.bottom) / 2, false)
+      // 长代码行、宽表格：横着也滚到看得见
+      for (var p = holder; p && p !== root; p = p.parentElement) {
+        if (p.scrollWidth <= p.clientWidth + 1 || getComputedStyle(p).overflowX === 'visible') continue
+        var inner = p.getBoundingClientRect()
+        box = r.getBoundingClientRect()
+        if (box.left < inner.left || box.right > inner.right) p.scrollLeft += box.left - inner.left - inner.width / 2
+        break
+      }
+      finding.top = r.getBoundingClientRect().top
+    }
+    if (!(window.CSS && window.CSS.highlights)) pulse([holder.closest('[data-block-id], [data-verso-for]') || holder], 'verso-block-pulse')
+  }
+
+  /** 跳过去以后，上面的图片才载入：跳到的那一处留在原位 */
+  function keepHit() {
+    posHeight = bodyHeight()
+    var r = finding.hits[finding.at]
+    if (!r || !r.startContainer.isConnected) return
+    window.scrollBy(0, r.getBoundingClientRect().top - finding.top)
+    ignorePositionAt(scrollTop())
+  }
+
+  /** words：空白分开的词各找各的（从文章搜索打开时）。jump：first 去第一处，here 从眼前往后找，不写就不动 */
+  function startFind(text, words, jump) {
+    clearTimeout(findTimer)
+    var q = normText(text)
+    var folded = Array.prototype.map.call(q, foldChar).join('')
+    var terms = !folded ? [] : words ? folded.split(' ') : [folded]
+    finding = terms.length ? { terms: terms, hits: findHits(terms), at: 0, top: null } : null
+    if (!finding) return paintFind()
+    if (jump !== 'first') finding.at = hitFromHere(finding.hits)
+    if (jump) showHit()
+    return paintFind()
+  }
+
+  function stepFind(delta) {
+    var n = finding ? finding.hits.length : 0
+    if (!n) return findState()
+    finding.at = (finding.at + delta + n) % n
+    showHit()
+    return paintFind()
+  }
+
+  /** 正文的节点换了（译文到了、换模式、重画划线、换章）：重新找，不滚动 */
+  function refindSoon() {
+    if (!finding) return
+    clearTimeout(findTimer)
+    findTimer = setTimeout(function () {
+      if (!finding) return
+      var old = finding.hits[finding.at]
+      var hits = findHits(finding.terms)
+      var at = -1
+      // 原来那一处还在就停在它上面
+      if (old && !old.collapsed && old.startContainer.isConnected) {
+        at = hits.findIndex(function (r) { return r.compareBoundaryPoints(0, old) >= 0 })
+      }
+      finding.hits = hits
+      finding.at = at >= 0 ? at : hitFromHere(hits)
+      var state = paintFind()
+      post({ type: 'find', at: state.at, total: state.total })
+    }, 60)
   }
 
   // ---------- 书：正文旁边的想法和注释 ----------
@@ -3236,6 +3417,14 @@
     /** 滚到某条摘录（居中）并短暂脉冲提示；只有段落锚点时滚到该段。找不到返回 false */
     scrollToHighlight: function (excerptId) {
       return scrollToHighlight(excerptId)
+    },
+
+    /** 在正文里查找，返回 { at: 第几处（从 1 起，0 = 没有）, total }；text 为空 = 收起。正文变了会重新找，结果发 find 消息 */
+    find: function (text, words, jump) {
+      return startFind(text, words, jump)
+    },
+    findStep: function (delta) {
+      return stepFind(delta)
     },
 
     /** 书：滚到章内的一处（BookTocEntry.anchor / BookLinkTarget.anchor）。是程序滚动，不算读到这儿。找不到返回 false */

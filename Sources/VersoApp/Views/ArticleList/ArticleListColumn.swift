@@ -32,6 +32,11 @@ struct ArticleListColumn: View {
   var body: some View {
     VStack(spacing: 0) {
       headerBar
+      if list.searchOpen {
+        ArticleSearchField(list: list, place: list.searchesAll ? "搜索全部文章" : "在「\(app.title(for: app.selection))」中搜索")
+          .padding(.horizontal, 12)
+          .padding(.bottom, 10)
+      }
       content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -69,6 +74,11 @@ struct ArticleListColumn: View {
         }
         .disabled(app.refreshing != nil || app.tree.feeds.isEmpty)
 
+        VersoIconButton(systemImage: "magnifyingglass", helpText: "搜索文章（⇧⌘F）", active: list.searchOpen) {
+          if list.searchOpen { list.endSearch() } else { app.searchArticles() }
+        }
+        .disabled(app.tree.feeds.isEmpty)
+
         VersoIconButton(
           systemImage: "list.bullet.rectangle",
           helpText: (skim ? "退出速览" : "速览模式") + app.settings.shortcutHint(.toggleSkim),
@@ -77,34 +87,7 @@ struct ArticleListColumn: View {
           app.toggleSkim()
         }
 
-        if !app.settings.autoTranslateTitles || skim {
-          VersoIconButton(
-            systemImage: VersoSymbols.translate,
-            helpText: list.titlesActive ? "停止翻译标题" : "翻译列表标题",
-            active: list.titlesActive,
-            loading: list.titlesPending > 0
-          ) {
-            list.toggleTitles()
-          }
-        }
-
-        if app.selection != .unread && app.selection != .starred {
-          VersoIconButton(
-            systemImage: app.unreadOnly ? "record.circle" : "circle",
-            helpText: app.unreadOnly ? "显示全部文章" : "只看未读",
-            active: app.unreadOnly
-          ) {
-            app.setUnreadOnly(!app.unreadOnly)
-          }
-        }
-
-        VersoIconButton(
-          systemImage: "checklist",
-          helpText: "全部标为已读（可撤销）"
-        ) {
-          app.markAllRead(app.selection)
-        }
-        .disabled(app.selection.scope == nil)
+        if list.search.isEmpty { listActions }
       }
       .fixedSize()
     }
@@ -117,6 +100,38 @@ struct ArticleListColumn: View {
         .fill(scrolled ? VersoPalette.line(isDark) : .clear)
         .frame(height: 1)
     }
+  }
+
+  /// 搜索时不显示：这些管的是整个范围，不是搜到的这几篇
+  @ViewBuilder private var listActions: some View {
+    if !app.settings.autoTranslateTitles || skim {
+      VersoIconButton(
+        systemImage: VersoSymbols.translate,
+        helpText: list.titlesActive ? "停止翻译标题" : "翻译列表标题",
+        active: list.titlesActive,
+        loading: list.titlesPending > 0
+      ) {
+        list.toggleTitles()
+      }
+    }
+
+    if app.selection != .unread && app.selection != .starred {
+      VersoIconButton(
+        systemImage: app.unreadOnly ? "record.circle" : "circle",
+        helpText: app.unreadOnly ? "显示全部文章" : "只看未读",
+        active: app.unreadOnly
+      ) {
+        app.setUnreadOnly(!app.unreadOnly)
+      }
+    }
+
+    VersoIconButton(
+      systemImage: "checklist",
+      helpText: "全部标为已读（可撤销）"
+    ) {
+      app.markAllRead(app.selection)
+    }
+    .disabled(app.selection.scope == nil)
   }
 
   @ViewBuilder private var content: some View {
@@ -156,7 +171,11 @@ struct ArticleListColumn: View {
     if list.rows.isEmpty && (!list.loadedOnce || list.loading) {
       ArticleListSkeleton(thumbnails: app.settings.showThumbnails)
     } else if list.loadedOnce && list.rows.isEmpty && !list.loading {
-      if app.effectiveUnreadOnly || app.selection == .unread {
+      if !list.search.isEmpty {
+        PlaceholderView(
+          systemImage: "magnifyingglass", text: "没有找到「\(list.search)」",
+          actionTitle: list.searchesAll ? nil : "搜索全部文章", action: list.searchAll)
+      } else if app.effectiveUnreadOnly || app.selection == .unread {
         PlaceholderView(
           systemImage: "tray", text: "没有未读文章了",
           actionTitle: app.effectiveUnreadOnly ? "显示全部文章" : nil, action: { app.setUnreadOnly(false) })

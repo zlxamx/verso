@@ -79,6 +79,7 @@ public struct LibraryDatabase: Sendable {
     var config = Configuration()
     config.readonly = true
     config.label = "verso.readonly"
+    config.prepareDatabase { $0.add(function: ArticleSearch.function) }
     do {
       let queue = try DatabaseQueue(path: path, configuration: config)
       let v = try queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") ?? 0 }
@@ -104,6 +105,7 @@ public struct LibraryDatabase: Sendable {
     config.foreignKeysEnabled = true
     config.prepareDatabase { db in
       try db.execute(sql: "PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 67108864;")
+      db.add(function: ArticleSearch.function)
     }
     return config
   }

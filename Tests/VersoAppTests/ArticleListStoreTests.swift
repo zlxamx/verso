@@ -153,6 +153,61 @@ struct ArticleListStoreTests {
     #expect(list.rows[1].progressText == nil)
   }
 
+  // MARK: - 搜索
+
+  @Test func searchReplacesAndRestoresTheList() async throws {
+    try await open(count: 30)
+    list.startSearch()
+    list.typeSearch(" 第 2 ")
+    try await wait { list.search == "第 2" && !list.loading }
+    #expect(list.rows.map(\.id) == [29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 2])
+    let q = await articles.last
+    #expect(q?.scope == .feed(1) && q?.unreadOnly == false, "只看未读开着也搜读过的")
+    #expect(list.nav(for: 20)?.next?.id == 2, "文末的下一篇跟着搜索结果走")
+    #expect(!list.isShowing(.feed(1)), "搜索结果不当成这个范围的列表")
+    list.endSearch()
+    try await wait { !list.loading && list.rows.count == 30 }
+    #expect(!list.searchOpen && list.searchText.isEmpty)
+  }
+
+  @Test func searchScope() async throws {
+    try await open(count: 3)
+    app.select(.unread)
+    list.startSearch()
+    list.typeSearch("第")
+    try await wait { list.search == "第" && !list.loading }
+    var scope = await articles.last?.scope
+    #expect(scope == .all && list.searchesAll)
+    app.select(.starred)
+    list.endSearch(reloading: false)
+    list.startSearch()
+    list.typeSearch("第 9")
+    try await wait { list.search == "第 9" && !list.loading }
+    scope = await articles.last?.scope
+    #expect(scope == .starred && list.rows.isEmpty)
+    list.searchAll()
+    try await wait { !list.loading }
+    scope = await articles.last?.scope
+    #expect(scope == .all)
+  }
+
+  @Test func enterOpensTheFirstHit() async throws {
+    try await open(count: 9)
+    list.startSearch()
+    list.typeSearch("第 4")
+    list.submitSearch()
+    try await wait { list.selectedId == 4 }
+  }
+
+  @Test func searchDoesNotTranslateTitles() async throws {
+    try await open(count: 9)
+    list.toggleTitles()
+    #expect(list.titlesActive)
+    list.typeSearch("第")
+    list.submitSearch()
+    #expect(!list.titlesActive)
+  }
+
   @Test func thumbnailsFollowTheSetting() {
     var plain = item(1)
     plain.imageUrl = "https://x.test/a.jpg"
@@ -194,6 +249,7 @@ private actor FakePositions: ReadingProgressService {
 private actor PagedArticles: ArticleService {
   private var items: [ArticleListItem] = []
   private var held = false
+  private(set) var last: ListQuery?
   private var waiting: [CheckedContinuation<Void, Never>] = []
   func set(_ i: [ArticleListItem]) { items = i.sorted { $0.id > $1.id } }
   func hold() { held = true }
@@ -205,7 +261,8 @@ private actor PagedArticles: ArticleService {
   func list(_ q: ListQuery) async throws(VersoError) -> Page<ArticleListItem> {
     if held { await withCheckedContinuation { waiting.append($0) } }
     let after = q.cursor.flatMap(Int64.init) ?? .max
-    let all = items.filter { $0.id < after }
+    last = q
+    let all = items.filter { $0.id < after && (q.search.isEmpty || $0.title.contains(q.search)) }
     let page = Array(all.prefix(q.limit))
     return Page(items: page, nextCursor: all.count > page.count ? page.last.map { String($0.id) } : nil)
   }

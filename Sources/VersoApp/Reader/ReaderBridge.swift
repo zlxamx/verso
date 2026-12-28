@@ -56,6 +56,14 @@ final class ReaderBridge: NSObject {
     case pages(Pages?)
     /// 书、双页：已经是这一章的头（尾），还往外翻
     case pageEdge(chapterId: Int64, up: Bool)
+    /// 正文变了（译文到了、换模式、换章），查找的结果跟着变
+    case find(FindResult)
+  }
+
+  /// 第几处（从 1 起，0 = 没有）、一共几处
+  struct FindResult: Decodable, Equatable {
+    var at = 0
+    var total = 0
   }
 
   // MARK: - 文末的上一篇 / 下一篇
@@ -315,6 +323,16 @@ final class ReaderBridge: NSObject {
 
   func forgetPosition() async { await call("VersoReader.forgetPosition()") }
 
+  /// 正文查找；text 为空 = 收起。words：空白分开的词各找各的。jump：first 去第一处，here 从眼前往后找，nil 不动
+  func find(_ text: String, words: Bool, jump: String?) async -> FindResult? {
+    let r = await call("return VersoReader.find(t, w, j)", ["t": text, "w": words, "j": jump ?? ""]) as? [String: Any]
+    return r.flatMap { Self.decodeMessage($0, as: FindResult.self) }
+  }
+  func findStep(_ delta: Int) async -> FindResult? {
+    let r = await call("return VersoReader.findStep(d)", ["d": delta]) as? [String: Any]
+    return r.flatMap { Self.decodeMessage($0, as: FindResult.self) }
+  }
+
   func setPrintMode(_ on: Bool) async { await call("return VersoReader.setPrintMode(o)", ["o": on]) }
 
   /// 画高亮（重复调用先清掉旧的）；返回本文里找不到原句的 excerptId
@@ -432,6 +450,8 @@ final class ReaderBridge: NSObject {
       onMessage?(.pages(Self.decodeMessage(msg, as: Pages.self)))
     case "pageEdge":
       if let id = (msg["articleId"] as? NSNumber)?.int64Value { onMessage?(.pageEdge(chapterId: id, up: msg["up"] as? Bool ?? false)) }
+    case "find":
+      if let r = Self.decodeMessage(msg, as: FindResult.self) { onMessage?(.find(r)) }
     case "selectionCleared":
       onMessage?(.selectionCleared)
     case "highlightClicked":

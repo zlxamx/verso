@@ -50,6 +50,9 @@ final class ReaderStore: TranslationControlling {
     return b
   }
 
+  /// 正文查找（⌘F）
+  @ObservationIgnored private(set) lazy var find = FindStore { [weak self] in self?.madeBridge }
+
   /// 列表第一次上屏后调用：空闲时把 WKWebView 建好并开始加载 reader-shell.html
   func prepareBridge() { _ = bridge }
   private let articles: (any ArticleService)?
@@ -188,6 +191,7 @@ final class ReaderStore: TranslationControlling {
     headerSticky = false
     scrollPercent = 0
     beginNewContent()
+    find.close()
     app?.articleNotes.articleChanged(id)
     guard let id else {
       app?.focus.exit()
@@ -254,6 +258,8 @@ final class ReaderStore: TranslationControlling {
       if markRead { noteReadAfterDwell(id) }
       Log.info(String(format: "打开文章 %lld：读取+切段 %.1f ms，上屏 %.1f ms（%d 段，已译 %d）", id, segMs, lastOpenMs!, v.blocks.count, v.counts.done))
       await refreshHighlights()
+      if markRead, pendingReveal?.articleId != id, let q = app?.list.search, !q.isEmpty { await find.show(q) } else { find.restore() }
+      guard !Task.isCancelled else { return }
       // 马上要自动抓全文时，原句可能只在全文里：先不报「找不到」，抓完重画后再判定
       await revealIfPending(id, final: !(allowAutoFullText && autoFetchWouldRun(a)))
       await refreshEstimate(id)
@@ -770,6 +776,7 @@ final class ReaderStore: TranslationControlling {
       if article?.id == articleId, loadingId == nil { app?.list.select(targetId) }
     // 读文章的桥不会发
     case .openBookLink, .openNote, .noteClosed, .pages, .pageEdge: break
+    case .find(let r): find.changed(r)
     case .backToList:
       app?.focus.exit()
     case .retryBlock(let id):

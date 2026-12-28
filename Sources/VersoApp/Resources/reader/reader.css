@@ -1244,6 +1244,16 @@ mark.verso-hl-pink {
   print-color-adjust: exact;
 }
 
+/* 正文查找（⌘F、从搜索结果打开）；导出 PDF 时不画 */
+:root:not(.verso-print) ::highlight(verso-find) {
+  background-color: rgb(255 214 10 / 0.42);
+}
+
+:root:not(.verso-print) ::highlight(verso-find-at) {
+  background-color: #ff9500;
+  color: #1c1c1e;
+}
+
 /* 从笔记库跳回原文：短暂脉冲（减弱动画时改成静态描边，见下方） */
 @keyframes verso-hl-pulse {
   0% { box-shadow: 0 0 0 0 var(--hl-dot); }
