@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- 整体投影（macOS 图标模板风格） -->
+    <filter id="bodyShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.12"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#0B1440" flood-opacity="0.28"/>
+    </filter>
+    <!-- 翻起页角落在纸面上的阴影 -->
+    <filter id="flapShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="-6" dy="10" stdDeviation="12" flood-color="#14205C" flood-opacity="0.28"/>
+    </filter>
+
+    <!-- 纸面：暖米白，自上而下极轻微变暗 -->
+    <linearGradient id="paper" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FDF8F2"/>
+      <stop offset="1" stop-color="#F5ECE1"/>
+    </linearGradient>
+    <!-- 底层：深靛蓝，靠近折痕处更暗（被页角遮住的阴影） -->
+    <linearGradient id="under" x1="712" y1="722" x2="900" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#18297A"/>
+      <stop offset="0.45" stop-color="#2A44AD"/>
+      <stop offset="1" stop-color="#3150C9"/>
+    </linearGradient>
+    <!-- 页角背面：亮蓝，从卷起的尖端到折痕渐深 -->
+    <linearGradient id="flap" x1="630" y1="640" x2="740" y2="755" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7C99F8"/>
+      <stop offset="0.55" stop-color="#4D6BE0"/>
+      <stop offset="1" stop-color="#3150C9"/>
+    </linearGradient>
+
+    <!-- 纸张只保留折痕左上方的部分 -->
+    <clipPath id="paperClip">
+      <polygon points="80,80 944,80 944,501 479,944 80,944"/>
+    </clipPath>
+  </defs>
+
+  <g filter="url(#bodyShadow)">
+    <!-- 底层（露出的下一层） -->
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#under)"/>
+
+    <!-- 纸张 -->
+    <g clip-path="url(#paperClip)">
+      <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper)"/>
+      <rect x="100.75" y="100.75" width="822.5" height="822.5" rx="184.25" fill="none" stroke="#E6DDD3" stroke-width="1.5"/>
+      <!-- 文字线 -->
+      <rect x="228" y="286" width="384" height="60" rx="30" fill="#6C7699"/>
+      <rect x="228" y="398" width="260" height="60" rx="30" fill="#6C7699"/>
+    </g>
+
+    <!-- 翻起的页角（纸的背面 = verso） -->
+    <path filter="url(#flapShadow)" fill="url(#flap)"
+          d="M924,520 C806,540 690,580 648,652 C616,708 606,834 500,924 L924,520 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verso · 在 Mac 上安静地读文章和书</title>
+  <meta name="description" content="Verso 是一个 macOS 原生的本地阅读器，读 RSS 订阅，也读 EPUB 和 TXT 电子书。没有账号、没有服务器，用你自己的 DeepSeek API Key 逐段翻成双语对照。免费开源。">
+  <meta property="og:title" content="Verso · 在 Mac 上安静地读文章和书">
+  <meta property="og:description" content="macOS 原生的 RSS 和电子书阅读器，英文文章和书都能逐段双语对照，数据只存在本机，免费开源。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://zlxamx.github.io/verso/">
+  <meta property="og:image" content="https://zlxamx.github.io/verso/assets/icon-256.png">
+  <link rel="canonical" href="https://zlxamx.github.io/verso/">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav-wrap">
+  <nav class="nav" aria-label="主导航">
+    <a class="brand" href="#top">
+      <img src="assets/icon.svg" alt="" width="22" height="22">
+      <span>Verso</span>
+      <span class="brand-tag">Mac</span>
+    </a>
+    <div class="nav-links" id="nav-links">
+      <a href="#stage">界面</a>
+      <a href="#translate">翻译</a>
+      <a href="#books">读书</a>
+      <a href="#local">本地</a>
+      <a href="#features">功能</a>
+      <a href="#install">安装</a>
+      <a href="#faq">常见问题</a>
+    </div>
+    <div class="nav-actions">
+      <a class="nav-dl" href="https://github.com/zlxamx/verso/releases/latest/download/Verso-arm64.dmg">下载</a>
+      <a class="nav-gh" href="https://github.com/zlxamx/verso" aria-label="在 GitHub 查看 Verso" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg>
+      </a>
+    </div>
+  </nav>
+</header>
+
+<main id="top">
+
+  <!-- 首屏 -->
+  <section class="hero wrap">
+    <h1 class="wordmark">Verso<span class="wordmark-cjk">页</span></h1>
+    <p class="lede">把英文文章和书逐段翻成双语对照，安静地留在 Mac 上读。</p>
+    <p class="lede-sub">读 RSS 订阅，也读 EPUB 和 TXT 电子书。没有账号，也没有服务器。填入你自己的 DeepSeek Key，翻 9 篇长文大约只需 ¥0.51。</p>
+    <ul class="meta">
+      <li>免费开源</li>
+      <li>安装包约 9 MB</li>
+      <li>macOS 14+</li>
+      <li>Apple 芯片</li>
+      <li>纯本机存储</li>
+      <li><a href="https://github.com/zlxamx/verso/releases/latest" target="_blank" rel="noopener">最新版更新说明 →</a></li>
+    </ul>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/zlxamx/verso/releases/latest/download/Verso-arm64.dmg">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M8 2.5v8m0 0-3-3m3 3 3-3M2.5 13h11"/></svg>
+        <span>下载 Mac 版</span>
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/zlxamx/verso" target="_blank" rel="noopener">在 GitHub 查看</a>
+    </div>
+  </section>
+
+  <!-- 真实界面舞台 -->
+  <section id="stage" class="stage wrap" aria-label="Verso 界面预览">
+    <div class="tabs" role="tablist" aria-label="切换界面模式">
+      <button role="tab" id="tab-0" aria-selected="true" aria-controls="panel-stage" data-shot="0" tabindex="0">双语对照</button>
+      <button role="tab" id="tab-1" aria-selected="false" aria-controls="panel-stage" data-shot="1" tabindex="-1">读电子书</button>
+      <button role="tab" id="tab-2" aria-selected="false" aria-controls="panel-stage" data-shot="2" tabindex="-1">深色模式</button>
+    </div>
+    <div class="stage-bg" id="panel-stage" role="tabpanel" aria-labelledby="tab-0">
+      <div class="shots">
+        <img class="shot is-on zoomable" src="assets/reader-bilingual.webp" width="2560" height="1640" data-caption="双语对照 · 左侧订阅与文件夹，中间文章列表带中文标题，右侧原文与译文逐段对齐" alt="Verso 主窗口：左侧订阅列表，中间文章列表，右侧英文原文与中文译文逐段对照">
+        <img class="shot zoomable" src="assets/book-spread.webp" width="2560" height="1640" data-caption="读电子书 · 双页版式，左页原文、右页译文，逐段对齐（图中是《瓦尔登湖》）" alt="Verso 的双页版式：左页是《瓦尔登湖》英文原文，右页是中文译文，段落左右对齐" loading="lazy">
+        <img class="shot zoomable" src="assets/reader-dark.webp" width="2560" height="1640" data-caption="深色模式 · 跟随 macOS 系统外观自动切换，深夜读长文同样柔和克制" alt="Verso 深色模式下的双语对照" loading="lazy">
+      </div>
+    </div>
+    <div class="stage-bar">
+      <p class="stage-caption" id="stage-caption">双语对照 · 左侧订阅与文件夹，中间文章列表带中文标题，右侧原文与译文逐段对齐</p>
+      <button class="stage-zoom-btn" type="button" id="stage-zoom-btn">点击放大查看</button>
+    </div>
+  </section>
+
+  <!-- 翻译：带交互式阅读演示 -->
+  <section id="translate" class="block wrap">
+    <h2>读英文，像读中文一样顺</h2>
+    <p class="sub">打开英文文章，点一下「翻译」。Verso 先翻你眼前的这一屏，译文逐段流式上屏，读到哪儿翻到哪儿，不用干等整篇结束。</p>
+
+    <div class="demo-reader reveal" aria-label="双语对照与流式翻译交互演示">
+      <div class="demo-bar">
+        <div class="demo-meta">
+          <span class="demo-dot" aria-hidden="true"></span>
+          <span class="demo-source">Zen Habits · 交互体验</span>
+        </div>
+        <div class="demo-controls">
+          <div class="seg" role="group" aria-label="切换阅读模式">
+            <button type="button" class="is-active" data-mode="bilingual" aria-pressed="true">对照</button>
+            <button type="button" data-mode="translation" aria-pressed="false">译文</button>
+            <button type="button" data-mode="original" aria-pressed="false">原文</button>
+          </div>
+          <button type="button" class="demo-replay" id="demo-replay">重播流式翻译</button>
+        </div>
+      </div>
+
+      <div class="demo-body" id="demo-body" data-mode="bilingual">
+        <header class="demo-head">
+          <h3 class="demo-en demo-title-en">The Season for Slowing Down</h3>
+          <p class="demo-zh demo-title-zh">慢下来的季节</p>
+        </header>
+
+        <article class="demo-para" data-idx="0">
+          <p class="demo-en">As I write this, darkness has started to come in the middle of the afternoon, which is something that goes against every cell of my tropical body.</p>
+          <p class="demo-zh" data-full="写这篇文章的时候，下午才过了一半，天色就已经暗了下来——这跟我这具热带出身的身子简直每个细胞都格格不入。">写这篇文章的时候，下午才过了一半，天色就已经暗了下来——这跟我这具热带出身的身子简直每个细胞都格格不入。</p>
+        </article>
+
+        <article class="demo-para is-anchor" data-idx="1">
+          <span class="anchor-tag">当前阅读位置</span>
+          <p class="demo-en">I was raised in Guam, in the middle of the Pacific, where we have hot and humid days all year round. So even though I've been out in California for the last 16 years … I'm still adjusting.</p>
+          <p class="demo-zh" data-full="我在太平洋中部的关岛长大，那里一年到头都是又热又潮的日子。所以，尽管过去 16 年我一直待在加州……到现在还在适应。">我在太平洋中部的关岛长大，那里一年到头都是又热又潮的日子。所以，尽管过去 16 年我一直待在加州……到现在还在适应。</p>
+        </article>
+
+        <article class="demo-para" data-idx="2">
+          <p class="demo-en">What I've been doing each winter is starting to embrace the darker and colder days.</p>
+          <p class="demo-zh" data-full="每个冬天，我都在慢慢学着接纳那些更昏暗、更寒冷的日子。">每个冬天，我都在慢慢学着接纳那些更昏暗、更寒冷的日子。</p>
+        </article>
+      </div>
+
+      <div class="demo-foot">
+        <span class="demo-status" id="demo-status">已缓存在本地 SQLite · 切换「对照 / 译文 / 原文」时始终停在当前段落</span>
+      </div>
+    </div>
+
+    <div class="cols reveal">
+      <div class="col">
+        <h3>读到哪屏，先翻哪屏</h3>
+        <p>视口优先调度，先译眼前段落；往下滚动时，后面的译文已经在路上。</p>
+      </div>
+      <div class="col">
+        <h3>切换模式，不丢位置</h3>
+        <p>对照、只看译文、只看原文无缝切换，屏幕始终停在你正在读的那一段。</p>
+      </div>
+      <div class="col">
+        <h3>翻过的，不再重复花钱</h3>
+        <p>译文按段缓存在本机，重开文章直接显示；中途可停，单段失败可单独重试。</p>
+      </div>
+      <div class="col">
+        <h3>列表标题，顺手也能翻</h3>
+        <p>英文订阅的文章标题可一键翻成中文，扫一眼就知道哪篇值得点开。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 读书 -->
+  <section id="books" class="block wrap">
+    <h2>书也能对照着读</h2>
+    <p class="sub">把 EPUB 或 TXT 拖进窗口就能读。导入第一本书后，侧栏才会出现书架；只读订阅的话，界面不会多出任何东西。</p>
+
+    <div class="split reveal">
+      <figure class="panel">
+        <img class="zoomable" src="assets/shelf.webp" width="2560" height="1640" data-caption="书架 · 按在读、还没开始、读完筛选，点「接着读」回到上次停下的地方" alt="Verso 的书架：上方是上次读到的《瓦尔登湖》和「接着读」按钮，下方是八本书的封面和阅读进度" loading="lazy">
+        <figcaption>书架记着每本书读到哪</figcaption>
+      </figure>
+      <div class="split-text">
+        <h3>左页原文，右页译文</h3>
+        <p>外文书按章翻译。双页时原文和译文分在左右两页，逐段对齐；窗口窄了自动变成单页，也可以换成上下滚动。</p>
+        <p>翻页用空格、方向键、滚轮或触控板都行，读到章末会停住，不会一下滑进下一章。</p>
+      </div>
+    </div>
+
+    <div class="cols reveal">
+      <div class="col">
+        <h3>注释就在句子旁边</h3>
+        <p>点一下注释号，内容出现在同一行的右侧，不用翻到书末再找回来；窗口窄时就地弹出。</p>
+      </div>
+      <div class="col">
+        <h3>跳走了，也能回来</h3>
+        <p>从目录或注释跳到别处后，一键回到刚才读的地方。</p>
+      </div>
+      <div class="col">
+        <h3>划线按章排好</h3>
+        <p>一本书的划线和想法按章整理在一起，可以写成卡片，也可以导出 Markdown。</p>
+      </div>
+      <div class="col">
+        <h3>和订阅互不打扰</h3>
+        <p>⌘1 回订阅，⌘2 回书架，各自停在原处；读书时不弹出订阅的提示。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 本地与架构 -->
+  <section id="local" class="block wrap">
+    <h2>读的和写的，都留在你的 Mac 上</h2>
+    <p class="sub">Verso 没有账号，也没有云端同步服务。订阅的文章、导入的书、划线和想法，都放在本机。</p>
+
+    <div class="split reveal">
+      <dl class="facts">
+        <div><dt>文章、书、笔记</dt><dd>存在本机的数据目录里，不做云同步，不上传阅读记录；每天自动备份一份数据库。</dd></div>
+        <div><dt>自带 API Key</dt><dd>用你自己的 DeepSeek Key，也支持其他兼容 OpenAI 接口的地址与模型；Key 加密存在 macOS 钥匙串。</dd></div>
+        <div><dt>透明用量</dt><dd>设置页记录本月翻译篇数、输入输出 token 与费用估算，支持峰谷时段单价。</dd></div>
+        <div><dt>轻量原生</dt><dd>Swift + SwiftUI 原生构建，安装包约 9 MB，冷启即开，内存占用克制。</dd></div>
+      </dl>
+      <figure class="panel">
+        <img class="zoomable" src="assets/settings-usage.webp" width="1080" height="640" data-caption="用量页 · 本月翻译 9 篇长文，输入输出共约 11.8 万 tokens，估算费用 ¥0.51" alt="设置里的用量页：本月翻译篇数、输入输出 token 与估算费用，以及峰谷单价" loading="lazy">
+        <figcaption>真实用量统计：9 篇英文长文估算约 ¥0.51</figcaption>
+      </figure>
+    </div>
+
+    <div class="compare-wrap reveal">
+      <h3>为什么写成原生应用</h3>
+      <p class="compare-sub">v0.4.0 起，Verso 从 Electron 彻底重写为 Swift + SwiftUI。不打包整个浏览器，也不需要为了看 RSS 长期付月费。</p>
+      <div class="table-scroll">
+        <table class="compare">
+          <thead>
+            <tr>
+              <th scope="col">对比项</th>
+              <th scope="col" class="col-verso">Verso</th>
+              <th scope="col">云端订阅阅读器</th>
+              <th scope="col">Electron 桌面客户端</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">安装包体积</th>
+              <td class="col-verso">约 9 MB（Swift 原生）</td>
+              <td>网页或独立客户端</td>
+              <td>通常 150–300 MB</td>
+            </tr>
+            <tr>
+              <th scope="row">数据存放</th>
+              <td class="col-verso">本机 SQLite，无服务器</td>
+              <td>托管在第三方云端</td>
+              <td>本机或云端</td>
+            </tr>
+            <tr>
+              <th scope="row">双语翻译</th>
+              <td class="col-verso">内置视口优先逐段对照</td>
+              <td>多依赖插件或高阶会员</td>
+              <td>多需自行配置插件</td>
+            </tr>
+            <tr>
+              <th scope="row">长期费用</th>
+              <td class="col-verso">免费开源，自带 Key 按量付</td>
+              <td>通常按月或按年订阅</td>
+              <td>免费或买断</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 功能与排版 -->
+  <section id="features" class="block wrap">
+    <h2>按你的习惯排好版，用键盘就能读完一整天</h2>
+    <p class="sub">三栏原生结构，把界面退居幕后，把注意力留给真正值得思考的内容。</p>
+
+    <div class="split split-rev reveal">
+      <figure class="panel">
+        <img class="zoomable" src="assets/settings-appearance.webp" width="1080" height="1056" data-caption="外观页 · 浅色 / 深色 / 跟随系统，七种强调色，无衬线或书刊衬线，字号与行高随调随看" alt="设置里的外观页：主题、强调色、正文字体、字号与行高，下方有双语排版预览" loading="lazy">
+        <figcaption>所见即所得的双语排版预览</figcaption>
+      </figure>
+      <div class="split-text">
+        <h3>排成你顺眼的样子</h3>
+        <p>浅色、深色或跟随系统，七种强调色；正文可在无衬线与书刊衬线之间切换，字号与行高随调随看，下方预览实时呈现中英混排的呼吸感。</p>
+        <blockquote class="pull-quote">「好的阅读工具应当退居幕后，让清晰克制的排版跨越语言边界。」</blockquote>
+      </div>
+    </div>
+
+    <!-- 交互式快捷键体验条 -->
+    <div class="kbd-box reveal" aria-label="单键快捷键交互体验">
+      <div class="kbd-head">
+        <div>
+          <h3>单键快捷键，手不离键盘</h3>
+          <p class="kbd-hint">点按下方键帽，或直接在键盘上按下对应字母试试；所有键位都能在设置里改成顺手的。</p>
+        </div>
+        <div class="kbd-readout" id="kbd-readout" aria-live="polite">按 <kbd>J</kbd> / <kbd>K</kbd> 切换上下篇</div>
+      </div>
+      <div class="kbd-grid" id="kbd-grid">
+        <button type="button" class="kbd-item" data-key="j" data-desc="跳到下一篇文章"><kbd>J</kbd><span>下一篇</span></button>
+        <button type="button" class="kbd-item" data-key="k" data-desc="返回上一篇文章"><kbd>K</kbd><span>上一篇</span></button>
+        <button type="button" class="kbd-item" data-key="m" data-desc="切换当前文章的已读 / 未读状态"><kbd>M</kbd><span>已读 / 未读</span></button>
+        <button type="button" class="kbd-item" data-key="s" data-desc="收藏或取消星标"><kbd>S</kbd><span>星标</span></button>
+        <button type="button" class="kbd-item" data-key="v" data-desc="在默认浏览器中打开原文链接"><kbd>V</kbd><span>打开原文</span></button>
+        <button type="button" class="kbd-item" data-key="r" data-desc="立即刷新当前订阅源"><kbd>R</kbd><span>刷新</span></button>
+        <button type="button" class="kbd-item" data-key="f" data-desc="进入或退出专注阅读，只留正文"><kbd>F</kbd><span>专注阅读</span></button>
+        <button type="button" class="kbd-item" data-key="l" data-desc="切换速览模式，快速扫读列表"><kbd>L</kbd><span>速览模式</span></button>
+      </div>
+    </div>
+
+    <ul class="grid reveal">
+      <li><h3>专注阅读</h3><p>按 F 收起侧栏、列表和工具栏，只剩正文，正在读的那一段停在原处。</p></li>
+      <li><h3>划线、想法与卡片</h3><p>原文和译文都能划；整理时写成卡片，用双链和标签串起来，也能分享成图片。</p></li>
+      <li><h3>接着上次读</h3><p>每篇文章记住读到哪，重新打开回到原处，列表里标出「读到 40%」。</p></li>
+      <li><h3>网页全文抓取</h3><p>只给摘要的源可单篇抓全文，也能设为「总是抓全文」；摘要源自动识别。</p></li>
+      <li><h3>文件夹与未读筛选</h3><p>拖拽整理订阅，一键只看未读，Dock 角标实时显示未读数。</p></li>
+      <li><h3>星标与撤销已读</h3><p>重要文章随手加星标；全部标为已读后还能撤销，不怕手滑。</p></li>
+      <li><h3>OPML 自由迁移</h3><p>支持标准 OPML 导入与导出，从别的阅读器搬来、或随时带走都很轻松。</p></li>
+      <li><h3>右侧目录定位</h3><p>长文自动提取标题大纲，点击即可跳转对应章节。</p></li>
+      <li><h3>公式与图表离线渲染</h3><p>内置 KaTeX 数学公式与 Mermaid 图表渲染，读技术博客不乱码。</p></li>
+      <li><h3>导出 A4 浅色 PDF</h3><p>按 A4 分页导出干净的浅色 PDF，方便打印、批注与长期存档。</p></li>
+      <li><h3>后台定时刷新</h3><p>按自定义间隔静默拉取新文章，变长的 RSS 正文会自动无感更新。</p></li>
+      <li><h3>原图无跳转预览</h3><p>点击正文图片直接查看原图细节，不用切去浏览器。</p></li>
+      <li><h3>登录时自动启动</h3><p>开机打开电脑时，当天的订阅已经安静刷新好。</p></li>
+      <li><h3>应用内校验更新</h3><p>检查、下载、安装分步完成，自动校验 SHA-256 完整性。</p></li>
+      <li><h3>播客与缩略图支持</h3><p>列表清晰呈现配图与音频信息，日常信息流一目了然。</p></li>
+    </ul>
+  </section>
+
+  <!-- 安装 -->
+  <section id="install" class="block wrap">
+    <h2>安装</h2>
+    <p class="sub">适用于 Apple 芯片（M 系列）、macOS 14 及以上的 Mac。</p>
+
+    <div class="install-tabs" role="tablist" aria-label="选择安装方式">
+      <button type="button" role="tab" aria-selected="true" data-install="dmg">直接下载（推荐）</button>
+      <button type="button" role="tab" aria-selected="false" data-install="src">从源码构建</button>
+    </div>
+
+    <div class="install-panel is-on" data-install-panel="dmg">
+      <ol class="steps">
+        <li>
+          <h3>下载安装包</h3>
+          <p>下载 <a href="https://github.com/zlxamx/verso/releases/latest/download/Verso-arm64.dmg">Verso-arm64.dmg</a>（约 9 MB），打开后把 Verso 拖进「应用程序」。</p>
+        </li>
+        <li>
+          <h3>首次打开</h3>
+          <p>安装包未经 Apple 公证，第一次打开可能提示「无法验证开发者」。前往「系统设置 → 隐私与安全性」底部点「仍要打开」，或在终端执行：</p>
+          <div class="code">
+            <code>xattr -dr com.apple.quarantine /Applications/Verso.app</code>
+            <button type="button" class="copy" data-copy="xattr -dr com.apple.quarantine /Applications/Verso.app">复制</button>
+          </div>
+        </li>
+        <li>
+          <h3>粘贴 API Key（可选）</h3>
+          <p>在设置里填入 DeepSeek API Key 即可开始双语翻译；不翻译的话可以不填，读文章和读书都不受影响。</p>
+        </li>
+      </ol>
+    </div>
+
+    <div class="install-panel" data-install-panel="src" hidden>
+      <ol class="steps">
+        <li>
+          <h3>环境要求</h3>
+          <p>纯 SwiftPM + Makefile 构建，需要 <strong>Swift 6.2+</strong>，无需打开 Xcode。</p>
+        </li>
+        <li>
+          <h3>克隆并打包 DMG</h3>
+          <p>构建完成后，安装包会生成在 <code>dist/Verso-arm64.dmg</code>：</p>
+          <div class="code">
+            <code>git clone https://github.com/zlxamx/verso.git &amp;&amp; cd verso &amp;&amp; make dmg</code>
+            <button type="button" class="copy" data-copy="git clone https://github.com/zlxamx/verso.git && cd verso && make dmg">复制</button>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 常见问题 -->
+  <section id="faq" class="block wrap">
+    <h2>常见问题</h2>
+    <div class="faq">
+      <details>
+        <summary>Verso 收费吗？</summary>
+        <p>软件本身完全免费，代码以 AGPL-3.0 协议开源。翻译使用你自己的 DeepSeek Key，费用由 DeepSeek 按实际 token 用量收取，通常读十几篇长文不到一块钱，设置页会实时估算本月花费。</p>
+      </details>
+      <details>
+        <summary>不填 API Key 能用吗？</summary>
+        <p>可以。读订阅、读书、划线记笔记、抓全文、导出 PDF 都不需要 Key，只有翻译时才会用到。</p>
+      </details>
+      <details>
+        <summary>我的订阅、书和阅读记录会上传吗？</summary>
+        <p>不会。Verso 没有账号也没有服务器，订阅、文章、书、笔记和译文都只存在你的 Mac 上。只有翻译时，需要翻译的段落或标题才会发往你配置的接口。</p>
+      </details>
+      <details>
+        <summary>支持哪些电子书？</summary>
+        <p>支持 EPUB 和 TXT。有 DRM 加密的书（例如 Kindle、微信读书里的书）打不开，MOBI、AZW3 和 PDF 目前也不支持。</p>
+      </details>
+      <details>
+        <summary>能用 DeepSeek 以外的模型吗？</summary>
+        <p>可以。设置页支持自定义接口地址和模型名称，任何兼容 OpenAI Chat Completions 接口的服务都能接入。</p>
+      </details>
+      <details>
+        <summary>Intel 芯片的 Mac 能用吗？</summary>
+        <p>Swift 原生版仅支持 Apple 芯片（M 系列）。如果你在使用 Intel Mac，可以到 <a href="https://github.com/zlxamx/verso/releases/tag/v0.3.0" target="_blank" rel="noopener">Releases</a> 下载旧版 v0.3.0。</p>
+      </details>
+      <details>
+        <summary>从 v0.3.0（Electron 版）升级会丢数据吗？</summary>
+        <p>不会。先退出旧版再覆盖安装，订阅、文章、已读、星标、译文和设置都会完整保留，首次启动还会自动备份旧数据库。升级后重新粘贴一次 API Key 即可。</p>
+      </details>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot wrap">
+  <div class="foot-brand">
+    <img src="assets/icon.svg" alt="" width="28" height="28">
+    <div>
+      <div class="foot-name">Verso · 页</div>
+      <div class="muted">在 Mac 上安静地读文章和书</div>
+    </div>
+  </div>
+  <div class="foot-links">
+    <a href="https://github.com/zlxamx/verso" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://github.com/zlxamx/verso/releases" target="_blank" rel="noopener">更新日志</a>
+    <a href="https://github.com/zlxamx/verso/issues" target="_blank" rel="noopener">反馈问题</a>
+    <a href="https://github.com/zlxamx/verso/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a>
+  </div>
+</footer>
+
+<!-- 截图放大灯箱 -->
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="图片放大预览">
+  <button type="button" class="lightbox-close" id="lightbox-close" aria-label="关闭预览">×</button>
+  <figure class="lightbox-figure">
+    <img id="lightbox-img" src="" alt="">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+</div>
+
+<script src="main.js" defer></script>
+</body>
+</html>
