@@ -66,6 +66,25 @@ struct PageTests {
     #expect(a.contentHtml.contains("p1?x=1") && !a.contentHtml.contains("mark"))
   }
 
+  @Test("没有标题的短文字：标题按完整字符截断，不切开 emoji")
+  func longTitle() async throws {
+    let line = String(repeating: "字", count: 59) + "😀后面还有"
+    let html = Self.weChat("", script: "content_noencode: '\(line)\\x0a第二行',").replacingOccurrences(of: #"content="标题""#, with: #"content="\#(line)""#)
+    let (_, a) = try await save(html)
+    #expect(a.item.title == String(repeating: "字", count: 59) + "😀…")
+  }
+
+  @Test("公众号抓全文：比原来的短就算失败，不覆盖")
+  func shorterFullText() async throws {
+    let (env, a) = try await save(Self.weChat(#"<div id="js_content"><p>原来很完整的正文</p></div>"#))
+    let url = "https://mp.weixin.qq.com/s/abc"
+    for body in ["<p>试读</p>", #"<img data-src="https://mmbiz.qpic.cn/1">"#] {
+      env.server.route(url, MockResponse(Self.weChat(#"<div id="js_content">\#(body)</div>"#), headers: ["content-type": "text/html"], url: url))
+      await #expect(throws: VersoError.self) { try await env.kit.articles.fetchFullText(a.id) }
+    }
+    #expect(try await env.kit.articles.get(a.id).contentHtml.contains("原来很完整的正文"))
+  }
+
   @Test("取不到时说清楚原因，也不留下空的源")
   func failures() async throws {
     #expect(await failure("<html><body>环境异常</body></html>", final: "https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?x=1").contains("验证"))

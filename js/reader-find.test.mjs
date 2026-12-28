@@ -137,6 +137,37 @@ describe('正文查找', () => {
     expect(y).toBe(was + 300)
   })
 
+  it('跳到的那一处藏起来、换了模式或换了章：正文不跟着跳', async () => {
+    let resized, h = 2000
+    window.ResizeObserver = class { constructor(f) { resized = f } observe() {} }
+    load(['x', 'x', 'x', 'hit', 'x'])
+    window.Element.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: h })
+    const plain = window.Range.prototype.getBoundingClientRect
+    // 藏起来的 range 没有矩形，位置全是 0
+    const hidden = (r) => r.collapsed || document.getElementById('verso-article').classList.contains('verso-only-zh')
+    window.Range.prototype.getClientRects = function () { return hidden(this) ? [] : [plain.call(this)] }
+    window.Range.prototype.getBoundingClientRect = function () { return hidden(this) ? { top: 0, bottom: 0, height: 0 } : plain.call(this) }
+    window.scrollBy = (a, b) => window.scrollTo(0, y + b)
+    const grow = () => { h += 100; resized() }
+    reader.find('hit', false, 'first')
+    reader.applyBlock('b3', done('命中'), false)
+    let was = y
+    expect(was).toBeGreaterThan(0)
+    reader.setMode('zh')
+    was = y
+    grow()
+    expect(y).toBe(was)
+    reader.setMode('bilingual')
+    await wait(100)
+    reader.findStep(1)
+    load(['hit', 'x', 'x'], { articleId: 2 })
+    was = y
+    grow()
+    await wait(100)
+    grow()
+    expect(y).toBe(was)
+  })
+
   it('没有自定义高亮的系统：照样数、照样跳，闪一下那一段', () => {
     setup({ highlights: false })
     load(['x', 'x', 'x', 'hit'])

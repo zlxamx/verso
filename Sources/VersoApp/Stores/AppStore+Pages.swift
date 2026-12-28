@@ -8,9 +8,10 @@ extension AppStore {
   var savedPages: Feed? { tree.feeds.first(where: \.isSavedPages) }
   func isSavedPages(_ item: SidebarItem) -> Bool { savedPages.map { item == .feed($0.id) } ?? false }
 
-  /// 存好后打开它；返回错误时由调用方显示
+  /// 存好后打开它；等的时候用户已经去看别的了，就只提示。返回错误时由调用方显示
   func savePage(_ url: String) async -> VersoError? {
     guard let pages = env.kit?.pages else { return nil }
+    let book = bookReader, item = selection, article = list.selectedId
     let saved: (articleId: Int64, title: String, isNew: Bool)
     do throws(VersoError) { saved = try await pages.save(url) } catch {
       Log.error("存网页失败：\(error.detail ?? error.message)", "fulltext")
@@ -19,6 +20,18 @@ extension AppStore {
     // 第一次存时侧栏的树还没更新，这时选过去会被当成「源不存在」退回全部
     for _ in 0..<40 where savedPages == nil { try? await Task.sleep(for: .milliseconds(25)) }
     guard let feed = savedPages else { return nil }
+    let text = saved.isNew ? "已存到「\(SavedPages.title)」" : "这个网页以前存过"
+    guard bookReader === book, selection == item, list.selectedId == article else {
+      if selection == .feed(feed.id) { list.mergeNewArticles() }
+      show(text, action: "打开", duration: .seconds(8)) { [weak self] in self?.openSaved(saved.articleId, in: feed) }
+      return nil
+    }
+    openSaved(saved.articleId, in: feed)
+    show(text)
+    return nil
+  }
+
+  private func openSaved(_ id: Int64, in feed: Feed) {
     focus.exit()
     skimMode = false
     if selection == .feed(feed.id), bookReader == nil {
@@ -27,9 +40,7 @@ extension AppStore {
     } else {
       select(.feed(feed.id))
     }
-    list.select(saved.articleId)
-    show(saved.isNew ? "已存到「\(SavedPages.title)」" : "这个网页以前存过")
-    return nil
+    list.select(id)
   }
 
   /// ⌘V：剪贴板里只有一个网址才接，别的照常处理

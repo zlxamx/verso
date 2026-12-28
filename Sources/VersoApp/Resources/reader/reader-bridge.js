@@ -2295,7 +2295,8 @@
   function keepHit() {
     posHeight = bodyHeight()
     var r = finding.hits[finding.at]
-    if (!r || !r.startContainer.isConnected) return
+    // 换模式、译文到了以后，那一处可能藏起来了或换了节点：量不出位置，不滚
+    if (!r || r.collapsed || !r.startContainer.isConnected || !r.getClientRects().length) return
     window.scrollBy(0, r.getBoundingClientRect().top - finding.top)
     ignorePositionAt(scrollTop())
   }
@@ -2336,6 +2337,8 @@
       }
       finding.hits = hits
       finding.at = at >= 0 ? at : hitFromHere(hits)
+      // 不是原来那一处了：不再盯着原来的高度
+      if (at < 0 || hits[at].compareBoundaryPoints(0, old) !== 0) finding.top = null
       var state = paintFind()
       post({ type: 'find', at: state.at, total: state.total })
     }, 60)
@@ -3177,6 +3180,7 @@
       }
       reportPosition()
       endHold()
+      if (finding) finding.top = null
       page.style.minHeight = ''
       if (posDone && !a.reload) keep = null
       // 网页里就是这篇：以现在的位置为准，不回到库里存的（停在开头的继续停在开头）
@@ -3287,6 +3291,7 @@
     },
 
     setMode: function (mode) {
+      if (finding) finding.top = null
       if (pg) {
         repage(function () {
           setModeClass(mode)

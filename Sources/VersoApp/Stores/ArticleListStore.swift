@@ -98,6 +98,7 @@ final class ArticleListStore {
   func typeSearch(_ s: String) {
     guard s != searchText else { return }
     searchText = s
+    openFirstWhenLoaded = false
     searchTask?.cancel()
     searchTask = Task {
       try? await Task.sleep(for: .milliseconds(250))
@@ -118,7 +119,8 @@ final class ArticleListStore {
     applySearch()
     guard !search.isEmpty else { return }
     KeyboardShortcuts.shared.mainWindow?.makeFirstResponder(nil)
-    if loading { openFirstWhenLoaded = true } else { select(rows.first?.id) }
+    // 列表已经是这次搜索的结果就直接打开（可能只是在取下一页）；还在取就等它
+    if loadedSearch == search, loadedScope == query?.scope { select(rows.first?.id) } else if loading { openFirstWhenLoaded = true }
   }
 
   func searchAll() {

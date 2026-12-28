@@ -176,6 +176,15 @@ enum SmokeSearch {
     await paste(url)
     await Smoke.waitUntil { !app.savingPage && app.selection == .feed(feed.id) && !app.list.loading }
     Smoke.check(app.list.rows.count == n && app.reader.article?.id == a.id, "再存一次：打开原来那篇，不重复")
+    app.select(.all)
+    let saving = Task { await app.savePage(url) }
+    await Task.yield()
+    app.select(.starred)
+    _ = await saving.value
+    Smoke.check(app.selection == .starred && app.toast?.actionLabel == "打开", "存的时候去看别的了：不拉走，只给「打开」")
+    app.runToastAction()
+    await Smoke.waitUntil { app.reader.article?.id == a.id && app.selection == .feed(feed.id) && !app.list.loading }
+    Smoke.check(app.reader.article?.id == a.id, "点「打开」到那一篇")
     app.deletePage(a.id)
     await Smoke.waitUntil { app.list.rows.isEmpty }
     Smoke.check(app.list.rows.isEmpty && app.reader.article == nil, "删除后列表空了，正文关上")

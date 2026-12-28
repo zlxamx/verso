@@ -154,6 +154,11 @@ public actor LiveArticleService: ArticleService {
     // 公众号文章按存网页的办法取：Readability 认不出它的正文容器
     if let url = src.url, URLTools.hostOf(url) == "mp.weixin.qq.com" {
       let page = try await pages.fetch(url)
+      // 和一般网页一样：比原来的短（只剩试读、只剩图）就算失败，不覆盖
+      let old = try await pages.worker.htmlToPlainText(src.contentHtml)
+      guard page.html.plainText.utf16.count >= old.utf16.count else {
+        throw VersoError(.fulltextFailed, fullTextFailedMessage, detail: "extracted text is shorter than existing content")
+      }
       try repo.saveManualFullText(
         id, contentHtml: page.html.contentHtml, wordCount: page.html.wordCount, coverUrl: src.coverUrl ?? page.html.firstImageUrl)
       return try repo.get(id)

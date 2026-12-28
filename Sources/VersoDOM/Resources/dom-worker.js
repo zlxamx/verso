@@ -22989,7 +22989,8 @@ ${indentedBody}
       page.contentHtml = paras.join("") + weChatImages(html).map((u) => `<p><img src="${escapeAttr(u)}"></p>`).join("");
       const first = squeeze(text.replace(/<[^>]*>/g, "").split("\n").find((l) => squeeze(l)));
       if (first && page.title.length > first.length && squeeze(page.title.replace(/\\n/g, " ")).startsWith(first)) page.title = first;
-      if (page.title.length > 60) page.title = page.title.slice(0, 60) + "…";
+      const chars = Array.from(page.title);
+      if (chars.length > 60) page.title = chars.slice(0, 60).join("") + "…";
     }
     for (const n of Array.from(doc.querySelectorAll("script, style, template, noscript"))) n.remove();
     const around = squeeze(doc.documentElement?.textContent);

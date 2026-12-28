@@ -3,6 +3,14 @@
 
 import Foundation
 
+/// 查找用到的网页接口；测试里换成假的
+@MainActor
+protocol FindPage: AnyObject {
+  func find(_ text: String, words: Bool, jump: String?) async -> ReaderBridge.FindResult?
+  func findStep(_ delta: Int) async -> ReaderBridge.FindResult?
+}
+extension ReaderBridge: FindPage {}
+
 @MainActor
 @Observable
 final class FindStore {
@@ -18,9 +26,13 @@ final class FindStore {
   /// 从文章搜索打开的：空白分开的词各找各的；自己改了字就按整句找
   @ObservationIgnored private var words = false
   @ObservationIgnored private var task: Task<Void, Never>?
-  @ObservationIgnored private let bridge: () -> ReaderBridge?
+  /// 每次查找、收起加一：之前发出、还没回来的结果作废
+  @ObservationIgnored private var seq = 0
+  /// 网页里正找着（查找条不一定开着）
+  @ObservationIgnored private var active = false
+  @ObservationIgnored private let bridge: () -> (any FindPage)?
 
-  init(bridge: @escaping () -> ReaderBridge?) { self.bridge = bridge }
+  init(bridge: @escaping () -> (any FindPage)?) { self.bridge = bridge }
 
   /// ⌘F：已经开着就只是把焦点放回去
   func open() {
@@ -41,8 +53,9 @@ final class FindStore {
   func show(_ query: String) async {
     text = query
     words = true
-    await request(jump: "first")
+    guard await request(jump: "first") else { return }
     isOpen = result.total > 0
+    if !isOpen { stop() }
   }
 
   func step(_ delta: Int) {
@@ -51,11 +64,18 @@ final class FindStore {
   }
 
   func close() {
-    guard isOpen else { return }
-    isOpen = false
+    if isOpen { isOpen = false }
     focused = false
-    result = .init()
+    stop()
+  }
+
+  /// 让网页停止查找、去掉标记
+  private func stop() {
+    seq += 1
     task?.cancel()
+    guard active else { return }
+    active = false
+    result = .init()
     guard let b = bridge() else { return }
     Task { _ = await b.find("", words: false, jump: nil) }
   }
@@ -70,9 +90,15 @@ final class FindStore {
     task = Task { await request(jump: jump) }
   }
 
-  private func request(jump: String?) async {
-    let asked = text
-    guard !Task.isCancelled, let r = await bridge()?.find(asked, words: words, jump: jump), asked == text else { return }
+  /// 返回 false = 已经作废，结果没有用上
+  @discardableResult
+  private func request(jump: String?) async -> Bool {
+    guard !Task.isCancelled, let b = bridge() else { return false }
+    seq += 1
+    let mine = seq
+    active = true
+    guard let r = await b.find(text, words: words, jump: jump), mine == seq else { return false }
     result = r
+    return true
   }
 }

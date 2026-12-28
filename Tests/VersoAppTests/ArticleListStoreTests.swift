@@ -199,6 +199,27 @@ struct ArticleListStoreTests {
     try await wait { list.selectedId == 4 }
   }
 
+  /// 回车时只是在取下一页，或之后又改了字：不能留到下一次搜索再自动打开
+  @Test func enterDoesNotLeakIntoTheNextSearch() async throws {
+    try await open(count: 120)
+    list.startSearch()
+    list.typeSearch("第")
+    try await wait { list.search == "第" && !list.loading }
+    await articles.hold()
+    list.loadMore()
+    list.submitSearch()
+    #expect(list.selectedId == 120, "已经有结果：马上打开")
+    await articles.release()
+    try await wait { !list.loading }
+    await articles.hold()
+    list.typeSearch("第 4")
+    list.submitSearch()
+    list.typeSearch("第 5")
+    await articles.release()
+    try await wait { list.search == "第 5" && !list.loading }
+    #expect(list.selectedId == 120, "回车之后又改了字：不自动打开")
+  }
+
   @Test func searchDoesNotTranslateTitles() async throws {
     try await open(count: 9)
     list.toggleTitles()
