@@ -51,7 +51,7 @@
     <p class="lede-sub">读 RSS 订阅，也读 EPUB 和 TXT 电子书。没有账号，也没有服务器。填入你自己的 DeepSeek Key，翻 9 篇长文大约只需 ¥0.51。</p>
     <ul class="meta">
       <li>免费开源</li>
-      <li>安装包约 9 MB</li>
+      <li>安装包约 10 MB</li>
       <li>macOS 14+</li>
       <li>Apple 芯片</li>
       <li>纯本机存储</li>
@@ -202,7 +202,7 @@
         <div><dt>文章、书、笔记</dt><dd>存在本机的数据目录里，不做云同步，不上传阅读记录；每天自动备份一份数据库。</dd></div>
         <div><dt>自带 API Key</dt><dd>用你自己的 DeepSeek Key，也支持其他兼容 OpenAI 接口的地址与模型；Key 加密存在 macOS 钥匙串。</dd></div>
         <div><dt>透明用量</dt><dd>设置页记录本月翻译篇数、输入输出 token 与费用估算，支持峰谷时段单价。</dd></div>
-        <div><dt>轻量原生</dt><dd>Swift + SwiftUI 原生构建，安装包约 9 MB，冷启即开，内存占用克制。</dd></div>
+        <div><dt>轻量原生</dt><dd>Swift + SwiftUI 原生构建，安装包约 10 MB，冷启即开，内存占用克制。</dd></div>
       </dl>
       <figure class="panel">
         <img class="zoomable" src="assets/settings-usage.webp" width="1080" height="640" data-caption="用量页 · 本月翻译 9 篇长文，输入输出共约 11.8 万 tokens，估算费用 ¥0.51" alt="设置里的用量页：本月翻译篇数、输入输出 token 与估算费用，以及峰谷单价" loading="lazy">
@@ -226,7 +226,7 @@
           <tbody>
             <tr>
               <th scope="row">安装包体积</th>
-              <td class="col-verso">约 9 MB（Swift 原生）</td>
+              <td class="col-verso">约 10 MB（Swift 原生）</td>
               <td>网页或独立客户端</td>
               <td>通常 150–300 MB</td>
             </tr>
@@ -293,6 +293,9 @@
     </div>
 
     <ul class="grid reveal">
+      <li><h3>搜得到，也找得到</h3><p>⇧⌘F 搜文章的标题、正文和译文，打开后停在命中的地方；⌘F 在文章和书里查找。</p></li>
+      <li><h3>⌘V 存下网页</h3><p>复制一个文章链接，在列表里粘贴，就存成一篇可以翻译和划线的文章。</p></li>
+      <li><h3>公众号文章也能存</h3><p>图文、图片消息和短文字都行，正文和图片排成和订阅一样的版式。</p></li>
       <li><h3>专注阅读</h3><p>按 F 收起侧栏、列表和工具栏，只剩正文，正在读的那一段停在原处。</p></li>
       <li><h3>划线、想法与卡片</h3><p>原文和译文都能划；整理时写成卡片，用双链和标签串起来，也能分享成图片。</p></li>
       <li><h3>接着上次读</h3><p>每篇文章记住读到哪，重新打开回到原处，列表里标出「读到 40%」。</p></li>
@@ -325,7 +328,7 @@
       <ol class="steps">
         <li>
           <h3>下载安装包</h3>
-          <p>下载 <a href="https://github.com/zlxamx/verso/releases/latest/download/Verso-arm64.dmg">Verso-arm64.dmg</a>（约 9 MB），打开后把 Verso 拖进「应用程序」。</p>
+          <p>下载 <a href="https://github.com/zlxamx/verso/releases/latest/download/Verso-arm64.dmg">Verso-arm64.dmg</a>（约 10 MB），打开后把 Verso 拖进「应用程序」。</p>
         </li>
         <li>
           <h3>首次打开</h3>
@@ -375,6 +378,10 @@
       <details>
         <summary>我的订阅、书和阅读记录会上传吗？</summary>
         <p>不会。Verso 没有账号也没有服务器，订阅、文章、书、笔记和译文都只存在你的 Mac 上。只有翻译时，需要翻译的段落或标题才会发往你配置的接口。</p>
+      </details>
+      <details>
+        <summary>没有 RSS 的文章能读吗？</summary>
+        <p>能。复制文章链接，在列表里按 ⌘V 就能存下来，公众号文章也可以。要登录、要付费，或要运行脚本才显示正文的网页（例如 X 上的帖子）存不了，会提示原因。</p>
       </details>
       <details>
         <summary>支持哪些电子书？</summary>
