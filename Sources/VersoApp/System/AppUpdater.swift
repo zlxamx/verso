@@ -631,6 +631,7 @@ nonisolated enum UpdateInstaller {
     }
     _ = try? runTool("/usr/bin/xattr", ["-dr", "com.apple.quarantine", appURL.path], errorMessage: "")
     try runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", appURL.path], errorMessage: "新版本签名校验失败")
+    try UpdateSigner.check(appURL, UpdateSigner.ownRequirement())
   }
 
   @discardableResult

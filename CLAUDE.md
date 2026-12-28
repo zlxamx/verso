@@ -66,6 +66,7 @@
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。
 - **真实库只读**：开发和测试只用 `.local/` 里的副本（已在 `.gitignore`）。`AppEnvironment` 拒绝打开 `~/Library/Application Support/Verso/rss.db`；`verso-tool fill` 只允许写 `.local/`。
 - **版本号规范（SemVer 2.0）**：`Config/Info.plist` 是唯一真源。`CFBundleShortVersionString` 遵循 `MAJOR.MINOR.PATCH`（与 Git tag `vX.Y.Z` 对应，修 Bug 升 PATCH，新功能升 MINOR，不兼容变更升 MAJOR），`CFBundleVersion` 只增不减（用 `make bump V=…` 更新）。升版本时同时改 `Sources/VersoApp/Resources/whats-new.md`（第一行 `# 版本号`，只写新增 / 改进 / 修复，关于页离线显示），没改 `make dmg` 会中止。发 GitHub Release 时一并上传 `dist/Verso-arm64.zip`、`dist/Verso-arm64.dmg` 和 `dist/SHA256SUMS.txt` 供应用内更新校验。
+- **更新的签名核对**（0.13.0 起，`UpdateSigner`）：新包必须和正在运行的版本是同一张证书签的，发布一律用「Verso Local Dev」。这张证书丢了或换了，旧版本就拒绝自动更新，用户只能手动下载，所以要备份好，不要重新生成。
 - 每完成一条验收就提交，提交信息以条目编号开头（如 `S1-06: …`）。
 
 ## 踩过的坑（S0）

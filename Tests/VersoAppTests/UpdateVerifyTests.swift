@@ -27,4 +27,23 @@ struct UpdateVerifyTests {
     #expect(throws: UpdaterError.self) { try UpdateCache.verify(file, release: release(sha256: nil, checksumURL: URL(string: "http://127.0.0.1:1/SHA256SUMS.txt"))) }
     #expect(throws: UpdaterError.self) { try UpdateCache.verify(file, release: release(sha256: nil, checksumURL: nil)) }
   }
+
+  @Test("签名者相同才能装；改过签名的、没有证书的不行。自己没有证书时不核对")
+  func rejectsOtherSigner() throws {
+    // 系统程序有苹果的证书；复制一份换成 ad-hoc 签名，名字照抄
+    let ls = URL(filePath: "/bin/ls")
+    let fake = FileManager.default.temporaryDirectory.appending(path: "verso-signer-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: fake) }
+    try FileManager.default.copyItem(at: ls, to: fake)
+    let p = try Process.run(URL(filePath: "/usr/bin/codesign"), arguments: ["--force", "--sign", "-", "--identifier", "com.apple.ls", fake.path])
+    p.waitUntilExit()
+    #expect(p.terminationStatus == 0)
+
+    let apple = try #require(try UpdateSigner.requirement(of: ls))
+    try UpdateSigner.check(ls, apple)
+    #expect(throws: UpdaterError.self) { try UpdateSigner.check(fake, apple) }
+    #expect(throws: UpdaterError.self) { try UpdateSigner.check(URL(filePath: "/bin/cat"), apple) }
+    #expect(try UpdateSigner.requirement(of: fake) == nil)
+    try UpdateSigner.check(fake, nil)
+  }
 }
