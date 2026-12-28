@@ -587,6 +587,11 @@ final class ArticleListStore {
     setStarred(id, !it.isStarred)
   }
 
+  func remove(_ id: Int64) {
+    items.removeAll { $0.id == id }
+    rows.removeAll { $0.id == id }
+  }
+
   /// 全部标为已读后把列表里属于该范围的未读行就地变成已读；返回撤销时要恢复的 id
   func markReadLocally(in scope: SidebarItem) -> [Int64] {
     let ids = items.filter { !$0.isRead && matches($0, scope) }.map(\.id)

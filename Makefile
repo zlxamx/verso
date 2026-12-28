@@ -48,12 +48,15 @@ smoke-fulltext: app    ## 翻译途中自动抓到全文，译文不错位；网
 smoke-reading: app work-db ## 文末上一篇 / 下一篇、阅读位置（切走、去笔记、进速览、杀网页进程、退出前）、缩略图开关（改 .local/work.db）
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-reading.png" VERSO_SMOKE_READING=1 VERSO_NO_KEYCHAIN=1 build/debug/Verso.app/Contents/MacOS/Verso
 
-smoke-search: app      ## 文章搜索和正文查找（真实库副本 + 脚本生成的书，不联网）：列表里搜、打开后定位、⌘F / ⌘G / Esc、书的滚动和双页；截图在 build/smoke-search/
+smoke-search: app      ## 文章搜索和正文查找（真实库副本 + 脚本生成的书，不联网）：列表里搜、打开后定位、⌘F / ⌘G / Esc、书的滚动和双页，⌘V 存网页；截图在 build/smoke-search/；PAGE=<网址> 换成真实网页（联网）
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh
 	@rm -rf .local/smoke-search && mkdir -p .local/smoke-search && python3 Scripts/make-book.py novel-en .local/smoke-search/novel.epub
 	@sqlite3 .local/rss.db ".backup .local/smoke-search/rss.db" && sqlite3 .local/smoke-search/rss.db "select 1" >/dev/null
+	@cp Config/icon.png .local/smoke-search/a.png && python3 -c "print('<html><head><title>Saved Page</title></head><body><article><h1>Saved Page</h1>' + '<p>A page worth keeping is a page worth reading twice, slowly, with a pencil in hand.</p>' * 12 + '<img src=a.png></article></body></html>')" > .local/smoke-search/page.html
+	@python3 -m http.server 8771 --bind 127.0.0.1 -d .local/smoke-search >/dev/null 2>&1 & PID=$$!; sleep 0.5; \
 	VERSO_DB="$(CURDIR)/.local/smoke-search/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-search.png" VERSO_NO_KEYCHAIN=1 \
-	  VERSO_SMOKE_SEARCH="$(CURDIR)/.local/smoke-search/novel.epub" build/debug/Verso.app/Contents/MacOS/Verso
+	  VERSO_SMOKE_PAGE="$(or $(PAGE),http://127.0.0.1:8771/page.html)" \
+	  VERSO_SMOKE_SEARCH="$(CURDIR)/.local/smoke-search/novel.epub" build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
 
 smoke-focus: app work-db ## 专注模式：进入、工具栏、切文章、文末、翻译途中进出、窄窗口、退出（改 .local/work.db，不读钥匙串，不联网翻译）
 	@python3 Scripts/mock-deepseek.py 8766 & PID=$$!; sleep 0.5; \

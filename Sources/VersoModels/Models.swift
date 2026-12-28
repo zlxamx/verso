@@ -128,6 +128,15 @@ public struct Article: Identifiable, Sendable {
   }
 }
 
+/// 「存下的网页」：存在一个特殊的源里，地址不是真的，不联网刷新、不导出
+public enum SavedPages {
+  public static let feedUrl = "verso://saved"
+  public static let title = "存下的网页"
+}
+extension Feed {
+  public var isSavedPages: Bool { feedUrl == SavedPages.feedUrl }
+}
+
 public enum Scope: Hashable, Sendable { case all, unread, starred, folder(Int64), feed(Int64) }
 
 public struct ListQuery: Sendable {

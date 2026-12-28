@@ -60,6 +60,7 @@ struct AppCommands: Commands {
     }
     CommandGroup(replacing: .newItem) {
       Button("添加订阅…") { app.showAddFeed = true }.keyboardShortcut("n")
+      Button("存下网页…") { app.showSavePage = true }.keyboardShortcut("l", modifiers: [.command, .shift]).disabled(app.env.kit == nil)
       Button("导入书…") { app.importBooks() }.keyboardShortcut("o").disabled(app.env.books == nil)
       Button("新建卡片") { app.newCard() }.keyboardShortcut("n", modifiers: [.command, .shift])
       Divider()

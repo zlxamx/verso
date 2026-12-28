@@ -78,11 +78,14 @@ public struct HTTPRequestOptions: Sendable {
   public var lastModified: String?
   /// 秒，默认 15（契约 §0.4）
   public var timeout: Double
-  public init(accept: String? = nil, etag: String? = nil, lastModified: String? = nil, timeout: Double = 15) {
+  /// nil = 用 Verso 自己的
+  public var userAgent: String?
+  public init(accept: String? = nil, etag: String? = nil, lastModified: String? = nil, timeout: Double = 15, userAgent: String? = nil) {
     self.accept = accept
     self.etag = etag
     self.lastModified = lastModified
     self.timeout = timeout
+    self.userAgent = userAgent
   }
 }
 
@@ -115,7 +118,7 @@ public struct URLSessionHTTPClient: HTTPFetching {
       throw VersoError(.network, "网络连接失败，请检查网络或代理设置。", detail: "invalid url \(urlString)")
     }
     var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: options.timeout)
-    req.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+    req.setValue(options.userAgent ?? Self.userAgent, forHTTPHeaderField: "User-Agent")
     if let a = options.accept { req.setValue(a, forHTTPHeaderField: "Accept") }
     if let e = options.etag, !e.isEmpty { req.setValue(e, forHTTPHeaderField: "If-None-Match") }
     if let m = options.lastModified, !m.isEmpty { req.setValue(m, forHTTPHeaderField: "If-Modified-Since") }

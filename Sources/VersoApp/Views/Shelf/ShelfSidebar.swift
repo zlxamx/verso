@@ -14,6 +14,7 @@ struct SidebarAddMenu: View {
   var body: some View {
     Menu {
       Button("添加订阅…") { app.showAddFeed = true }
+      Button("存下网页…") { app.showSavePage = true }
       Button("导入书…") { app.importBooks() }
       Divider()
       Button("新建文件夹") { app.creatingFolder = true }
@@ -33,7 +34,7 @@ struct SidebarAddMenu: View {
     .menuIndicator(.hidden)
     .frame(width: 30, height: 30)
     .onHover { hovered = $0 }
-    .help("添加订阅（⌘N）、导入书（⌘O）")
+    .help("添加订阅（⌘N）、存下网页（⇧⌘L）、导入书（⌘O）")
     .accessibilityLabel("添加")
   }
 }

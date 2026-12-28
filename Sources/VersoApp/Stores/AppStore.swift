@@ -54,6 +54,11 @@ final class AppStore {
   var openSettingsSeq = 0
   var showAddFeed = false
   var editingFeed: Feed?
+  var showSavePage = false
+  var confirmDeletePage: ArticleRowModel?
+  @ObservationIgnored var savingPage = false
+  /// 自查换成自己的，不动用户的剪贴板
+  @ObservationIgnored var pasteboard = NSPasteboard.general
   var renamingFolder: Int64?
   var creatingFolder = false
   var confirmUnsubscribe: Feed?
@@ -320,11 +325,12 @@ final class AppStore {
   // MARK: - 刷新
 
   func refresh(_ item: SidebarItem? = nil) {
-    guard let kit = env.kit, !tree.feeds.isEmpty, refreshing == nil else { return }
+    let feeds = tree.feeds.filter { !$0.isSavedPages }
+    guard let kit = env.kit, !feeds.isEmpty, refreshing == nil else { return }
     var target = RefreshTarget.all
-    var total = tree.feeds.count
+    var total = feeds.count
     switch item ?? selection {
-    case .feed(let id):
+    case .feed(let id) where id != savedPages?.id:
       target = .feeds([id])
       total = 1
     case .folder(let id):
@@ -472,7 +478,7 @@ final class AppStore {
   }
 
   func editCurrentFeed() {
-    if case .feed(let id) = selection, let feed = feedsById[id] { editingFeed = feed }
+    if case .feed(let id) = selection, let feed = feedsById[id], !feed.isSavedPages { editingFeed = feed }
   }
 
   // MARK: - 系统

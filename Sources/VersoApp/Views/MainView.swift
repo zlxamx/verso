@@ -147,6 +147,7 @@ private struct FeedSheets: ViewModifier {
           AddFeedSheet(
             feeds: kit.feeds, folderService: kit.folders, folders: app.tree.folders,
             onAdded: app.feedAdded,
+            onSavePage: app.savePage,
             onShowExisting: { id in
               app.showAddFeed = false
               app.select(.feed(id))
@@ -154,6 +155,17 @@ private struct FeedSheets: ViewModifier {
             .environment(\.versoAccent, app.settings.accentColor)
             .environment(\.versoReduceMotion, app.settings.reduceMotion)
         }
+      }
+      .sheet(isPresented: $app.showSavePage) {
+        SavePageSheet(app: app)
+          .environment(\.versoAccent, app.settings.accentColor)
+          .environment(\.versoReduceMotion, app.settings.reduceMotion)
+      }
+      .alert("删除这个网页", isPresented: Binding(get: { app.confirmDeletePage != nil }, set: { if !$0 { app.confirmDeletePage = nil } }), presenting: app.confirmDeletePage) { row in
+        Button("取消", role: .cancel) {}
+        Button("删除", role: .destructive) { app.deletePage(row.id) }
+      } message: { row in
+        Text("确定要删除「\(row.primaryTitle)」吗？正文和译文一起删，划线和想法会留在笔记里。")
       }
       .sheet(item: $app.editingFeed) { feed in
         if let kit = app.env.kit {

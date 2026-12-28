@@ -45,6 +45,9 @@ struct SidebarView: View {
         SmartRow(app: app, item: .all, title: "全部", icon: "tray", count: nil)
         SmartRow(app: app, item: .unread, title: "未读", icon: "record.circle", count: app.counts.unread)
         SmartRow(app: app, item: .starred, title: "星标", icon: "star.fill", count: app.counts.starred)
+        if let saved = app.savedPages {
+          SmartRow(app: app, item: .feed(saved.id), title: saved.title, icon: "bookmark", count: app.unread(feed: saved))
+        }
       }
       SmartRow(app: app, item: .notes, title: "笔记", icon: "note.text", count: nil)
     }
@@ -170,7 +173,7 @@ private struct SmartRow: View {
     .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
     .contextMenu {
       if item != .starred && item != .notes {
-        Button("全部标为已读") { app.markAllRead(item) }.disabled(app.counts.unread <= 0)
+        Button("全部标为已读") { app.markAllRead(item) }.disabled((count ?? app.counts.unread) <= 0)
       }
     }
   }

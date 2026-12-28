@@ -54,7 +54,7 @@ extension AppStore {
   }
 
   var looseFeeds: [FeedRowModel] {
-    sorted(tree.feeds.filter { $0.folderId == nil && visible($0) }).map(row)
+    sorted(tree.feeds.filter { $0.folderId == nil && !$0.isSavedPages && visible($0) }).map(row)
   }
 
   func folder(_ id: Int64) -> Folder? { tree.folders.first { $0.id == id } }

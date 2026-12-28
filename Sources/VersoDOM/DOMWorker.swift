@@ -79,6 +79,18 @@ public struct FullTextExtraction: Codable, Sendable, Equatable {
   public var detail: String?
 }
 
+/// 整页里取出的一篇（page.ts）
+public struct PageContent: Codable, Sendable, Equatable {
+  public enum Status: String, Codable, Sendable { case ok, blocked, deleted, `private`, paid, empty }
+  public var status: Status
+  public var title: String
+  public var site: String
+  public var author: String
+  /// 毫秒；0 = 不知道
+  public var publishedAt: Double
+  public var contentHtml: String
+}
+
 /// 入库前的 HTML 处理（FeedParser 用；DOMWorker 实现，测试也用真的 DOMWorker）
 public protocol ArticleHTMLProcessing: Sendable {
   func processArticles(_ inputs: [HTMLProcessInput]) async throws(VersoError) -> [HTMLProcessOutput]
@@ -191,6 +203,11 @@ public actor DOMWorker {
   /// 抓到网页后的全文抽取（fulltext.ts）：nil = 抽不到或比原内容短，detail 写进 reason
   public func extractFullText(_ html: String, baseUrl: String, existingHtml: String) throws(VersoError) -> FullTextExtraction {
     try call("extractFullText", ["html": html, "baseUrl": baseUrl, "existingHtml": existingHtml])
+  }
+
+  /// 存下单个网页：标题、作者、日期、正文；公众号单独处理。url 是跳转后的地址
+  public func extractPage(_ html: String, url: String) throws(VersoError) -> PageContent {
+    try call("extractPage", ["html": html, "url": url])
   }
 
   // MARK: - JS 调用

@@ -4,7 +4,7 @@
 // 读书时另走一套（bookKey）：下一篇 / 上一篇换章，空格翻页、到章末换章，T 目录，F 专注，Esc 依次收起开着的东西；文章用的其余快捷键不起作用。
 // 双页版式里 ← →、PageUp / PageDown 也是翻页（⇧← 照旧是改选区）。
 // 用本地事件监视器拦截主窗口的按键：焦点在输入框（含输入法组字）、有面板或弹窗时不触发。⌘, 由 Settings 场景处理。
-// ⇧⌘F 搜索文章，⌘F 正文查找（findCommand）。
+// ⇧⌘F 搜索文章，⌘F 正文查找，⌘V 存下剪贴板里的网址（findCommand）。
 // 笔记的 ⇧⌘N（任何页面）、⌘S / ⌘E（笔记页的卡片）菜单栏里也有，但在这里先接住：SwiftUI 菜单项的可用状态要等菜单刷新
 // （打开菜单时）才更新，没打开过菜单时按快捷键可能落在过期的「不可用」上（make smoke-cards 实测）。输入框里也生效。
 
@@ -137,6 +137,8 @@ final class KeyboardShortcuts {
       if !e.isARepeat { app.searchArticles() }
       return true
     }
+    // 列表、正文里粘贴一个网址 = 存下这个网页
+    if mods == .command, key == "v", !e.isARepeat, !isTyping(in: window) { return app.pasteLink() }
     guard let find = app.currentFind else { return false }
     if mods == .command, key == "f" {
       find.open()

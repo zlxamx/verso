@@ -23,7 +23,7 @@ struct ArticleListColumn: View {
     if let r = app.refreshing { return "正在刷新 \(r.done)/\(r.total)" }
     let hint = app.settings.shortcutHint(.refresh)
     switch app.selection {
-    case .feed: return "刷新当前订阅" + hint
+    case .feed where !app.isSavedPages(app.selection): return "刷新当前订阅" + hint
     case .folder: return "刷新当前文件夹" + hint
     default: return "刷新全部订阅" + hint
     }
@@ -256,6 +256,9 @@ enum ArticleMenu {
       .init(title: "复制链接") { app.copyArticleLink(row.id) }
     ]
     if !row.untitled { items.append(.init(title: "复制标题") { app.copy(row.originalTitle, done: "已复制标题") }) }
+    if row.feedId == app.savedPages?.id {
+      items += [.divider, .init(title: "删除这个网页…") { app.confirmDeletePage = row }]
+    }
     if case .feed = app.selection {} else if !row.feedTitle.isEmpty {
       items += [.divider, .init(title: "定位到「\(row.feedTitle)」") { app.select(.feed(row.feedId)) }]
     }

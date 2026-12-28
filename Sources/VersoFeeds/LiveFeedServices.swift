@@ -12,6 +12,7 @@ public struct FeedsKit: Sendable {
   public let folders: LiveFolderService
   public let counts: LiveCountsService
   public let opml: LiveOPMLService
+  public let pages: LivePageService
   public let coordinator: RefreshCoordinator
 
   public init(
@@ -24,7 +25,9 @@ public struct FeedsKit: Sendable {
       discoverer: FeedDiscoverer(http: http, worker: worker, feeds: FeedRepository(db), clock: clock), clock: clock)
     self.coordinator = coordinator
     self.feeds = feeds
-    self.articles = LiveArticleService(db: db, fullText: FullTextService(http: http, worker: worker), clock: clock)
+    let pages = LivePageService(db: db, http: http, worker: worker, clock: clock)
+    self.pages = pages
+    self.articles = LiveArticleService(db: db, fullText: FullTextService(http: http, worker: worker), pages: pages, clock: clock)
     self.folders = LiveFolderService(db)
     self.counts = LiveCountsService(db)
     self.opml = LiveOPMLService(db: db, feeds: feeds, events: events, clock: clock)
@@ -90,12 +93,13 @@ public struct LiveFeedService: FeedService {
     case .all: rows = (try? repo.allRows()) ?? []
     case .feeds(let ids): rows = ids.compactMap { try? repo.row($0) }
     }
-    return await coordinator.refresh(rows)
+    return await coordinator.refresh(rows.filter { $0.feedUrl != SavedPages.feedUrl })
   }
 
   /// 导入后的全量刷新：刚导入的源这一轮不自动抓全文（历史文章可能上千篇），旧文章在打开时再抓
   func refreshAfterImport(newIds: Set<Int64>) async {
     var rows = (try? repo.allRows()) ?? []
+    rows.removeAll { $0.feedUrl == SavedPages.feedUrl }
     for i in rows.indices where newIds.contains(rows[i].id) { rows[i].alwaysFullText = false }
     _ = await coordinator.refresh(rows)
   }
@@ -104,15 +108,17 @@ public struct LiveFeedService: FeedService {
 public actor LiveArticleService: ArticleService {
   let repo: ArticleRepository
   let fullText: FullTextService
+  let pages: LivePageService
   let clock: any VersoClock
   private var undoStore: [String: (ids: [Int64], expiresAt: EpochMillis)] = [:]
 
   /// 撤销有效期（毫秒）
   public static let undoTTL: EpochMillis = 10_000
 
-  init(db: LibraryDatabase, fullText: FullTextService, clock: any VersoClock) {
+  init(db: LibraryDatabase, fullText: FullTextService, pages: LivePageService, clock: any VersoClock) {
     self.repo = ArticleRepository(db)
     self.fullText = fullText
+    self.pages = pages
     self.clock = clock
   }
 
@@ -145,6 +151,13 @@ public actor LiveArticleService: ArticleService {
   /// 抓全文并保存；正文变了，已翻译的文章降为 partial；播客不换封面
   public nonisolated func fetchFullText(_ id: Int64) async throws(VersoError) -> Article {
     let src = try repo.source(id)
+    // 公众号文章按存网页的办法取：Readability 认不出它的正文容器
+    if let url = src.url, URLTools.hostOf(url) == "mp.weixin.qq.com" {
+      let page = try await pages.fetch(url)
+      try repo.saveManualFullText(
+        id, contentHtml: page.html.contentHtml, wordCount: page.html.wordCount, coverUrl: src.coverUrl ?? page.html.firstImageUrl)
+      return try repo.get(id)
+    }
     let full = try await fullText.extract(articleUrl: src.url, existingHtml: src.contentHtml)
     let cover = src.hasAudio ? src.coverUrl : await fullText.coverAfterFullText(oldCover: src.coverUrl, oldHtml: src.contentHtml, newHtml: full.contentHtml)
     try repo.saveManualFullText(id, contentHtml: full.contentHtml, wordCount: full.wordCount, coverUrl: cover)
@@ -241,7 +254,7 @@ public struct LiveOPMLService: OPMLService {
 
   public func exportXML() throws(VersoError) -> String {
     let tree = try repo.tree()
-    let rows = try repo.allRows()
+    let rows = try repo.allRows().filter { $0.feedUrl != SavedPages.feedUrl }
     return OPMLCodec.serialize(
       folders: tree.folders.map { OPMLFolderRow(id: $0.id, name: $0.name) },
       feeds: rows.map { OPMLFeedRow(folderId: $0.folderId, title: $0.title, feedUrl: $0.feedUrl, siteUrl: $0.siteUrl) },

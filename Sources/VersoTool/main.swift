@@ -10,6 +10,7 @@
 //   verso-tool s4-opml <.local/副本> <.local/空库>  S4-01：导出 → 导入空库结构一致、进度事件、中途取消
 //   verso-tool book <epub/txt/目录>… [--quiet]     解析书：章目录、字数、耗时、警告；目录会找里面全部的 EPUB / TXT。只读，不入库
 //   verso-tool book-perf <epub/txt>               在临时库里导入一本书，量导入和打开各章的时间
+//   verso-tool page <网址或本地 html> [原网址]      存网页试跑：标题、作者、日期、字数、正文开头；不入库
 //   verso-tool search <rss.db 副本> <词>…          文章搜索：每个词搜到多少篇、第一页和全部翻完各用多久。只读
 import Foundation
 import VersoDOM
@@ -72,6 +73,19 @@ do {
   case "parse-corpus":
     guard args.count == 3, let now = Int64(args[args.startIndex + 2]) else { fail("用法：verso-tool parse-corpus <目录> <now 毫秒>") }
     try await ParseCorpus.parse(args[args.startIndex + 1], now: now)
+  case "page":
+    guard args.count >= 2 else { fail("用法：verso-tool page <网址或本地 html> [原网址]") }
+    let input = args[args.startIndex + 1]
+    let kit = FeedsKit(db: try .inMemory(), http: URLSessionHTTPClient(), worker: try makeWorker(), events: LocalEventBus())
+    let t0 = ContinuousClock.now
+    if args.count == 3 {
+      let p = try await makeWorker().extractPage(String(contentsOfFile: input, encoding: .utf8), url: args[args.startIndex + 2])
+      print("\(p.status) 「\(p.title)」 \(p.site) / \(p.author) \(Int64(p.publishedAt)) 正文 \(p.contentHtml.utf8.count) 字节，\(Int(elapsedMs(since: t0))) ms\n\(p.contentHtml.prefix(1500))")
+    } else {
+      let r = try await kit.pages.save(input)
+      let a = try await kit.articles.get(r.articleId)
+      print("「\(a.item.title)」 \(a.author ?? "-") \(a.wordCount) 词 封面 \(a.item.imageUrl != nil) \(Int(elapsedMs(since: t0))) ms\n\(a.item.snippet.prefix(150))")
+    }
   case "search":
     guard args.count >= 3 else { fail("用法：verso-tool search <rss.db 副本> <词>…") }
     let repo = ArticleRepository(try LibraryDatabase.openReadOnly(path: args[args.startIndex + 1]))

@@ -227,6 +227,16 @@ public struct FeedRepository: Sendable {
     }
   }
 
+  /// 「存下的网页」这个源：第一次存的时候才建
+  public func ensureSavedPages(now: EpochMillis) throws(VersoError) -> Int64 {
+    try wrap("保存网页") {
+      try db.writer.write { db in
+        try Int64.fetchOne(db, sql: "SELECT id FROM feeds WHERE feed_url = ?", arguments: [SavedPages.feedUrl])
+          ?? Self.insert(db, folderId: nil, title: SavedPages.title, feedUrl: SavedPages.feedUrl, siteUrl: nil, alwaysFullText: false, now: now)
+      }
+    }
+  }
+
   /// 所有源都打开「总是抓取全文」
   public func enableFullTextForAll() throws(VersoError) {
     try wrap("修改订阅源") { try db.writer.write { try $0.execute(sql: "UPDATE feeds SET always_full_text = 1") } }

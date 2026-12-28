@@ -332,6 +332,37 @@ public struct ArticleRepository: Sendable {
       arguments: [feedId, feedId, Self.podcastKeep])
   }
 
+  // MARK: - 存下的网页
+
+  public func find(feedId: Int64, guid: String) throws(VersoError) -> (id: Int64, title: String)? {
+    let row = try wrap("读取文章") {
+      try db.writer.read { try Row.fetchOne($0, sql: "SELECT id, title FROM articles WHERE feed_id = ? AND guid = ?", arguments: [feedId, guid]) }
+    }
+    return row.map { ($0["id"], $0["title"]) }
+  }
+
+  /// 正文就是全文，以后不再自动抓
+  public func insertPage(feedId: Int64, _ a: NewArticle, now: EpochMillis) throws(VersoError) -> Int64 {
+    try wrap("保存网页") {
+      try db.writer.write { db in
+        try db.execute(
+          sql: """
+            INSERT INTO articles (feed_id, guid, title, url, author, snippet, is_full_text, word_count, published_at, fetched_at, cover_url)
+            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+            """,
+          arguments: [feedId, a.guid, a.title, a.url, a.author, a.snippet, a.wordCount, a.publishedAt, now, a.coverUrl])
+        let id = db.lastInsertedRowID
+        try db.execute(sql: "INSERT OR REPLACE INTO article_bodies (article_id, content_html) VALUES (?, ?)", arguments: [id, a.contentHtml])
+        return id
+      }
+    }
+  }
+
+  /// 正文、译文、阅读位置跟着删（外键）；摘录留着
+  public func delete(_ id: Int64) throws(VersoError) {
+    try wrap("删除文章") { try db.writer.write { try $0.execute(sql: "DELETE FROM articles WHERE id = ?", arguments: [id]) } }
+  }
+
   // MARK: - 全文
 
   /// 刷新时自动抓全文：只换正文、词数、封面，不动翻译状态（与 refresh.ts 相同）

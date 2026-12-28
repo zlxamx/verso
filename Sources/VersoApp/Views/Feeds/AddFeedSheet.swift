@@ -9,6 +9,7 @@ struct AddFeedSheet: View {
   let folderService: any FolderService
   let folders: [Folder]
   let onAdded: (Feed) -> Void
+  let onSavePage: (String) async -> VersoError?
   let onShowExisting: (Int64) -> Void
 
   private enum Phase {
@@ -41,12 +42,14 @@ struct AddFeedSheet: View {
     folderService: any FolderService,
     folders: [Folder],
     onAdded: @escaping (Feed) -> Void,
+    onSavePage: @escaping (String) async -> VersoError?,
     onShowExisting: @escaping (Int64) -> Void
   ) {
     self.feeds = feeds
     self.folderService = folderService
     self.folders = folders
     self.onAdded = onAdded
+    self.onSavePage = onSavePage
     self.onShowExisting = onShowExisting
   }
 
@@ -188,6 +191,10 @@ struct AddFeedSheet: View {
           Text("请确认网址能在浏览器里打开，或者直接填 RSS 地址（通常以 /feed、/rss 或 .xml 结尾）。")
             .font(.caption)
             .foregroundStyle(.secondary)
+          Button(adding ? "正在存…" : "只存这一个网页") { Task { await savePage() } }
+            .buttonStyle(.verso(.secondary, size: .sm))
+            .disabled(adding)
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -443,6 +450,16 @@ struct AddFeedSheet: View {
       discoverError = error
       phase = .error
     }
+  }
+
+  /// 粘贴的是一篇文章，不是有订阅源的网站
+  private func savePage() async {
+    guard !adding else { return }
+    adding = true
+    addError = nil
+    let e = await onSavePage(trimmedURL)
+    adding = false
+    if let e { addError = e.message } else { dismiss() }
   }
 
   private func performAdd() async {

@@ -22,6 +22,7 @@ enum SmokeSearch {
     let word = await searching(app, long)
     await finding(app, long, word)
     await scopes(app, word)
+    if let url = ProcessInfo.processInfo.environment["VERSO_SMOKE_PAGE"] { await savingPage(app, url) }
     await inBook(app, book)
     app.updateSettings { $0.bookLayout = .scroll }
     try? await Task.sleep(for: .milliseconds(200))
@@ -142,6 +143,42 @@ enum SmokeSearch {
     try? await Task.sleep(for: .milliseconds(200))
     let after = await b.call("return VersoReader.anchorTopOf((VersoReader.anchor() || {}).id)") as? NSNumber
     Smoke.check(anchor == after, "查找条收起时正文不动")
+  }
+
+  // MARK: - 存网页
+
+  private static func savingPage(_ app: AppStore, _ url: String) async {
+    app.pasteboard = NSPasteboard(name: .init("verso-smoke"))
+    func paste(_ s: String) async {
+      app.pasteboard.clearContents()
+      app.pasteboard.setString(s, forType: .string)
+      window.makeFirstResponder(nil)
+      await press("v", 9, .command)
+    }
+    await paste("这不是网址")
+    Smoke.check(!app.savingPage && app.savedPages == nil, "剪贴板里不是网址：不管")
+    app.select(.starred)
+    await paste(url)
+    await Smoke.waitUntil { !app.savingPage && app.reader.article?.url == url && app.reader.loadingId == nil }
+    guard let a = app.reader.article, a.url == url, let feed = app.savedPages else { return Smoke.check(false, "⌘V 存下并打开：\(app.toast?.message ?? "-")") }
+    try? await Task.sleep(for: .seconds(2))
+    Smoke.check(app.selection == .feed(feed.id) && app.list.rows.first?.id == a.id, "⌘V 存下并打开「\(a.item.title)」\(a.author ?? "")")
+    let images = await app.reader.bridge.call("""
+      var all = Array.from(document.querySelectorAll('#verso-article img'))
+      all.forEach(i => { i.loading = 'eager' })
+      await new Promise(r => setTimeout(r, 2500))
+      return { n: all.length, ok: all.filter(i => i.naturalWidth > 1).length }
+      """) as? [String: Any]
+    Smoke.check(images?["n"] as? Int == images?["ok"] as? Int, "图片都显示：\(images ?? [:])")
+    await shot("6-page")
+    let n = app.list.rows.count
+    app.select(.all)
+    await paste(url)
+    await Smoke.waitUntil { !app.savingPage && app.selection == .feed(feed.id) && !app.list.loading }
+    Smoke.check(app.list.rows.count == n && app.reader.article?.id == a.id, "再存一次：打开原来那篇，不重复")
+    app.deletePage(a.id)
+    await Smoke.waitUntil { app.list.rows.isEmpty }
+    Smoke.check(app.list.rows.isEmpty && app.reader.article == nil, "删除后列表空了，正文关上")
   }
 
   // MARK: - 书

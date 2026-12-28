@@ -13,6 +13,7 @@
 | `make smoke-translate` | 用本地模拟 DeepSeek（`Scripts/mock-deepseek.py`，假 Key、不读钥匙串）跑流式翻译：首段时间与视口、中途停止后 DOM、模式切换锚点、切回直接显示；不过退出码 1 |
 | `make smoke-fulltext` | 翻译途中自动抓到全文时译文不错位、网页进程被杀后正文自动恢复（临时库 + 本地模拟网页，不联网） |
 | `make smoke-reading` | 文末上一篇 / 下一篇；阅读位置在切走、去笔记、进速览、杀网页进程、退出前都不丢，读完和手动标已读后清掉；缩略图开关（改 `.local/work.db`，不读钥匙串） |
+| `make smoke-search [PAGE=<网址>]` | 文章搜索、正文查找（文章和书，滚动和双页）、⌘V 存网页；改的是真实库的临时副本，默认不联网，带 `PAGE` 时存那个真实网页；截图在 `build/smoke-search/`（要录屏权限） |
 | `make smoke-focus` | 专注模式：平时 / 窄窗口 / 系统全屏 / 翻译途中进出时正在读的那段不动、不误存位置，工具栏、文末、自动取下一页、最后一篇（改 `.local/work.db`，本地模拟翻译，不读钥匙串；会短暂切到系统全屏） |
 | `make smoke-book` | 真的 WebKit 里核对书内图片通道、CSP、书内链接、章内定位、按章翻译 |
 | `make smoke-shelf` | 书架、侧栏、导入（EPUB / TXT / 重复 / 损坏）、首次打开、拖放、重启回到书架；截图在 `build/smoke-shelf/`（要录屏权限） |
@@ -57,6 +58,9 @@
 - **双页的尺寸**：网页宽 1000 起放两页，窄了是单页（仍翻页）；行距、边距都是 `layoutPages` 算好写进 `--pg-*`，CSS 里新加的块要占整数行（`--pg-line`），否则左右两页的行对不齐。
 - **双页的翻页**：按键在 `bookKey`，触控板和滚轮在 `ReaderWKWebView.onSwipe` → `PageSwipe`（网页拿不到手势阶段，分不出惯性）；换不换章由 `BookReaderStore` 收到 `pageEdge` 后定。
 - **书文件的备份**：只在 `BookBackup.swift`，`backups/books/<uid>/` 一本一份、不重复备份。库里没有的先做标记、过 7 天才删，不要改成马上清理：库被换成旧的或空的时会把备份清光。重新选文件按 sha256 核对，不能放宽（章的位置都按原文件记）。
+- **文章搜索**：`ListQuery.search`，在 `ArticleSearch` 里用 SQLite 函数 `verso_has` 只比看得见的文字，不建索引、不改表。新开数据库连接的地方要注册这个函数。搜索时列表里是搜到的文章，管整个范围的按钮（全部已读等）都不显示。
+- **正文查找**：在 `reader-bridge.js`「正文查找」，用 CSS 自定义高亮画，不改正文结构；会换掉正文节点的新操作要跟着调 `refindSoon`。大小写、弯引号的规则和 `ArticleSearch.bytes` 要一致。
+- **存下的网页**：存在 `feed_url = verso://saved` 的特殊源里，第一次存时才建；凡是遍历源去联网、导出、编辑的新代码都要排除它（`Feed.isSavedPages`）。抓取和解析在 `LivePageService` 和 `js/dom-worker/page.ts`（公众号单独处理）。只有用户自己粘贴的链接才用浏览器身份请求；遇到验证页就停下，不绕过。
 - **拖文件进窗口**：只能用 `BookDropArea` 这层 AppKit 视图接，WKWebView 会先截走文件，SwiftUI 的 `dropDestination` 收不到。
 - **阅读页里的点击**：会触发 App 动作的按钮用 `reader-bridge.js` 的 `onTap(node, …)` 登记，按节点本身认；不要按属性、class 或选择器判断，那些订阅源都能抄。这份脚本手机端也在用。
 - **API Key**：只在 `KeychainSecretStore` 和 `DeepSeekClient` 请求头里出现明文；日志过滤 `sk-`；**不要读 Electron 版存的 Key**，也不要打印 Key。

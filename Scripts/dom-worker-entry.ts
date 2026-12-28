@@ -5,6 +5,7 @@
 import { parseHTML } from 'linkedom'
 import { Readability } from '@mozilla/readability'
 import { restoreTranslation, segment } from '../js/dom-worker/segmenter'
+import { extractPage } from '../js/dom-worker/page'
 import { htmlToPlainText, pickFirstImageFromRoot, processArticleHtml } from '../js/dom-worker/html'
 
 function resolveAbsoluteUrl(raw: string | null | undefined, baseUrl: string | null | undefined): string | null {
@@ -116,6 +117,12 @@ const VersoDOM = {
   extractHtmlLinks(json: string): string {
     const { html, pageUrl } = JSON.parse(json) as { html: string; pageUrl: string }
     return JSON.stringify(extractHtmlLinks(html, pageUrl))
+  },
+
+  /** 存下单个网页：标题、作者、日期、正文（page.ts） */
+  extractPage(json: string): string {
+    const { html, url } = JSON.parse(json) as { html: string; url: string }
+    return JSON.stringify(extractPage(html, url))
   },
 
   /**
