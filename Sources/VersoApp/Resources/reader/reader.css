@@ -1919,7 +1919,7 @@ mark.verso-hl.verso-hl-pulse {
 
 /* 生僻字的小图多是白底黑字：融进有颜色的背景，深色时反过来 */
 /* 翻页的那一层隔开了页面底色，要给这一段自己的底色才混得进去 */
-.verso-book .verso-article [data-block-id]:has(img[data-verso-inline='2']) {
+.verso-book .verso-article [data-block-id]:not([data-verso-fill], [data-verso-fill] *):has(img[data-verso-inline='2']) {
   background: var(--color-bg);
 }
 

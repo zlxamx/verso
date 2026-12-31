@@ -46,11 +46,13 @@ struct NotesStoreTests {
   }
 
   @Test func undoDeleteRestoresAndReselects() async throws {
-    let (store, _, ids) = await makeStore()
+    let (store, svc, ids) = await makeStore()
+    _ = try await svc.updateExcerpt(ids[1], ExcerptPatch(style: .wave))
+    await store.reload()
     store.select(ids[1])
     await store.deleteExcerpt(try #require(store.selectedExcerpt))
     await store.undo()
-    #expect(store.excerpts.count == 3)
+    #expect(store.excerpts.count == 3 && store.selectedExcerpt?.style == .wave)
     #expect(store.selectedExcerpt?.anchor.quoteText == "bravo")
     #expect(store.pendingUndo == nil)
   }

@@ -380,6 +380,25 @@ struct BookStyleTests {
     #expect(!html(".all{background:#fee}", "<div class=\"all\">" + long + "</div>").contains("fill"))
   }
 
+  @Test("!important 盖过更具体的；inherit 不改字体；带空格的 rgb() 不影响边框")
+  func details() {
+    let out = html(
+      ".c{text-align:center ! important} div.q p{text-align:right} .k{font-family:KaiTi} .k span{font-family:inherit;font-weight:bold} .l{border-left:4px solid rgb(200, 0, 0)}",
+      filler + "<div class=\"q\"><p class=\"c\" style=\"text-align:left\">中</p></div><p class=\"k\">楷<span>体</span></p><p class=\"l\">线</p>")
+    #expect(out.contains("<p data-verso-align=\"center\">中"))
+    #expect(out.contains("<p data-verso-font=\"kai\">楷<span data-verso-bold=\"1\">体"))
+    #expect(out.contains("data-verso-border=\"l\" data-verso-thick=\"\" data-verso-line=\"c80000\">线"))
+  }
+
+  @Test("一条规则写上百万个选择器、一段写上万个 class，也很快打开")
+  func hostile() {
+    let start = ContinuousClock.now
+    let out = html(
+      String(repeating: "p,", count: 900_000) + "p{" + String(repeating: "color:red;", count: 5_000) + "}",
+      String(repeating: "<p>字</p>", count: 500) + "<p class=\"" + String(repeating: "a ", count: 20_000) + "\">完</p>")
+    #expect(out.contains("完") && ContinuousClock.now - start < .seconds(15))
+  }
+
   @Test("乱写的 CSS 不会出错，也不会把别的东西带进来")
   func broken() {
     let out = html("p{color:red;} } {{ .a{ text-align:center; } @media x { p { display:none } } p::before{content:'x'} .a", filler + "<p style=\"text-indent:expression(alert(1));font-size:9999em\">x</p>")

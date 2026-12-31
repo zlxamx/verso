@@ -86,6 +86,14 @@ struct DOMWorkerTests {
     #expect(ParaHash.of("") == "e3b0c44298fc1c14")
   }
 
+  @Test("书里藏起来的段落不翻译，切段和 hash 不变")
+  func hiddenParagraphs() async throws {
+    func html(_ attr: String) -> String { "<p>The first paragraph.</p><p\(attr)>A hidden paragraph.</p><div\(attr)><p>Inside a hidden box.</p></div>" }
+    let plain = try await sharedWorker.segment(html("")), hidden = try await sharedWorker.segment(html(" data-verso-hidden=\"\""))
+    #expect(plain.blocks.map(\.skipped) == [false, false, false] && hidden.blocks.map(\.skipped) == [false, true, true])
+    #expect(plain.blocks.map(\.hash) == hidden.blocks.map(\.hash))
+  }
+
   @Test("JS 异常包成 INTERNAL")
   func jsErrorIsInternal() async throws {
     let w = try DOMWorker(scriptSource: "globalThis.VersoDOM = { segment() { throw new Error('boom') } }")

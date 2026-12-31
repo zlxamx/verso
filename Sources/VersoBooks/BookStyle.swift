@@ -63,7 +63,7 @@ struct BookLook: Equatable, Sendable {
       default: break
       }
     case "text-indent": if let n = Self.em(v) { indent = n }
-    case "font-family": font = Self.font(v)
+    case "font-family": if v != "inherit" { font = Self.font(v) }
     case "font-size": if let n = Self.size(v, parentSize) { size = n }
     case "font-weight":
       if v == "bold" || v == "bolder" || (Int(v) ?? 0) >= 600 { bold = true } else if v == "normal" || v == "lighter" || Int(v) != nil { bold = false }
@@ -90,7 +90,7 @@ struct BookLook: Equatable, Sendable {
     let sides = ["top", "right", "bottom", "left"]
     let at = parts.first.flatMap(sides.firstIndex)
     let what = at == nil ? parts.first : parts.dropFirst().first
-    let words = v.split(separator: " ").map(String.init)
+    let words = v.replacing(/\s*,\s*/, with: ",").split(separator: " ").map(String.init)
     let styles: Set<String> = ["solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset"]
     func pixels(_ w: String) -> Double { w == "thick" ? 4 : Self.em(w).map { $0 * 16 } ?? 1 }
     for k in at.map({ [$0] }) ?? Array(0..<4) {
@@ -179,7 +179,7 @@ struct BookLook: Equatable, Sendable {
 }
 
 struct BookStyleSheet: Sendable {
-  struct Declaration: Sendable { var name: String; var value: String }
+  struct Declaration: Sendable { var name: String; var value: String; var important = false }
   fileprivate struct Compound: Sendable {
     var tag: String?
     var id: String?
@@ -199,7 +199,7 @@ struct BookStyleSheet: Sendable {
     init(_ t: MarkupToken) {
       tag = t.name
       id = t.attrs["id"]
-      classes = t.attrs["class"]?.split(whereSeparator: \.isWhitespace).map(String.init) ?? []
+      classes = t.attrs["class"]?.split(maxSplits: 16, whereSeparator: \.isWhitespace).prefix(16).map(String.init) ?? []
     }
   }
 
@@ -213,6 +213,8 @@ struct BookStyleSheet: Sendable {
   ]
   /// 一本书的 CSS 再多也只认这么多条
   private static let maxRules = 20_000
+  /// 同一个 class 或标签的规则、一条规则里的声明、一个元素用上的规则也有上限：书的内容不可信，免得打开时卡住
+  private static let maxPerKey = 500, maxDeclarations = 40, maxHits = 50
 
   init(_ sheets: [String]) { for s in sheets { add(s) } }
 
@@ -248,7 +250,7 @@ struct BookStyleSheet: Sendable {
         // @media、@font-face 这些整段跳过
         if !head.hasPrefix("@") {
           let list = Self.declarations(text(i + 1, max(i + 1, j - 1)))
-          if !list.isEmpty { for s in head.split(separator: ",") { add(rule: String(s), list) } }
+          if !list.isEmpty { for s in head.split(separator: ",") where rules.count < Self.maxRules { add(rule: String(s), list) } }
         }
         i = j
         start = j
@@ -259,14 +261,15 @@ struct BookStyleSheet: Sendable {
   }
 
   static func declarations(_ s: String) -> [Declaration] {
-    s.split(separator: ";").compactMap { part in
+    let all: [Declaration] = s.split(separator: ";").compactMap { part in
       let kv = part.split(separator: ":", maxSplits: 1)
       guard kv.count == 2 else { return nil }
       let name = kv[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       guard known.contains(name) || name.hasPrefix("border") else { return nil }
-      let value = kv[1].lowercased().replacing("!important", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      return Declaration(name: name, value: value)
+      let raw = kv[1].lowercased(), plain = raw.replacing(/!\s*important/, with: "")
+      return Declaration(name: name, value: plain.split(whereSeparator: \.isWhitespace).joined(separator: " "), important: plain != raw)
     }
+    return Array(all.suffix(maxDeclarations))
   }
 
   private mutating func add(rule text: String, _ d: [Declaration]) {
@@ -303,6 +306,7 @@ struct BookStyleSheet: Sendable {
     guard let last = selector.last, selector.count <= 8 else { return }
     let weight = selector.reduce(0) { $0 + ($1.id == nil ? 0 : 10_000) + $1.classes.count * 100 + ($1.tag == nil ? 0 : 1) }
     let key = last.classes.first.map { "." + $0 } ?? last.id.map { "#" + $0 } ?? last.tag ?? ""
+    guard byKey[key, default: []].count < Self.maxPerKey else { return }
     byKey[key, default: []].append(rules.count)
     rules.append(Rule(selector: selector, weight: weight, declarations: d))
   }
@@ -324,8 +328,12 @@ struct BookStyleSheet: Sendable {
       for r in byKey[k] ?? [] where Self.matches(rules[r].selector, path) { hits.append(r) }
     }
     hits.sort { (rules[$0].weight, $0) < (rules[$1].weight, $1) }
-    for r in hits { for d in rules[r].declarations { out.apply(d, parentSize: parent.size) } }
-    if let inline { for d in Self.declarations(inline) { out.apply(d, parentSize: parent.size) } }
+    let own = inline.map(Self.declarations) ?? []
+    // 写了 !important 的最后算
+    for important in [false, true] {
+      for r in hits.suffix(Self.maxHits) { for d in rules[r].declarations where d.important == important { out.apply(d, parentSize: parent.size) } }
+      for d in own where d.important == important { out.apply(d, parentSize: parent.size) }
+    }
     return out
   }
 

@@ -143,6 +143,14 @@ struct BookServiceTests {
     #expect(try await lib.books.chapter(o.chapters[2].id).showsTitle, "章名里带注释号，也认得出")
   }
 
+  @Test("开头是图：当作写着章名的题图；有图注、alt 是别的描述的是插图，照样写章名")
+  func leadingImages() {
+    func shows(_ img: String) -> Bool { !LiveBookService.showsTitle(img + "<p>正文。</p>", "第三章 灯塔") }
+    #expect(!shows("<p><img src=\"a.png\"></p>") && !shows("<img src=\"a.png\" alt=\"image001.jpg\">") && !shows("<img src=\"a.png\" alt=\"第三章 灯塔\">"))
+    #expect(shows("<img src=\"a.png\" alt=\"海边的一座旧房子\">") && shows("<img src=\"a.png\" alt=\"An old house by the sea\">"))
+    #expect(shows("<figure><img src=\"a.png\"><figcaption>旧房子</figcaption></figure>"))
+  }
+
   @Test("没关上的 embed 不吞掉后面的正文")
   func unclosedEmbed() {
     let m = BookMarkup(Data("<body><p>前</p><embed src=\"a.swf\"><p>后</p></body>".utf8))

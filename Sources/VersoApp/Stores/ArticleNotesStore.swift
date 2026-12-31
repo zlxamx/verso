@@ -229,7 +229,7 @@ final class ArticleNotesStore {
       app?.show(level == .immediate ? "已删除高亮" : "已删除摘录")
       return
     }
-    let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color)
+    let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color, style: e.style)
     app?.show("已删除高亮", action: "撤销", duration: .seconds(8)) { [weak self] in
       Task {
         if let restored = try? await service.createExcerpt(input), e.status == .archived {

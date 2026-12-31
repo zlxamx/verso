@@ -944,7 +944,7 @@ final class NotesStore {
     guard await perform({ (s: any NoteService) async throws(VersoError) in try await s.deleteExcerpt(e.id) }) else { return }
     if Self.deleteLevel(e) == .immediate, let source = e.source {
       let input = NewExcerpt(
-        source: source, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color, blockIndex: e.book?.blockIndex)
+        source: source, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: e.note, color: e.color, blockIndex: e.book?.blockIndex, style: e.style)
       offerUndo("已删除高亮") { [service] () async throws(VersoError) -> Int64? in
         guard let service else { return nil }
         let restored = try await service.createExcerpt(input)

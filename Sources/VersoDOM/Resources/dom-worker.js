@@ -22870,7 +22870,7 @@ ${indentedBody}
       t.el.setAttribute("data-block-id", id);
       const text = normalizeSpace(t.nodes.map((n) => n.textContent ?? "").join(" "));
       const { source, links } = t.skip ? { source: "", links: [] } : toSource(t.nodes, document);
-      const skipped = t.skip || shouldSkip(text);
+      const skipped = t.skip || shouldSkip(text) || !!t.el.closest("[data-verso-hidden]");
       blocks.push({ id, source, links, text, hash: hashOf(t.skip ? t.el.textContent ?? "" : source), kind: t.kind, skipped });
     });
     return { segmentedHtml: root.innerHTML, blocks };

@@ -1863,17 +1863,42 @@
   function selectedText() {
     var sel = window.getSelection ? window.getSelection() : null
     if (!sel || !sel.rangeCount || sel.isCollapsed) return ''
+    var range = sel.getRangeAt(0)
     var box = el('div')
-    box.appendChild(sel.getRangeAt(0).cloneContents())
-    var unseen = ['a[href*="?note"]', '.verso-hl-note', '[data-verso-hidden]', 'button']
+    box.appendChild(range.cloneContents())
+    var unseen = ['.verso-hl-note', '[data-verso-hidden]', 'button']
     if (currentMode === 'zh') unseen.push('[data-verso-orig]')
     if (currentMode === 'original') unseen.push('.verso-zh')
     box.querySelectorAll(unseen.join(', ')).forEach(function (n) { n.remove() })
+    box.querySelectorAll('a').forEach(function (n) { if (isNoteMark(n)) n.remove() })
+    // 代码：缩进和空行都留着
+    var code = function (n) {
+      n.querySelectorAll('br').forEach(function (b) { b.replaceWith('\n') })
+      n.querySelectorAll('div, p, li, tr').forEach(function (b) { if (!/\n$/.test(b.textContent)) b.append('\n') })
+      return n.textContent.replace(/^(?:[^\S\n]*\n)+|\s+$/g, '')
+    }
+    var at = range.commonAncestorContainer
+    if ((at.nodeType === 1 ? at : at.parentElement).closest('pre')) return code(box)
+    // 排好的几段先换成记号，最后放回去
+    var kept = []
+    var keep = function (n, text) { n.textContent = '\uE000' + (kept.push(text) - 1) + '\uE001' }
+    box.querySelectorAll('pre').forEach(function (n) { keep(n, code(n)) })
+    var walk = document.createTreeWalker(box, 4)
+    while (walk.nextNode()) walk.currentNode.nodeValue = walk.currentNode.nodeValue.replace(/[ \t\r\n\f]+/g, ' ')
     box.querySelectorAll('br, p, div, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, dt, dd, tr, pre').forEach(function (n) {
       n.before('\n')
       n.after('\n')
     })
-    return box.textContent.split('\n').map(function (t) { return t.trim() }).filter(Boolean).join('\n')
+    // 表格：一行一行，格子之间用制表符；格子里有好几段的是拿表格排版的，照平常的一段一行
+    ;[box].concat(Array.from(box.querySelectorAll('tr'))).forEach(function (row) {
+      var cells = Array.prototype.filter.call(row.children, function (n) { return n.tagName === 'TD' || n.tagName === 'TH' })
+      if (cells.length < 2) return
+      var lines = cells.map(function (n) { return n.textContent.split('\n').map(function (t) { return t.trim() }).filter(Boolean) })
+      if (lines.some(function (l) { return l.length > 2 || /\uE000/.test(l.join()) })) return cells.forEach(function (n) { n.after('\n') })
+      keep(row, lines.map(function (l) { return l.join(' ') }).join('\t'))
+    })
+    var text = box.textContent.split('\n').map(function (t) { return t.trim() }).filter(Boolean).join('\n')
+    return text.replace(/\uE000(\d+)\uE001/g, function (all, k) { return k in kept ? kept[k] : all })
   }
 
   function selectionBounds() {

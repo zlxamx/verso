@@ -126,6 +126,24 @@ describe.concurrent('双页版式', () => {
     expect(ctx.reader.selectedText()).toBe('')
   })
 
+  it('拷贝：代码留缩进和空行，表格用制表符，外链的字不丢', () => {
+    const ctx = setup()
+    const code = 'def f():\n    a = 1\n\n    return a\n'
+    const table = '<table><tbody><tr>\n  <th>姓名</th>\n  <th>年龄</th>\n</tr><tr><td><p>林舟</p></td><td></td><td>30</td></tr></tbody></table>'
+    ctx.load(1, { lang: 'zh', segmentedHtml: `<p data-block-id="b0">详见<a href="https://example.com/post?note=3">这篇\n说明</a>。</p><pre>${code}</pre>${table}` })
+    const copy = (node) => {
+      const r = ctx.document.createRange()
+      r.selectNodeContents(node)
+      ctx.window.getSelection().removeAllRanges()
+      ctx.window.getSelection().addRange(r)
+      return ctx.reader.selectedText()
+    }
+    const root = ctx.document.getElementById('verso-article')
+    expect(copy(root)).toBe('详见这篇 说明。\n' + code.trimEnd() + '\n姓名\t年龄\n林舟\t\t30')
+    expect(copy(root.querySelector('pre'))).toBe(code.trimEnd())
+    expect(copy(root.querySelector('tr'))).toBe('姓名\t年龄')
+  })
+
   it('窗口够宽是两页，每页是整数行；一页一页翻，到头才报', () => {
     const ctx = setup()
     ctx.load(40) // 120 行，每页 27 行 → 5 页

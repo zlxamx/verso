@@ -196,7 +196,7 @@ public actor LiveBookService: BookService {
     let m = BookMarkup(Data(html.utf8.prefix(20_000)))
     let want = key(title)
     // 开头就是图：多半是写着章名的题图，再画一个章名会单独占掉一页
-    if let i = m.tokens.firstIndex(where: { $0.name == "img" || $0.kind == .text && TextCount($0.text).chars > 0 }), m.tokens[i].name == "img", m.inlineImage(i) == 0 { return true }
+    if let i = m.tokens.firstIndex(where: { $0.name == "img" || $0.kind == .text && TextCount($0.text).chars > 0 }), m.tokens[i].name == "img", m.inlineImage(i) == 0, !isPicture(m, i, want, key) { return true }
     // 「一」「12」这样的章名，正文里碰巧就有：要单独占一段才算
     if want.count <= 2 { return !want.isEmpty && m.blocks.prefix(4).contains { key(m.text(m.element($0), limit: 20)) == want } }
     func head(_ m: BookMarkup) -> String { key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60)) }
@@ -204,6 +204,19 @@ public actor LiveBookService: BookService {
     // 正文里的章名带着注释号，目录里没有
     let plain = String(decoding: html.utf8.prefix(20_000), as: UTF8.self).replacing(/<a [^>]*\?note[^>]*>.*?<\/a>|<sup[^>]*>.*?<\/sup>/.dotMatchesNewlines(), with: "")
     return head(BookMarkup(Data(plain.utf8))).contains(want)
+  }
+
+  /// 开头的图认得出是插图，不是写着章名的题图：带图注，或 alt 是一句别的描述
+  private static func isPicture(_ m: BookMarkup, _ at: Int, _ title: String, _ key: (String) -> String) -> Bool {
+    if let f = m.tokens[..<at].lastIndex(where: { $0.kind == .open && $0.name == "figure" }) {
+      let r = m.element(f)
+      if r.contains(at), m.tokens[r].contains(where: { $0.name == "figcaption" }) { return true }
+    }
+    let alt = m.tokens[at].attrs["alt"] ?? "", k = key(alt)
+    // 「image001」「cover.jpg」这样的不算描述
+    let words = alt.split(whereSeparator: \.isWhitespace).count
+    guard k.count > 4, words >= 3 || k.unicodeScalars.contains(where: { $0.value > 0x2E80 }) else { return false }
+    return !k.contains(title) && !title.contains(k)
   }
 
   public func resolve(_ link: BookLink, in bookId: Int64) throws(VersoError) -> BookLinkTarget? {
