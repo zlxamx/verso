@@ -29,12 +29,20 @@ struct SelectionBar: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      if let marked { MarkLooks(excerpt: marked, pick: actions.restyle) }
+      if let marked { MarkLooks(excerpt: marked, pick: actions.restyle).frame(width: width) }
       strip
     }
     .fixedSize()
     .accessibilityElement(children: .contain)
     .accessibilityLabel(marked == nil ? "选中的文字" : "划线")
+  }
+
+  private var showsLookUp: Bool { text.count <= 24 }
+  /// 上下两排一样宽：按钮少的时候也不窄过样式那一排
+  private var width: CGFloat {
+    var n: CGFloat = showsLookUp ? 5 : 4
+    if #available(macOS 14.4, *) { n += 1 }
+    return max(250, n * 46 + 8)
   }
 
   private var strip: some View {
@@ -43,7 +51,7 @@ struct SelectionBar: View {
       SelectionBarButton(title: marked == nil ? "划线" : "取消划线", symbol: marked == nil ? "highlighter" : "strikethrough", action: actions.mark)
       SelectionBarButton(title: "写想法", symbol: "square.and.pencil", active: thoughtOpen, action: actions.thought)
       // 词典只查得了词
-      if text.count <= 24 { SelectionBarButton(title: "查询", symbol: "magnifyingglass") { actions.lookUp(text) } }
+      if showsLookUp { SelectionBarButton(title: "查询", symbol: "magnifyingglass") { actions.lookUp(text) } }
       if #available(macOS 14.4, *) {
         SelectionBarButton(title: "翻译", symbol: "character.bubble", active: translating) { translating = true }
           .translationPresentation(isPresented: $translating, text: text)
@@ -51,6 +59,7 @@ struct SelectionBar: View {
       SelectionBarButton(title: "分享", symbol: "square.and.arrow.up", action: actions.share)
     }
     .padding(4)
+    .frame(width: width)
     .background(SelectionBar.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(alignment: arrow?.up == false ? .bottomLeading : .topLeading) {
       // 在文字下方又有样式那一排时，尖会戳到它，不画
@@ -85,12 +94,12 @@ private struct MarkLooks: View {
         .accessibilityLabel(st.name)
         .accessibilityAddTraits(excerpt.style == st ? .isSelected : [])
       }
+      Spacer(minLength: 0)
       HStack(spacing: 0) {
         ForEach(HighlightColor.allCases, id: \.self) { c in SelectionColorDot(color: c, selected: c == excerpt.color) { pick(ExcerptPatch(color: c)) } }
       }
       .padding(.horizontal, 5)
       .background(SelectionBar.background, in: Capsule())
-      .padding(.leading, 6)
     }
     .shadow(color: .black.opacity(0.2), radius: 10, y: 3)
   }
@@ -207,7 +216,8 @@ private struct SelectionBarButton: View {
         Text(title).font(.system(size: 10)).lineLimit(1)
       }
       .foregroundStyle(.white)
-      .frame(width: 46, height: 40)
+      .frame(maxWidth: .infinity)
+      .frame(height: 40)
       .background(.white.opacity(active ? 0.18 : hovered ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
       .contentShape(Rectangle())
     }
