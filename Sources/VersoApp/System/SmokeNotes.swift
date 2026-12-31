@@ -76,19 +76,23 @@ enum SmokeNotes {
     let clicked = await bridge.call(
       "var m = document.querySelector('mark.verso-hl[data-excerpt-id=\"\(e1.id)\"]'); if (!m || m.closest('a')) return false; m.click(); return true")
     if (clicked as? Bool) != true { return fail("第一条高亮不在页面上或在链接里") }
-    await Smoke.waitUntil { rn.highlight?.id == e1.id }
-    if rn.highlight?.id != e1.id {
-      return fail("点高亮没有打开面板（clicked \(String(describing: app.reader.clickedHighlight))，panel \(String(describing: rn.highlight?.id))）")
-    }
-    await rn.setHighlightColor(.green)
-    rn.closeHighlightPanel()
+    // 没写想法的：出操作条，换成绿色横线
+    await Smoke.waitUntil { rn.marked?.excerpt.id == e1.id }
+    if rn.marked?.excerpt.id != e1.id { return fail("点高亮没有出操作条") }
+    let used = (MarkedHighlight.lastColor, MarkedHighlight.lastStyle)
+    await rn.restyleMarked(ExcerptPatch(color: .green))
+    await rn.restyleMarked(ExcerptPatch(style: .line))
+    (MarkedHighlight.lastColor, MarkedHighlight.lastStyle) = used
+    if rn.marked?.excerpt.style != .line { return fail("换样式后操作条没留着") }
+    try? await Task.sleep(for: .milliseconds(500))
+    rn.dismissForOutsideAction()
     app.list.select(nil)
     app.list.select(articleId)
     await Smoke.waitUntil { app.reader.article?.id == articleId && app.reader.loadingId == nil }
     try? await Task.sleep(for: .milliseconds(400))
-    let green = await count(bridge, "mark.verso-hl-green[data-excerpt-id=\"\(e1.id)\"]")
-    if green == 0 { return fail("换色后重开文章颜色没保持") }
-    pass("高亮面板：换成绿色，重开文章后仍是绿色")
+    let green = await count(bridge, "mark.verso-hl-green.verso-hl-line[data-excerpt-id=\"\(e1.id)\"]")
+    if green == 0 { return fail("换样子后重开文章没保持") }
+    pass("点高亮出操作条：换成绿色横线，重开文章后还是")
 
     await notesPage(app, svc: svc, e1: e1, cardId: card.id)
     // N6-02 / N6-03：升级为卡片 = 搬家、右键菜单（SmokeMenus）

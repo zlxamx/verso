@@ -30,6 +30,27 @@ struct ReaderNotesOverlay: View {
             .opacity(selectionSize == .zero ? 0 : 1)
             .onDisappear { monitor.selectionFrame = .null }
         }
+        if let m = rn.marked {
+          let spot = SelectionPlace(m.area, size: selectionSize, in: geo.size)
+          SelectionBar(
+            text: m.excerpt.pickedText, marked: m.excerpt, arrow: spot.arrow,
+            actions: .init(
+              copy: { rn.copyMarked() },
+              mark: { Task { await rn.deleteMarked() } },
+              restyle: { p in Task { await rn.restyleMarked(p) } },
+              thought: rn.thoughtOnMarked,
+              lookUp: { app.reader.bridge.lookUp($0, at: m.area) },
+              share: rn.shareMarked))
+            .panelKeys { key in
+              guard key == .escape else { return false }
+              rn.marked = nil
+              return true
+            }
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { selectionSize = $0 }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.markedFrame = $0 }
+            .offset(spot.offset)
+            .onDisappear { monitor.markedFrame = .null }
+        }
         if rn.highlight != nil, let r = rn.highlightRect {
           HighlightPanel(app: app)
             .fixedSize()
@@ -85,8 +106,9 @@ private struct SelectionPopover: View {
       SelectionBar(
         text: selection.pickedText, thoughtOpen: rn.panel == .thought, arrow: rn.panel == .thought ? nil : arrow,
         actions: .init(
-          color: { c in Task { await rn.highlightSelection(color: c) } },
           copy: { Task { await rn.copySelection() } },
+          mark: { Task { await rn.markSelection() } },
+          restyle: { _ in },
           thought: { rn.open(.thought) },
           lookUp: { app.reader.bridge.lookUp($0, at: selection.area) },
           share: rn.shareSelection))
@@ -127,6 +149,7 @@ private struct HighlightMain: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         ColorSwatches(current: excerpt.color, size: 22) { c in Task { await rn.setHighlightColor(c) } }
+        HighlightStylePicker(excerpt: excerpt) { st in Task { await rn.setHighlightStyle(st) } }
         Spacer()
         Button { Task { await rn.deleteHighlight() } } label: {
           Image(systemName: "trash").font(.system(size: 13)).frame(width: 28, height: 28).contentShape(Rectangle())
@@ -172,6 +195,7 @@ final class OutsideEventMonitor {
   private nonisolated(unsafe) var token: Any?
   var selectionFrame = CGRect.null
   var panelFrame = CGRect.null
+  var markedFrame = CGRect.null
   /// 浮层容器（= 正文栏里 WebView 的区域），smoke 用它核对坐标换算
   var containerFrame = CGRect.null
 
@@ -201,7 +225,7 @@ final class OutsideEventMonitor {
 
   func isOnOverlay(_ p: CGPoint, in win: NSWindow) -> Bool {
     let q = Self.topLeft(p, in: win)
-    return selectionFrame.contains(q) || panelFrame.contains(q)
+    return selectionFrame.contains(q) || panelFrame.contains(q) || markedFrame.contains(q)
   }
 
   func stop() {

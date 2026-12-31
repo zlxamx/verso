@@ -2,7 +2,7 @@
 // MigrationTests 会把这两版和历史基准逐字节比对。v3 起只新增表、列、索引（Electron 版看到更高的 user_version 会跳过迁移）。
 
 enum Migrations {
-  static let all: [String] = [v1, v2, v3, v4, v5, v6, v7, v8]
+  static let all: [String] = [v1, v2, v3, v4, v5, v6, v7, v8, v9]
 
   static let v1 = #"""
 
@@ -291,5 +291,10 @@ enum Migrations {
   CREATE INDEX idx_book_excerpts_book ON book_excerpts (book_id);
   CREATE INDEX idx_book_excerpts_uid ON book_excerpts (book_uid);
   CREATE INDEX idx_book_excerpts_chapter ON book_excerpts (chapter_id);
+"""#
+
+  /// v9：划线的样子（fill 涂色 | line 横线 | wave 波浪线）。以前的都是涂色
+  static let v9 = #"""
+  ALTER TABLE excerpts ADD COLUMN mark_style TEXT NOT NULL DEFAULT 'fill';
 """#
 }

@@ -96,6 +96,25 @@ function setup({ width = 1440, height = 848, paged = true } = {}) {
 const zh = (t) => ({ status: 'done', html: t, text: t })
 
 describe.concurrent('双页版式', () => {
+  it('按着鼠标拖选、停顿时不报选区，松开才报', async () => {
+    const ctx = setup()
+    ctx.load(3)
+    const fire = (type) => ctx.document.body.dispatchEvent(new ctx.window.MouseEvent(type, { bubbles: true, button: 0 }))
+    fire('mousedown')
+    // jsdom 的 Range 没有矩形：放在左页里
+    const box = { left: ctx.v('left') + 10, right: ctx.v('left') + 90, top: 100, bottom: 120, width: 80, height: 20 }
+    ctx.window.Range.prototype.getClientRects = () => [box]
+    ctx.window.Range.prototype.getBoundingClientRect = () => box
+    const r = ctx.document.createRange()
+    r.selectNodeContents(ctx.el('b1'))
+    ctx.window.getSelection().addRange(r)
+    await wait(300)
+    expect(ctx.of('selectionChanged')).toEqual([])
+    fire('mouseup')
+    await wait(300)
+    expect(ctx.of('selectionChanged').length).toBe(1)
+  })
+
   it('拷贝：一段一行，不带注释号', () => {
     const ctx = setup()
     ctx.load(2, { lang: 'zh', segmentedHtml: '<p data-block-id="b0">大干<a href="https://verso-book.invalid/2?note#n1"><sup>1</sup></a>，退潮。</p><p data-block-id="b1">第二<b>段</b></p>' })

@@ -75,7 +75,10 @@ final class ReaderNotesStore {
     self.service = service
   }
 
-  var hasOverlay: Bool { selection != nil || highlight != nil }
+  /// 刚划的线：操作条原地换成一排颜色；nil = 不显示
+  var marked: MarkedHighlight?
+
+  var hasOverlay: Bool { selection != nil || highlight != nil || marked != nil }
 
   var hasPendingSaves: Bool { noteSaver.isBusy }
 
@@ -99,6 +102,7 @@ final class ReaderNotesStore {
 
   func selectionChanged(_ sel: ReaderBridge.Selection, articleId: Int64?) {
     guard let articleId else { return }
+    marked = nil
     closeHighlightPanel()
     let newKey = Self.draftKey(sel, articleId: articleId)
     if newKey == key {
@@ -130,6 +134,7 @@ final class ReaderNotesStore {
   }
 
   func dismissSelection() {
+    marked = nil
     stashDraft()
     selection = nil
     panel = .none
@@ -180,12 +185,53 @@ final class ReaderNotesStore {
     return NewExcerpt(articleId: articleId, anchor: anchor, quoteTranslated: translated, note: note, color: .default)
   }
 
-  /// 点颜色：一次完成
-  func highlightSelection(color: HighlightColor = .default) async {
-    guard var input = newExcerpt() else { return }
+  /// 「划线」：照上次的样子存下，操作条留着、多出样式和颜色
+  func markSelection() async {
+    guard let area = selection?.area else { return }
+    let e = await highlightSelection(color: MarkedHighlight.lastColor, style: MarkedHighlight.lastStyle)
+    if let e, selection == nil { marked = MarkedHighlight(excerpt: e, area: area) }
+  }
+
+  func restyleMarked(_ p: ExcerptPatch) async {
+    guard let id = marked?.excerpt.id else { return }
+    guard await mutate({ s throws(VersoError) in _ = try await s.updateExcerpt(id, p) }), marked?.excerpt.id == id else { return }
+    marked?.apply(p)
+  }
+
+  func deleteMarked() async {
+    guard let e = marked?.excerpt else { return }
+    marked = nil
+    await deleteExcerpt(e, confirmed: false)
+  }
+
+  func copyMarked() {
+    guard let e = marked?.excerpt else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(e.pickedText, forType: .string)
+    marked = nil
+    app?.show("已拷贝")
+  }
+
+  /// 写想法：打开这条划线的面板，光标放进想法框
+  func thoughtOnMarked() {
+    guard let m = marked else { return }
+    highlightClicked(m.excerpt.id, rect: m.rect, focusNote: true)
+  }
+
+  func shareMarked() {
+    guard let e = marked?.excerpt else { return }
+    marked = nil
+    app?.share.present(.excerpt(e, thought: e.note))
+  }
+
+  @discardableResult
+  func highlightSelection(color: HighlightColor = .default, style: HighlightStyle = .default) async -> Excerpt? {
+    guard var input = newExcerpt() else { return nil }
     input.color = color
-    await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
+    input.style = style
+    let e = await save(input)
     if selection == nil { app?.hintOriginalKept(input) }
+    return e
   }
 
   func copySelection() async {
@@ -211,20 +257,23 @@ final class ReaderNotesStore {
   func saveThought() async {
     let note = thought.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !note.isEmpty, let input = newExcerpt(note: note) else { return }
-    await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
+    await save(input)
     if selection == nil { app?.hintOriginalKept(input) }
   }
 
   /// 保存成功后：清掉草稿、浮层和网页里的选区，重画高亮
-  private func save(_ op: (any NoteService) async throws(VersoError) -> Void) async {
-    guard let service, !saving else { return }
+  @discardableResult
+  private func save(_ input: NewExcerpt) async -> Excerpt? {
+    guard let service, !saving else { return nil }
     saving = true
     defer { saving = false }
     do throws(VersoError) {
-      try await op(service)
+      let e = try await service.createExcerpt(input)
       finishSelection()
+      return e
     } catch {
       app?.show(error.message)
+      return nil
     }
   }
 
@@ -240,7 +289,22 @@ final class ReaderNotesStore {
 
   // MARK: - 高亮面板（点已有高亮）
 
-  /// 点已有高亮：打开高亮面板。focusNote：右键菜单「记想法…」把焦点放进想法框
+  /// 点了正文里的一条高亮：没写想法的出操作条（换样子、取消划线），写了的打开面板直接改
+  func highlightTapped(_ excerptId: Int64, rect: ReaderBridge.Rect, bounds: ReaderBridge.Rect?) {
+    guard highlight?.id != excerptId else { return highlightClicked(excerptId, rect: rect) }
+    dismissForOutsideAction()
+    clickSeq += 1
+    let seq = clickSeq
+    let articleId = app?.reader.article?.id
+    Task {
+      if let app { await app.settleThoughtSaves() } else { await noteSaver.flush() }
+      guard let e = try? await service?.excerpt(excerptId), seq == clickSeq, app?.reader.article?.id == articleId, selection == nil else { return }
+      guard e.note.isEmpty else { return highlightClicked(excerptId, rect: rect) }
+      marked = MarkedHighlight(excerpt: e, area: (bounds ?? rect).cgRect)
+    }
+  }
+
+  /// 打开高亮面板。focusNote：右键菜单「记想法…」把焦点放进想法框
   func highlightClicked(_ excerptId: Int64, rect: ReaderBridge.Rect, focusNote: Bool = false) {
     dismissSelection()
     clickSeq += 1
@@ -352,6 +416,11 @@ final class ReaderNotesStore {
     if let e = try? await service.excerpt(id), highlight?.id == id { highlight = e }
   }
 
+  func setHighlightStyle(_ st: HighlightStyle) async {
+    guard let e = highlight, e.style != st else { return }
+    await mutate { s throws(VersoError) in _ = try await s.updateExcerpt(e.id, ExcerptPatch(style: st)) }
+  }
+
   func setHighlightColor(_ c: HighlightColor) async {
     guard let e = highlight, e.color != c else { return }
     await mutate { s throws(VersoError) in _ = try await s.updateExcerpt(e.id, ExcerptPatch(color: c)) }
@@ -422,7 +491,7 @@ final class ReaderNotesStore {
       app?.show(level == .immediate ? "已删除高亮" : "已删除摘录")
       return
     }
-    let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color)
+    let input = NewExcerpt(articleId: articleId, anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color, style: e.style)
     app?.show("已删除高亮", action: "撤销", duration: .seconds(8)) { [weak self] in
       Task {
         if let restored = try? await service.createExcerpt(input), e.status == .archived {

@@ -25,6 +25,27 @@ struct BookNotesOverlay: View {
             .opacity(selectionSize == .zero ? 0 : 1)
             .onDisappear { monitor.selectionFrame = .null }
         }
+        if let m = notes.marked {
+          let spot = SelectionPlace(m.area, size: selectionSize, in: geo.size)
+          SelectionBar(
+            text: m.excerpt.pickedText, marked: m.excerpt, arrow: spot.arrow,
+            actions: .init(
+              copy: { notes.copyMarked() },
+              mark: { Task { await notes.deleteMarked() } },
+              restyle: { p in Task { await notes.restyleMarked(p) } },
+              thought: notes.thoughtOnMarked,
+              lookUp: { notes.book?.bridge?.lookUp($0, at: m.area) },
+              share: notes.shareMarked))
+            .panelKeys { key in
+              guard key == .escape else { return false }
+              notes.marked = nil
+              return true
+            }
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { selectionSize = $0 }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.markedFrame = $0 }
+            .offset(spot.offset)
+            .onDisappear { monitor.markedFrame = .null }
+        }
         if let e = notes.panel.excerpt, let r = notes.panelRect {
           BookHighlightPanel(notes: notes, excerpt: e, width: notes.panelMargin.map { $0.width } ?? 292)
             .fixedSize()
@@ -65,8 +86,9 @@ private struct BookSelectionPopover: View {
       SelectionBar(
         text: selection.pickedText, thoughtOpen: notes.thoughtOpen, arrow: notes.thoughtOpen ? nil : arrow,
         actions: .init(
-          color: { c in Task { await notes.saveSelection(withThought: false, color: c) } },
           copy: { Task { await notes.copySelection() } },
+          mark: { Task { await notes.markSelection() } },
+          restyle: { _ in },
           thought: notes.toggleThought,
           lookUp: { notes.book?.bridge?.lookUp($0, at: selection.area) },
           share: notes.shareSelection))
@@ -101,6 +123,7 @@ private struct BookHighlightPanel: View {
         focus: $focused)
       HStack {
         ColorSwatches(current: excerpt.color, size: 20) { c in Task { await notes.setColor(excerpt, c) } }
+        HighlightStylePicker(excerpt: excerpt) { st in Task { await notes.restyle(excerpt.id, ExcerptPatch(style: st)) } }
         Spacer()
         VersoIconButton(systemImage: "square.and.arrow.up", helpText: "分享为图片", iconSize: 13) { notes.sharePanel() }
       }

@@ -1885,6 +1885,8 @@
     clearTimeout(selTimer)
     selTimer = 0
     if (selScrolling) return
+    // 还按着鼠标拖选：等松手再报，操作条不挡着正在选的字
+    if (mouseHeld) return
     var p = null
     try {
       p = selectionPayload()
@@ -1990,6 +1992,7 @@
   function makeMark(it) {
     var mk = document.createElement('mark')
     mk.className = 'verso-hl verso-hl-' + (HL_COLORS[it.color] ? it.color : 'yellow')
+    if (it.style === 'line' || it.style === 'wave') mk.className += ' verso-hl-' + it.style
     // 译文侧的高亮（N3-02）：原文显示时不上色、不可点（CSS），摘录只有译文时（solo）照常显示
     if (it.zhSide) mk.className += ' verso-hl-zh' + (it.zhSolo ? ' verso-hl-solo' : '')
     mk.setAttribute('data-excerpt-id', String(it.excerptId))
@@ -2847,7 +2850,14 @@
   /** 旁白、查找会自己把后面的页滚出来（page 是 overflow: hidden，脚本和系统仍能滚）：换成翻到那一页。拖选时不跟 */
   var mouseHeld = false
   document.addEventListener('mousedown', function (e) { mouseHeld = e.button === 0 }, true)
-  document.addEventListener('mouseup', function () { mouseHeld = false }, true)
+  function mouseReleased() {
+    if (!mouseHeld) return
+    mouseHeld = false
+    onSelectionChange()
+  }
+  document.addEventListener('mouseup', mouseReleased, true)
+  // 拖着选中的文字放到别处：没有 mouseup
+  document.addEventListener('dragend', mouseReleased, true)
   function followReveal() {
     var dx = page.scrollLeft
     if (!dx && !page.scrollTop) return

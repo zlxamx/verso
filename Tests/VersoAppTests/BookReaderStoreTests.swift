@@ -610,6 +610,28 @@ struct BookReaderStoreTests {
     #expect(e.id == 0 && e.book?.uid == r.book?.uid && e.book?.chapterId == 1 && thought.isEmpty && r.notes.selection == nil)
     #expect(await notes.excerptsById.count == 2, "分享不存成高亮")
     app.share.dismiss()
+    // 划线：照上次的样子存，操作条留着；改样子马上生效、记住；取消划线；点别处收起
+    let used = (MarkedHighlight.lastColor, MarkedHighlight.lastStyle)
+    defer { (MarkedHighlight.lastColor, MarkedHighlight.lastStyle) = used }
+    (MarkedHighlight.lastColor, MarkedHighlight.lastStyle) = (.green, .line)
+    select(r)
+    let area = r.notes.selection?.area
+    await r.notes.markSelection()
+    let mark = try #require(r.notes.marked)
+    #expect(mark.excerpt.color == .green && mark.excerpt.style == .line && mark.area == area && r.notes.selection == nil && r.notes.hasOverlay)
+    await r.notes.restyleMarked(ExcerptPatch(color: .pink))
+    await r.notes.restyleMarked(ExcerptPatch(style: .wave))
+    #expect(r.notes.marked?.excerpt.color == .pink && r.notes.marked?.excerpt.style == .wave)
+    #expect(MarkedHighlight.lastColor == .pink && MarkedHighlight.lastStyle == .wave)
+    let stored = await notes.excerptsById[mark.excerpt.id]
+    #expect(stored?.color == .pink && stored?.style == .wave)
+    await r.notes.deleteMarked()
+    #expect(r.notes.marked == nil)
+    #expect(await notes.excerptsById[mark.excerpt.id] == nil)
+    select(r)
+    await r.notes.markSelection()
+    r.notes.dismissForOutsideAction()
+    #expect(!r.notes.hasOverlay)
   }
 
   @Test func saysTheOriginalIsKeptThreeTimes() async throws {

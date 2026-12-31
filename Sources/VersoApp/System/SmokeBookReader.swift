@@ -314,8 +314,19 @@ enum SmokeBookReader {
     await js(app, "getSelection().removeAllRanges()")
     try? await Task.sleep(for: .milliseconds(300))
     await js(app, "document.querySelector('mark.verso-hl').click()")
+    await Smoke.waitUntil { r.notes.marked != nil }
+    Smoke.check(r.notes.marked?.excerpt.id == list.first?.id && r.notes.panel.excerpt == nil, "点没写想法的高亮：出操作条")
+    let used = (MarkedHighlight.lastColor, MarkedHighlight.lastStyle)
+    await r.notes.restyleMarked(ExcerptPatch(style: .wave))
+    (MarkedHighlight.lastColor, MarkedHighlight.lastStyle) = used
+    try? await Task.sleep(for: .milliseconds(300))
+    let waves = (await js(app, "return document.querySelectorAll('mark.verso-hl-wave').length") as? NSNumber)?.intValue ?? 0
+    Smoke.check(waves > 0 && r.notes.marked?.excerpt.style == .wave, "换成波浪线：画出来了，操作条还在")
+    await snap(app, "marked")
+    r.notes.dismissForOutsideAction()
+    _ = await js(app, "Array.from(document.querySelectorAll('mark.verso-hl')).find(function (m) { return m.getAttribute('data-excerpt-id') === id && !m.closest('a') }).click()", ["id": "\(list[1].id)"])
     await Smoke.waitUntil { r.notes.panel.excerpt != nil }
-    Smoke.check(r.notes.panel.excerpt?.id == list.first?.id, "点高亮打开面板")
+    Smoke.check(r.notes.panel.excerpt?.id == list.last?.id && r.notes.marked == nil, "点写了想法的高亮：打开面板")
     r.notes.closePanel()
     // 从别的章，由抽屉（全书）跳回这条
     r.step(1)

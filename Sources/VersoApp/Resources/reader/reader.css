@@ -1218,10 +1218,24 @@ mark.verso-hl-pink {
   --hl-dot: var(--hl-pink-dot);
 }
 
+/* 横线、波浪线 */
+mark.verso-hl:is(.verso-hl-line, .verso-hl-wave) {
+  background: transparent;
+  text-decoration: underline 2px var(--hl-dot);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.24em;
+}
+
+mark.verso-hl.verso-hl-wave {
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+}
+
 /* 译文侧的高亮（N3-02）：原文显示时（对照模式）只作对照——不上色、不可点、不显示想法圆点；
    只看译文模式、或摘录只划在译文上（solo）时照常显示 */
 .verso-article:not(.verso-only-zh) mark.verso-hl-zh:not(.verso-hl-solo) {
   background: transparent;
+  text-decoration: none;
   cursor: inherit;
   pointer-events: none;
 }

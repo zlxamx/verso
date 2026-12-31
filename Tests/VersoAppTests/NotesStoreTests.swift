@@ -256,9 +256,9 @@ struct NotesStoreTests {
   @Test func selectionBarPlacement() {
     let box = CGSize(width: 800, height: 600), size = CGSize(width: 316, height: 100)
     let below = SelectionPlace(CGRect(x: 300, y: 100, width: 100, height: 60), size: size, in: box)
-    #expect(below.offset == CGSize(width: 192, height: 172) && below.arrow == .init(x: 158, up: true), "先放整段选区的下方，居中")
+    #expect(below.offset == CGSize(width: 192, height: 172) && below.arrow == .init(x: 158, up: true), "上面放不下，到整段选区的下方，居中")
     let above = SelectionPlace(CGRect(x: 760, y: 520, width: 20, height: 20), size: size, in: box)
-    #expect(above.offset == CGSize(width: 472, height: 408) && above.arrow == .init(x: 296, up: false), "放不下到上方，不出窗口")
+    #expect(above.offset == CGSize(width: 472, height: 408) && above.arrow == .init(x: 296, up: false), "先放上方，不出窗口")
     let full = SelectionPlace(CGRect(x: 100, y: 40, width: 600, height: 540), size: size, in: box)
     #expect(full.offset.height == 488 && full.arrow == nil, "选了大半屏：停在底部")
   }

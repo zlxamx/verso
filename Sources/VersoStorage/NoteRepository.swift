@@ -11,7 +11,7 @@ enum NoteRepository {
   static let excerptColumns = """
     e.id, e.article_id, e.source_title, e.source_url, e.feed_title, e.quote_text, e.quote_translated, e.note, e.color, e.status,
     e.prefix_text, e.suffix_text, e.start_block_hash, e.start_offset, e.end_block_hash, e.end_offset, e.created_at, e.updated_at,
-    e.quote_side, be.excerpt_id AS be_id, be.book_id AS be_book_id, be.chapter_id AS be_chapter_id, be.book_uid AS be_uid,
+    e.quote_side, e.mark_style, be.excerpt_id AS be_id, be.book_id AS be_book_id, be.chapter_id AS be_chapter_id, be.book_uid AS be_uid,
     be.book_title AS be_title, be.book_author AS be_author, be.chapter_title AS be_chapter_title, be.chapter_index AS be_chapter_index,
     be.block_index AS be_block_index
     """
@@ -52,13 +52,13 @@ enum NoteRepository {
     try db.execute(
       sql: """
         INSERT INTO excerpts (article_id, source_title, source_url, feed_title, quote_text, quote_translated, note, color, status,
-          prefix_text, suffix_text, start_block_hash, start_offset, end_block_hash, end_offset, created_at, updated_at, quote_side)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          prefix_text, suffix_text, start_block_hash, start_offset, end_block_hash, end_offset, created_at, updated_at, quote_side, mark_style)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
       arguments: [
         input.articleId, src.title, src.url, src.feedTitle,
         quote, translated, input.note, input.color.rawValue,
-        a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now, side.rawValue
+        a.prefixText, a.suffixText, a.startBlockHash, a.startOffset, a.endBlockHash, a.endOffset, now, now, side.rawValue, input.style.rawValue
       ])
     let id = db.lastInsertedRowID
     if let book = src.book {
@@ -101,7 +101,8 @@ enum NoteRepository {
           side: QuoteSide(rawValue: r["quote_side"]) ?? .original),
         quoteTranslated: r["quote_translated"], note: r["note"],
         color: HighlightColor(rawValue: r["color"]) ?? .default, status: ExcerptStatus(rawValue: r["status"]) ?? .inbox,
-        createdAt: r["created_at"], updatedAt: r["updated_at"], cards: refs[id] ?? [], book: book(r))
+        createdAt: r["created_at"], updatedAt: r["updated_at"], cards: refs[id] ?? [], book: book(r),
+        style: HighlightStyle(rawValue: r["mark_style"]) ?? .default)
     }
   }
 
@@ -131,6 +132,7 @@ enum NoteRepository {
     try requireExcerpt(db, id)
     if let note = patch.note { try db.execute(sql: "UPDATE excerpts SET note = ? WHERE id = ?", arguments: [note, id]) }
     if let color = patch.color { try db.execute(sql: "UPDATE excerpts SET color = ? WHERE id = ?", arguments: [color.rawValue, id]) }
+    if let style = patch.style { try db.execute(sql: "UPDATE excerpts SET mark_style = ? WHERE id = ?", arguments: [style.rawValue, id]) }
     if let status = patch.status { try db.execute(sql: "UPDATE excerpts SET status = ? WHERE id = ?", arguments: [status.rawValue, id]) }
     try db.execute(sql: "UPDATE excerpts SET updated_at = ? WHERE id = ?", arguments: [now, id])
   }

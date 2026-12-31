@@ -737,7 +737,7 @@ final class BookReaderStore {
     case .retryBlock(let id): translation.retry(id)
     case .selectionChanged(let s): notes.selectionChanged(s)
     case .selectionCleared: notes.selectionCleared()
-    case .highlightClicked(let id, let rect, let margin): notes.highlightClicked(id, rect: rect, margin: margin)
+    case .highlightClicked(let id, let rect, let margin, let bounds): notes.highlightTapped(id, rect: rect, margin: margin, bounds: bounds)
     case .highlightContextMenu(let id, let point, let rect): notes.highlightContextMenu(id, at: point, rect: rect)
     case .openFeed, .fetchFullText, .openAudio: break
     }

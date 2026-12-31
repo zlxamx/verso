@@ -6,6 +6,12 @@ public enum HighlightColor: String, Codable, CaseIterable, Sendable {
   public static let `default`: HighlightColor = .yellow
 }
 
+/// 划线画成什么样：涂色、横线、波浪线
+public enum HighlightStyle: String, Codable, CaseIterable, Sendable {
+  case fill, line, wave
+  public static let `default`: HighlightStyle = .fill
+}
+
 /// inbox = 还没挂进过卡片；archived = 挂进过卡片。界面不再显示（2026-12-17 去掉「待整理」），只是库里的列照旧维护
 public enum ExcerptStatus: String, Codable, Sendable { case inbox, archived }
 
@@ -154,6 +160,7 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
   public var quoteTranslated: String?
   public var note: String
   public var color: HighlightColor
+  public var style: HighlightStyle
   public var status: ExcerptStatus
   public var createdAt: EpochMillis
   public var updatedAt: EpochMillis
@@ -162,7 +169,7 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
   public init(
     id: Int64, articleId: Int64?, sourceTitle: String, sourceUrl: String?, feedTitle: String, anchor: ExcerptAnchor,
     quoteTranslated: String?, note: String, color: HighlightColor, status: ExcerptStatus,
-    createdAt: EpochMillis, updatedAt: EpochMillis, cards: [CardRef], book: ExcerptBook? = nil
+    createdAt: EpochMillis, updatedAt: EpochMillis, cards: [CardRef], book: ExcerptBook? = nil, style: HighlightStyle = .default
   ) {
     self.id = id
     self.articleId = articleId
@@ -174,6 +181,7 @@ public struct Excerpt: Identifiable, Hashable, Sendable {
     self.quoteTranslated = quoteTranslated
     self.note = note
     self.color = color
+    self.style = style
     self.status = status
     self.createdAt = createdAt
     self.updatedAt = updatedAt
@@ -189,12 +197,14 @@ public struct NewExcerpt: Hashable, Sendable {
   public var quoteTranslated: String?
   public var note: String
   public var color: HighlightColor
+  public var style: HighlightStyle
   /// 选区从第几段开始（段落 id「b12」里的 12），只有书里的摘录存它
   public var blockIndex: Int?
   public init(
     source: ContentID, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default,
-    blockIndex: Int? = nil
+    blockIndex: Int? = nil, style: HighlightStyle = .default
   ) {
+    self.style = style
     self.source = source
     self.anchor = anchor
     self.quoteTranslated = quoteTranslated
@@ -203,9 +213,9 @@ public struct NewExcerpt: Hashable, Sendable {
     self.blockIndex = blockIndex
   }
   public init(
-    articleId: Int64, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default
+    articleId: Int64, anchor: ExcerptAnchor, quoteTranslated: String? = nil, note: String = "", color: HighlightColor = .default, style: HighlightStyle = .default
   ) {
-    self.init(source: .article(articleId), anchor: anchor, quoteTranslated: quoteTranslated, note: note, color: color)
+    self.init(source: .article(articleId), anchor: anchor, quoteTranslated: quoteTranslated, note: note, color: color, style: style)
   }
 }
 
@@ -213,8 +223,10 @@ public struct NewExcerpt: Hashable, Sendable {
 public struct ExcerptPatch: Hashable, Sendable {
   public var note: String?
   public var color: HighlightColor?
+  public var style: HighlightStyle?
   public var status: ExcerptStatus?
-  public init(note: String? = nil, color: HighlightColor? = nil, status: ExcerptStatus? = nil) {
+  public init(note: String? = nil, color: HighlightColor? = nil, style: HighlightStyle? = nil, status: ExcerptStatus? = nil) {
+    self.style = style
     self.note = note
     self.color = color
     self.status = status

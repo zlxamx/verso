@@ -37,7 +37,7 @@ final class ReaderBridge: NSObject {
     case selectionCleared
     /// 点了已有高亮（链接里的高亮按链接处理）
     /// margin：书的正文旁边放得下时，编辑它的面板放那里
-    case highlightClicked(excerptId: Int64, rect: Rect, margin: Rect?)
+    case highlightClicked(excerptId: Int64, rect: Rect, margin: Rect?, bounds: Rect? = nil)
     /// N6-03：在已有高亮上右键（JS 已拦下 WebKit 的菜单）：point 是右键处（视口 CSS 像素），rect 同 highlightClicked
     case highlightContextMenu(excerptId: Int64, point: CGPoint, rect: Rect)
     /// 滚动停下、换文章前：读到哪了
@@ -181,6 +181,8 @@ final class ReaderBridge: NSObject {
     var quoteTranslated: String? = nil
     /// original | translation：划在译文上的只在译文上画、任何模式都显示（2026-12-17）
     var side: String = QuoteSide.original.rawValue
+    /// fill | line | wave，其他值按 fill 画
+    var style: String = HighlightStyle.default.rawValue
   }
 
   /// book 不为空 = 用来读这一本书：页面只能显示它的图片，远程资源都不加载
@@ -468,8 +470,10 @@ final class ReaderBridge: NSObject {
         var excerptId: Int64
         var rect: Rect
         var margin: Rect?
+        /// 整条高亮在眼前的那一块；rect 只是点的那一行
+        var bounds: Rect?
       }
-      if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect, margin: c.margin)) }
+      if let c = Self.decodeMessage(msg, as: Click.self) { onMessage?(.highlightClicked(excerptId: c.excerptId, rect: c.rect, margin: c.margin, bounds: c.bounds)) }
     case "highlightContextMenu":
       struct Menu: Decodable {
         var excerptId: Int64

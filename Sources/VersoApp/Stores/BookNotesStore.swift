@@ -107,7 +107,10 @@ final class BookNotesStore {
   }
 
   var available: Bool { service != nil }
-  var hasOverlay: Bool { selection != nil || panel.excerpt != nil }
+  /// 刚划的线：操作条原地换成一排颜色；nil = 不显示
+  var marked: MarkedHighlight?
+
+  var hasOverlay: Bool { selection != nil || panel.excerpt != nil || marked != nil }
   var hasPendingSaves: Bool { panel.saver.isBusy || drawer.saver.isBusy }
 
   func settle() async {
@@ -164,6 +167,7 @@ final class BookNotesStore {
 
   func selectionChanged(_ s: ReaderBridge.Selection) {
     guard let chapterId, service != nil, pendingClears == 0 else { return }
+    marked = nil
     closePanel()
     let key = ReaderNotesStore.draftKey(s, articleId: chapterId)
     if key != draftKey {
@@ -189,6 +193,7 @@ final class BookNotesStore {
 
   /// 点别处、滚动：收起，草稿留着
   func dismissForOutsideAction() {
+    marked = nil
     stashDraft()
     selection = nil
     thoughtOpen = false
@@ -212,17 +217,63 @@ final class BookNotesStore {
   }
 
   /// 高亮；带 thought 时存成有想法的摘录
-  func saveSelection(withThought: Bool, color: HighlightColor = .default) async {
+  @discardableResult
+  func saveSelection(withThought: Bool, color: HighlightColor = .default, style: HighlightStyle = .default) async -> Excerpt? {
     let note = withThought ? thought.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-    guard let service, !saving, !withThought || !note.isEmpty, var input = newExcerpt(note: note) else { return }
+    guard let service, !saving, !withThought || !note.isEmpty, var input = newExcerpt(note: note) else { return nil }
     input.color = color
+    input.style = style
     saving = true
     defer { saving = false }
-    do throws(VersoError) { _ = try await service.createExcerpt(input) } catch { return show(error) }
+    let made: Excerpt
+    do throws(VersoError) { made = try await service.createExcerpt(input) } catch {
+      show(error)
+      return nil
+    }
     cancelSelection()
     app?.hintOriginalKept(input)
     await clearPageSelection()
     await reload()
+    return made
+  }
+
+  /// 「划线」：照上次的样子存下，操作条留着、多出样式和颜色
+  func markSelection() async {
+    guard let area = selection?.area else { return }
+    let e = await saveSelection(withThought: false, color: MarkedHighlight.lastColor, style: MarkedHighlight.lastStyle)
+    if let e, selection == nil { marked = MarkedHighlight(excerpt: e, area: area) }
+  }
+
+  func restyleMarked(_ p: ExcerptPatch) async {
+    guard let id = marked?.excerpt.id else { return }
+    guard await restyle(id, p), marked?.excerpt.id == id else { return }
+    marked?.apply(p)
+  }
+
+  func deleteMarked() async {
+    guard let e = marked?.excerpt else { return }
+    marked = nil
+    await requestDelete(e)
+  }
+
+  func copyMarked() {
+    guard let e = marked?.excerpt else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(e.pickedText, forType: .string)
+    marked = nil
+    app?.show("已拷贝")
+  }
+
+  /// 写想法：打开这条划线的面板，光标放进想法框
+  func thoughtOnMarked() {
+    guard let m = marked else { return }
+    highlightClicked(m.excerpt.id, rect: m.rect, focusNote: true)
+  }
+
+  func shareMarked() {
+    guard let e = marked?.excerpt else { return }
+    marked = nil
+    app?.share.present(.excerpt(e, thought: e.note))
   }
 
   private func clearPageSelection() async {
@@ -252,7 +303,16 @@ final class BookNotesStore {
 
   // MARK: - 高亮面板、右键菜单
 
-  /// 点了本章的一条高亮；focusNote：光标直接放进想法框
+  /// 点了正文里的一条高亮：没写想法的出操作条（换样子、取消划线），写了的打开面板直接改
+  func highlightTapped(_ id: Int64, rect: ReaderBridge.Rect, margin: ReaderBridge.Rect?, bounds: ReaderBridge.Rect?) {
+    guard let e = excerpts.first(where: { $0.id == id }), e.note.isEmpty, panel.excerpt?.id != id else {
+      return highlightClicked(id, rect: rect, margin: margin)
+    }
+    dismissForOutsideAction()
+    withFresh(id) { s, e in s.marked = MarkedHighlight(excerpt: e, area: (bounds ?? rect).cgRect) }
+  }
+
+  /// 打开一条高亮的面板；focusNote：光标直接放进想法框
   func highlightClicked(_ id: Int64, rect: ReaderBridge.Rect, margin: ReaderBridge.Rect? = nil, focusNote: Bool = false) {
     // 点的就是旁边的想法：直接改
     let focusNote = focusNote || margin == rect
@@ -328,9 +388,18 @@ final class BookNotesStore {
   }
 
   func setColor(_ e: Excerpt, _ c: HighlightColor) async {
-    guard let service, e.color != c else { return }
-    do throws(VersoError) { _ = try await service.updateExcerpt(e.id, ExcerptPatch(color: c)) } catch { return show(error) }
+    if e.color != c { await restyle(e.id, ExcerptPatch(color: c)) }
+  }
+
+  @discardableResult
+  func restyle(_ id: Int64, _ p: ExcerptPatch) async -> Bool {
+    guard let service else { return false }
+    do throws(VersoError) { _ = try await service.updateExcerpt(id, p) } catch {
+      show(error)
+      return false
+    }
     await reload()
+    return true
   }
 
   func requestDelete(_ e: Excerpt) async {
@@ -356,7 +425,8 @@ final class BookNotesStore {
       return
     }
     let input = NewExcerpt(
-      source: .chapter(chapter), anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color, blockIndex: e.book?.blockIndex)
+      source: .chapter(chapter), anchor: e.anchor, quoteTranslated: e.quoteTranslated, note: "", color: e.color, blockIndex: e.book?.blockIndex,
+      style: e.style)
     app?.show("已删除高亮", action: "撤销", duration: .seconds(8)) { [weak self] in
       Task {
         if let back = try? await service.createExcerpt(input), e.status == .archived {

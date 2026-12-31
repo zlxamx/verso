@@ -82,7 +82,7 @@ actor FakeNoteService: NoteService {
       quoteTranslated: input.quoteTranslated, note: input.note, color: input.color, status: .inbox, createdAt: t, updatedAt: t, cards: [],
       book: input.source.chapterId.map {
         ExcerptBook(uid: "tide", bookId: 5, chapterId: $0, title: "潮汐表", author: "林舟", chapterTitle: "重建的章", chapterIndex: Int($0) - 100, blockIndex: input.blockIndex)
-      })
+      }, style: input.style)
     excerptsById[id] = e
     return e
   }
@@ -93,6 +93,7 @@ actor FakeNoteService: NoteService {
     guard var e = excerptsById[id] else { throw VersoError(.validation, "摘录不存在") }
     if let n = patch.note { e.note = n }
     if let c = patch.color { e.color = c }
+    if let s = patch.style { e.style = s }
     if let s = patch.status { e.status = s }
     e.updatedAt = now()
     excerptsById[id] = e

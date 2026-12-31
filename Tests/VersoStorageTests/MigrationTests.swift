@@ -149,7 +149,7 @@ struct MigrationTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
     let tables = ["feeds", "articles", "article_bodies", "article_progress", "translations", "excerpts", "cards", "card_excerpts", "usage_log"]
     func dump(_ db: Database) throws -> [[String]] {
-      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map(\.description) }
+      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map { $0.description.replacing(/\ mark_style:"\w+"/, with: "") } }
     }
     let before = try DatabaseQueue(path: path).write { db in
       for sql in Migrations.all.prefix(7) { try db.execute(sql: sql) }
@@ -169,11 +169,34 @@ struct MigrationTests {
     }
     let oldSchema = try schema(try LibraryDatabase.openReadOnly(path: path))
     let db = try LibraryDatabase.open(path: path)
-    #expect(try db.userVersion() == 8)
+    #expect(try db.userVersion() == 9)
     #expect(try db.writer.read(dump) == before)
     let now = try schema(db)
-    #expect(now.filter { !Self.v8Objects.contains($0.name) } == oldSchema)
+    #expect(now.filter { !Self.v8Objects.contains($0.name) && $0.name != "excerpts" } == oldSchema.filter { $0.name != "excerpts" })
     #expect(try now == schema(LibraryDatabase.inMemory()))
+  }
+
+  @Test("v8 → v9：以前的划线都是涂色，别的都不变；新划线存得下样式")
+  func upgradeFromV8() async throws {
+    let path = StoragePaths.tempDB()
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    try await DatabaseQueue(path: path).write { db in
+      for sql in Migrations.all.prefix(8) { try db.execute(sql: sql) }
+      try db.execute(
+        sql: """
+          PRAGMA user_version = 8;
+          INSERT INTO feeds (id, title, feed_url, created_at) VALUES (1, 'F', 'https://a.test/rss', 5);
+          INSERT INTO articles (id, feed_id, guid, title, content_html, published_at, fetched_at) VALUES (1, 1, 'g1', 'T1', '<p>x</p>', 7, 8);
+          INSERT INTO excerpts (id, article_id, source_title, quote_text, color, created_at, updated_at) VALUES (1, 1, 'T1', 'q', 'blue', 1, 1);
+          """)
+    }
+    let notes = LiveNoteService(try LibraryDatabase.open(path: path))
+    let old = try await notes.excerpt(1)
+    #expect(old.style == .fill && old.color == .blue && old.anchor.quoteText == "q")
+    let made = try await notes.createExcerpt(NewExcerpt(articleId: 1, anchor: .init(quoteText: "新"), style: .wave))
+    #expect(made.style == .wave)
+    let changed = try await notes.updateExcerpt(1, ExcerptPatch(style: .line))
+    #expect(changed.style == .line && changed.color == .blue)
   }
 
   @Test("v6 → v7：已有的表、索引和数据都不变，只多出阅读位置表")
@@ -182,7 +205,7 @@ struct MigrationTests {
     defer { try? FileManager.default.removeItem(atPath: path) }
     let tables = ["folders", "feeds", "articles", "article_bodies", "article_opens", "translations", "excerpts", "cards", "card_excerpts", "settings"]
     func dump(_ db: Database) throws -> [[String]] {
-      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map(\.description) }
+      try tables.map { try Row.fetchAll(db, sql: "SELECT * FROM \($0) ORDER BY rowid").map { $0.description.replacing(/\ mark_style:"\w+"/, with: "") } }
     }
     let before: [[String]]
     do {
@@ -210,7 +233,7 @@ struct MigrationTests {
     let db = try LibraryDatabase.open(path: path)
     #expect(try db.userVersion() == Migrations.all.count)
     let added = Self.v7Objects.union(Self.v8Objects)
-    #expect(try schema(db).filter { !added.contains($0.name) } == oldSchema)
+    #expect(try schema(db).filter { !added.contains($0.name) && $0.name != "excerpts" } == oldSchema.filter { $0.name != "excerpts" })
     #expect(try schema(db) == schema(try LibraryDatabase.inMemory()))
     #expect(try db.writer.read(dump) == before)
   }
