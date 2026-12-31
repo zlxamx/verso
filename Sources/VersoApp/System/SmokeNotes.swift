@@ -150,8 +150,8 @@ enum SmokeNotes {
       return fail("浮层坐标和 WebView 对不上：容器 \(c)，WebView 左上 \(tl) 尺寸 \(r.size)")
     }
     let f = m.selectionFrame
-    let expectedTop = c.minY + sel.rect.y + sel.rect.height + 8
-    let flipped = abs(f.maxY - (c.minY + sel.rect.y - 8)) < 3
+    let expectedTop = c.minY + sel.area.maxY + 12
+    let flipped = abs(f.maxY - (c.minY + sel.area.minY - 12)) < 3
     guard !f.isNull, abs(f.minY - expectedTop) < 3 || flipped else {
       return fail("浮层不在选区下方（也没翻到上方）：浮层 \(f)，选区 \(sel.rect)，容器 \(c)")
     }

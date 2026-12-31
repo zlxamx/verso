@@ -158,6 +158,8 @@ final class ReaderBridge: NSObject {
     var suffixText: String
     /// original | translation（划在哪一侧；旧版脚本没有这个字段时按原文）
     var side: String? = nil
+    /// 选中的文字在眼前占的那一块：操作条贴着它放
+    var bounds: Rect? = nil
   }
 
   /// `VersoReader.setHighlights` 的一项：段落用当前的 data-block-id（由 ReaderStore 从 hash 换算，可为空）

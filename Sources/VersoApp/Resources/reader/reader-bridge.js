@@ -1859,6 +1859,23 @@
     return b && { x: b.l, y: b.t, width: b.r - b.l, height: b.b - b.t }
   }
 
+  /** 拷贝用：屏幕上看得到的文字，一段一行；不带注释号和想法圆点 */
+  function selectedText() {
+    var sel = window.getSelection ? window.getSelection() : null
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return ''
+    var box = el('div')
+    box.appendChild(sel.getRangeAt(0).cloneContents())
+    var unseen = ['a[href*="?note"]', '.verso-hl-note', '[data-verso-hidden]', 'button']
+    if (currentMode === 'zh') unseen.push('[data-verso-orig]')
+    if (currentMode === 'original') unseen.push('.verso-zh')
+    box.querySelectorAll(unseen.join(', ')).forEach(function (n) { n.remove() })
+    box.querySelectorAll('br, p, div, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, dt, dd, tr, pre').forEach(function (n) {
+      n.before('\n')
+      n.after('\n')
+    })
+    return box.textContent.split('\n').map(function (t) { return t.trim() }).filter(Boolean).join('\n')
+  }
+
   function selectionBounds() {
     var range = window.getSelection().getRangeAt(0)
     return visibleBounds(range.getClientRects ? range.getClientRects() : [])
@@ -3589,6 +3606,7 @@
     },
 
     /** 保存摘录后清掉选区（Swift 已自行收起浮层，不再发 selectionCleared） */
+    selectedText: selectedText,
     clearSelection: function () {
       clearTimeout(selTimer)
       selTimer = 0

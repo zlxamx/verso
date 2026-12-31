@@ -295,14 +295,20 @@ enum SmokeBookReader {
     _ = await js(app, pick, ["i": 0])
     await Smoke.waitUntil { r.notes.selection != nil }
     await snap(app, "selection")
-    await r.notes.saveSelection(withThought: false)
+    // 拷贝到私有剪贴板，不动用户的
+    let board = NSPasteboard.withUniqueName()
+    await r.bridge?.copySelection(fallback: "", to: board)
+    let picked = r.notes.selection?.quoteText ?? "-"
+    Smoke.check(board.string(forType: .string)?.filter { !$0.isWhitespace } == picked.filter { !$0.isWhitespace }, "拷贝：就是选中的那一段：\(board.string(forType: .string) ?? "-") ｜ \(picked)")
+    if let s = r.notes.selection { Smoke.check(s.bounds != nil && s.area.height >= s.rect.cgRect.height, "报来整段选区的范围") }
+    await r.notes.saveSelection(withThought: false, color: .green)
     _ = await js(app, pick, ["i": 1])
     await Smoke.waitUntil { r.notes.selection != nil }
     r.notes.toggleThought()
     r.notes.thought = "回一句"
     await r.notes.saveSelection(withThought: true)
     let list = try await svc.excerpts(forBook: book.uid)
-    Smoke.check(list.count == 2 && list.map(\.note) == ["", "回一句"] && list.allSatisfy { $0.book?.chapterId == o.chapters[1].id }, "高亮和想法存成这一章的摘录")
+    Smoke.check(list.count == 2 && list.map(\.note) == ["", "回一句"] && list.map(\.color) == [.green, .default] && list.allSatisfy { $0.book?.chapterId == o.chapters[1].id }, "高亮和想法存成这一章的摘录")
     let marks = (await js(app, "return document.querySelectorAll('mark.verso-hl').length") as? NSNumber)?.intValue ?? 0
     Smoke.check(marks >= 2, "高亮画出来了")
     await js(app, "getSelection().removeAllRanges()")

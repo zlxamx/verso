@@ -20,12 +20,14 @@ struct ReaderNotesOverlay: View {
       ZStack(alignment: .topLeading) {
         Color.clear
         if let sel = rn.selection {
-          SelectionPopover(app: app)
+          let spot = SelectionPlace(sel.area, size: selectionSize, in: geo.size)
+          SelectionPopover(app: app, selection: sel, arrow: spot.arrow)
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { selectionSize = $0 }
             // 在 offset 里面量：offset 不改外层量到的布局位置
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.selectionFrame = $0 }
-            .offset(Self.place(sel.rect.cgRect, size: selectionSize, in: geo.size))
+            .offset(spot.offset)
+            .opacity(selectionSize == .zero ? 0 : 1)
             .onDisappear { monitor.selectionFrame = .null }
         }
         if rn.highlight != nil, let r = rn.highlightRect {
@@ -70,18 +72,28 @@ struct ReaderNotesOverlay: View {
   }
 }
 
-/// 划词工具条 + 展开的「记想法」面板。阅读页只产生摘录，不出现卡片（2026-12-17）：关联、升级都在笔记页的摘录里做
+/// 操作条 + 展开的「写想法」面板。阅读页只产生摘录，不出现卡片（2026-12-17）：关联、升级都在笔记页的摘录里做
 private struct SelectionPopover: View {
   let app: AppStore
+  let selection: ReaderBridge.Selection
+  let arrow: SelectionPlace.Arrow?
   private var rn: ReaderNotesStore { app.readerNotes }
 
   var body: some View {
     @Bindable var rn = rn
     VStack(alignment: .leading, spacing: 8) {
-      SelectionToolbar(rn: rn)
+      SelectionBar(
+        text: selection.pickedText, thoughtOpen: rn.panel == .thought, arrow: rn.panel == .thought ? nil : arrow,
+        actions: .init(
+          color: { c in Task { await rn.highlightSelection(color: c) } },
+          copy: { Task { await rn.copySelection() } },
+          thought: { rn.open(.thought) },
+          lookUp: { app.reader.bridge.lookUp($0, at: selection.area) },
+          share: rn.shareSelection))
+        .disabled(rn.saving)
       switch rn.panel {
       case .none:
-        // 只有工具条时：Esc 收起
+        // 只有操作条时：Esc 收起
         Color.clear.frame(width: 0, height: 0).panelKeys { key in
           guard key == .escape else { return false }
           rn.cancelSelection()
@@ -91,58 +103,6 @@ private struct SelectionPopover: View {
         ThoughtPanel(text: $rn.thought, onSave: { Task { await rn.saveThought() } }, onCancel: rn.cancelSelection)
       }
     }
-  }
-}
-
-/// 2 个按钮：高亮 / 记想法
-private struct SelectionToolbar: View {
-  let rn: ReaderNotesStore
-  @Environment(\.colorScheme) private var scheme
-
-  var body: some View {
-    HStack(spacing: 2) {
-      ToolbarButton(title: "高亮", active: false) {
-        Circle().fill(NotePalette.swatch(.default, scheme == .dark)).frame(width: 10, height: 10)
-          .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 1))
-      } action: {
-        Task { await rn.highlightSelection() }
-      }
-      ToolbarButton(title: "记想法", active: rn.panel == .thought) { Image(systemName: "pencil") } action: { rn.open(.thought) }
-    }
-    // 按钮文字永远单行：窗口窄、浮层贴右边时也不挤成两行
-    .fixedSize()
-    .disabled(rn.saving)
-    .notePanel(padding: 4, radius: 10)
-  }
-}
-
-private struct ToolbarButton<Icon: View>: View {
-  let title: String
-  let active: Bool
-  @ViewBuilder let icon: () -> Icon
-  let action: () -> Void
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.versoAccent) private var accent
-  @State private var hovered = false
-
-  var body: some View {
-    let dark = scheme == .dark
-    Button(action: action) {
-      HStack(spacing: 6) {
-        icon().font(.system(size: 13, weight: .medium))
-        Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-      }
-      .fixedSize()
-      .foregroundStyle(active ? accent.color(dark: dark) : VersoPalette.ink(dark))
-      .padding(.horizontal, 11)
-      .frame(height: 32)
-      .background(
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-          .fill(active ? accent.softColor(dark: dark) : hovered ? VersoPalette.sel(dark).opacity(0.6) : .clear))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { hovered = $0 }
   }
 }
 

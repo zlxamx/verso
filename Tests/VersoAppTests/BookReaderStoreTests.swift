@@ -602,6 +602,14 @@ struct BookReaderStoreTests {
     #expect(await notes.excerptsById.values.map(\.note) == ["写到一半"])
     select(r)
     #expect(r.notes.thought.isEmpty)
+    await r.notes.saveSelection(withThought: false, color: .blue)
+    #expect(await notes.excerptsById.values.map(\.color).contains(.blue), "点哪个颜色存哪个")
+    select(r)
+    r.notes.shareSelection()
+    guard case .excerpt(let e, let thought)? = app.share.source else { return #expect(Bool(false)) }
+    #expect(e.id == 0 && e.book?.uid == r.book?.uid && e.book?.chapterId == 1 && thought.isEmpty && r.notes.selection == nil)
+    #expect(await notes.excerptsById.count == 2, "分享不存成高亮")
+    app.share.dismiss()
   }
 
   @Test func saysTheOriginalIsKeptThreeTimes() async throws {

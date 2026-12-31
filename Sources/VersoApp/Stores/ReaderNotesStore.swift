@@ -180,14 +180,34 @@ final class ReaderNotesStore {
     return NewExcerpt(articleId: articleId, anchor: anchor, quoteTranslated: translated, note: note, color: .default)
   }
 
-  /// 「高亮」：一次完成，用默认色
-  func highlightSelection() async {
-    guard let input = newExcerpt() else { return }
+  /// 点颜色：一次完成
+  func highlightSelection(color: HighlightColor = .default) async {
+    guard var input = newExcerpt() else { return }
+    input.color = color
     await save { s throws(VersoError) in _ = try await s.createExcerpt(input) }
     if selection == nil { app?.hintOriginalKept(input) }
   }
 
-  /// 「记想法」：存为带想法的摘录
+  func copySelection() async {
+    guard let s = selection, let reader = app?.reader else { return }
+    await reader.bridge.copySelection(fallback: s.pickedText)
+    dismissSelection()
+    reader.clearSelection()
+    app?.show("已拷贝")
+  }
+
+  /// 「分享」：只拿来画图，不存成高亮；带上正在写的想法
+  func shareSelection() {
+    guard let input = newExcerpt(), let reader = app?.reader else { return }
+    let feed = reader.article.flatMap { a in app?.tree.feeds.first { $0.id == a.item.feedId } }
+    let e = Excerpt(
+      unsaved: input, sourceTitle: reader.article?.item.title ?? "", sourceUrl: reader.article?.url, feedTitle: feed?.title ?? "")
+    let thought = thought
+    dismissSelection()
+    app?.share.present(.excerpt(e, thought: thought))
+  }
+
+  /// 「写想法」：存为带想法的摘录
   func saveThought() async {
     let note = thought.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !note.isEmpty, let input = newExcerpt(note: note) else { return }

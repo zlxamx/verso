@@ -55,6 +55,7 @@
 - **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
 - **书的旁注**：画在网页的 `#verso-margin`（在 `#verso-page` 外面，不影响正文高度和阅读位置），排布只在 `layoutMargin`。会让正文挪动的新操作要跟着调 `scheduleMargin`。开关抽屉先由 `ReaderBridge.setSide` 当场通知网页、再改布局；正文停在哪的算法有两份，`reader.css` 的 `.verso-book #verso-page` 和 `BookColumn.shift`，要一起改。
 - **书的排版对齐微信读书**：和文章分开，样式在 `reader.css`「读书」一节：两端对齐、段间空半行（`--book-gap`）、行距 1.85、首行缩进默认关（`bookIndent`）。字号 `bookFontSize`、背景 `bookTheme` 是书自己的设置，带了 `bookTheme` 的 `setAppearance` 才用书的行距。背景色有两份，`BookTheme.page / desk` 和 `reader.css` 的 `--color-bg / --book-desk`，要一起改。
+- **选中文字的操作条**：文章和书共用 `SelectionBar.swift`，贴着整段选区（网页报来的 `bounds`）放，位置在 `SelectionPlace` 算。拷贝走 `VersoReader.selectedText()`（一段一行，不带注释号），手机端也用它。手机端有一份样子相同的 `ExcerptMenu`，加减操作两边一起改。点开已有高亮仍是原来的面板。
 - **书自带的样式**：`BookStyle.swift` 只认对齐、缩进、楷体仿宋、字号、粗斜体、颜色、隐藏、图宽、环绕、边框、底色，写成 `data-verso-*` 属性，CSS 原文不进网页。只能加属性或套 `span`，不要改段落结构和段内文字，否则译文缓存键和划线位置会变。正文多数用的字体、字号、颜色当作普通。正文是打开时现解析的，改了这里不用重新导入。
 - **双页版式**：设置 `bookLayout`（所有书共用，默认双页），经 `Appearance.paged` 传给网页，文章和手机端不带。网页里 `pg` 不为空就是按页显示，算法都在 `reader-bridge.js` 的「书：双页」一节：CSS 多栏，一栏一页；位置用 `boxOf` 换成「接起来的坐标」，不要直接拿 `getBoundingClientRect` 和 `innerHeight` 比。会让正文重排的新操作要套在 `repage(change, hold)` 里，才会停在原处。
 - **双页的尺寸**：网页宽 1000 起放两页，窄了是单页（仍翻页）；行距、边距、外面的卡片都是 `layoutPages` 算好写进 `--pg-*`。左右两页的行不强求对齐（段间是半行）；图连上下留白不能超过一页，不然多出空白页。

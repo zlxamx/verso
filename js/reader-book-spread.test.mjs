@@ -96,6 +96,17 @@ function setup({ width = 1440, height = 848, paged = true } = {}) {
 const zh = (t) => ({ status: 'done', html: t, text: t })
 
 describe.concurrent('双页版式', () => {
+  it('拷贝：一段一行，不带注释号', () => {
+    const ctx = setup()
+    ctx.load(2, { lang: 'zh', segmentedHtml: '<p data-block-id="b0">大干<a href="https://verso-book.invalid/2?note#n1"><sup>1</sup></a>，退潮。</p><p data-block-id="b1">第二<b>段</b></p>' })
+    const r = ctx.document.createRange()
+    r.selectNodeContents(ctx.document.getElementById('verso-article'))
+    ctx.window.getSelection().addRange(r)
+    expect(ctx.reader.selectedText()).toBe('大干，退潮。\n第二段')
+    ctx.window.getSelection().removeAllRanges()
+    expect(ctx.reader.selectedText()).toBe('')
+  })
+
   it('窗口够宽是两页，每页是整数行；一页一页翻，到头才报', () => {
     const ctx = setup()
     ctx.load(40) // 120 行，每页 27 行 → 5 页

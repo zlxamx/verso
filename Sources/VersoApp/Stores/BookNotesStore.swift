@@ -212,18 +212,42 @@ final class BookNotesStore {
   }
 
   /// 高亮；带 thought 时存成有想法的摘录
-  func saveSelection(withThought: Bool) async {
+  func saveSelection(withThought: Bool, color: HighlightColor = .default) async {
     let note = withThought ? thought.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-    guard let service, !saving, !withThought || !note.isEmpty, let input = newExcerpt(note: note) else { return }
+    guard let service, !saving, !withThought || !note.isEmpty, var input = newExcerpt(note: note) else { return }
+    input.color = color
     saving = true
     defer { saving = false }
     do throws(VersoError) { _ = try await service.createExcerpt(input) } catch { return show(error) }
     cancelSelection()
     app?.hintOriginalKept(input)
+    await clearPageSelection()
+    await reload()
+  }
+
+  private func clearPageSelection() async {
     pendingClears += 1
     await page.clearSelection()
     pendingClears -= 1
-    await reload()
+  }
+
+  func copySelection() async {
+    guard let s = selection, let bridge = book?.bridge else { return }
+    await bridge.copySelection(fallback: s.pickedText)
+    dismissForOutsideAction()
+    await clearPageSelection()
+    app?.show("已拷贝")
+  }
+
+  /// 「分享」：只拿来画图，不存成高亮；带上正在写的想法
+  func shareSelection() {
+    guard let input = newExcerpt(note: ""), let store = book, let b = store.book, let c = store.chapter else { return }
+    let from = ExcerptBook(
+      uid: b.uid, bookId: b.id, chapterId: c.id, title: b.title, author: b.author, chapterTitle: c.title, chapterIndex: c.index, blockIndex: input.blockIndex)
+    let e = Excerpt(unsaved: input, sourceTitle: c.title, feedTitle: b.title, book: from)
+    let thought = thought
+    dismissForOutsideAction()
+    app?.share.present(.excerpt(e, thought: thought))
   }
 
   // MARK: - 高亮面板、右键菜单

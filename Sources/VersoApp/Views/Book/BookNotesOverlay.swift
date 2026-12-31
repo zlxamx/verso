@@ -16,11 +16,13 @@ struct BookNotesOverlay: View {
       ZStack(alignment: .topLeading) {
         Color.clear
         if let s = notes.selection {
-          BookSelectionPopover(notes: notes)
+          let spot = SelectionPlace(s.area, size: selectionSize, in: geo.size)
+          BookSelectionPopover(notes: notes, selection: s, arrow: spot.arrow)
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { selectionSize = $0 }
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { monitor.selectionFrame = $0 }
-            .offset(ReaderNotesOverlay.place(s.rect.cgRect, size: selectionSize, in: geo.size))
+            .offset(spot.offset)
+            .opacity(selectionSize == .zero ? 0 : 1)
             .onDisappear { monitor.selectionFrame = .null }
         }
         if let e = notes.panel.excerpt, let r = notes.panelRect {
@@ -55,21 +57,20 @@ struct BookNotesOverlay: View {
 
 private struct BookSelectionPopover: View {
   @Bindable var notes: BookNotesStore
-  @Environment(\.colorScheme) private var scheme
+  let selection: ReaderBridge.Selection
+  let arrow: SelectionPlace.Arrow?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 2) {
-        ToolButton(title: "高亮", active: false) {
-          Circle().fill(NotePalette.swatch(.default, scheme == .dark)).frame(width: 10, height: 10)
-            .overlay(Circle().strokeBorder(.black.opacity(0.08), lineWidth: 1))
-        } action: {
-          Task { await notes.saveSelection(withThought: false) }
-        }
-        ToolButton(title: "记想法", active: notes.thoughtOpen) { Image(systemName: "pencil") } action: { notes.toggleThought() }
-      }
-      .disabled(notes.saving)
-      .notePanel(padding: 4, radius: 10)
+      SelectionBar(
+        text: selection.pickedText, thoughtOpen: notes.thoughtOpen, arrow: notes.thoughtOpen ? nil : arrow,
+        actions: .init(
+          color: { c in Task { await notes.saveSelection(withThought: false, color: c) } },
+          copy: { Task { await notes.copySelection() } },
+          thought: notes.toggleThought,
+          lookUp: { notes.book?.bridge?.lookUp($0, at: selection.area) },
+          share: notes.shareSelection))
+        .disabled(notes.saving)
       if notes.thoughtOpen {
         ThoughtPanel(text: $notes.thought, onSave: { Task { await notes.saveSelection(withThought: true) } }, onCancel: notes.cancelSelection)
       } else {
@@ -80,37 +81,6 @@ private struct BookSelectionPopover: View {
         }
       }
     }
-  }
-}
-
-private struct ToolButton<Icon: View>: View {
-  let title: String
-  let active: Bool
-  @ViewBuilder let icon: () -> Icon
-  let action: () -> Void
-  @Environment(\.colorScheme) private var scheme
-  @Environment(\.versoAccent) private var accent
-  @State private var hovered = false
-
-  var body: some View {
-    let dark = scheme == .dark
-    Button(action: action) {
-      HStack(spacing: 6) {
-        icon()
-        Text(title).lineLimit(1)
-      }
-      .font(.system(size: 13, weight: .medium))
-      .fixedSize()
-      .foregroundStyle(active ? accent.color(dark: dark) : VersoPalette.ink(dark))
-      .padding(.horizontal, 11)
-      .frame(height: 32)
-      .background(
-        active ? accent.softColor(dark: dark) : hovered ? VersoPalette.sel(dark).opacity(0.6) : .clear,
-        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { hovered = $0 }
   }
 }
 
