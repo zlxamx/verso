@@ -1113,7 +1113,7 @@ describe('N6-03 高亮右键菜单', () => {
     ctx.posted.length = 0
     ms[0].dispatchEvent(new ctx.window.MouseEvent('click', { bubbles: true, clientX: 250, clientY: 92 }))
     const clicked = ctx.posted.find((m) => m.type === 'highlightClicked')
-    expect(clicked).toEqual({ type: 'highlightClicked', excerptId: 21, rect: { x: 250, y: 80, width: 0, height: 24 } })
+    expect(clicked).toEqual({ type: 'highlightClicked', excerptId: 21, rect: { x: 250, y: 80, width: 0, height: 24 }, bounds: { x: 100, y: 80, width: 300, height: 164 } })
   })
 
   it('正向拖选取末行矩形、反向（从下往上）拖选取首行矩形作为操作框位置', () => {

@@ -1839,6 +1839,31 @@
     }
   }
 
+  /** 选中的文字、一条高亮在眼前这一屏占多大一块（手机的操作条贴着它放）；拿不到矩形时 null */
+  function highlightBounds(excerptId) {
+    var marks = Array.prototype.filter.call(root.querySelectorAll('mark.verso-hl'), function (m) {
+      return m.getAttribute('data-excerpt-id') === String(excerptId) && activeMark(m)
+    })
+    return visibleBounds(marks.reduce(function (all, m) { return all.concat(Array.from(m.getClientRects())) }, []))
+  }
+  function visibleBounds(rects) {
+    var w = window.innerWidth || 0
+    var h = window.innerHeight || 0
+    var b = null
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i]
+      if (r.width < 1 || r.height < 1 || r.right <= 0 || r.left >= w || r.bottom <= 0 || r.top >= h) continue
+      if (!b) b = { l: r.left, t: r.top, r: r.right, b: r.bottom }
+      else b = { l: Math.min(b.l, r.left), t: Math.min(b.t, r.top), r: Math.max(b.r, r.right), b: Math.max(b.b, r.bottom) }
+    }
+    return b && { x: b.l, y: b.t, width: b.r - b.l, height: b.b - b.t }
+  }
+
+  function selectionBounds() {
+    var range = window.getSelection().getRangeAt(0)
+    return visibleBounds(range.getClientRects ? range.getClientRects() : [])
+  }
+
   function reportSelection() {
     clearTimeout(selTimer)
     selTimer = 0
@@ -1855,6 +1880,7 @@
       selReported = true
       var msg = { type: 'selectionChanged' }
       for (var k in p) msg[k] = p[k]
+      msg.bounds = selectionBounds() || p.rect
       post(msg)
     } else if (selReported) {
       selReported = false
@@ -3210,7 +3236,7 @@
       if (hit) {
         var cur = window.getSelection ? window.getSelection() : null
         if (!cur || cur.isCollapsed) {
-          post({ type: 'highlightClicked', excerptId: hit.excerptId, rect: hit.rect, margin: marginRect(hit.excerptId, hit.rect) })
+          post({ type: 'highlightClicked', excerptId: hit.excerptId, rect: hit.rect, bounds: highlightBounds(hit.excerptId) || undefined, margin: marginRect(hit.excerptId, hit.rect) })
           return
         }
       }
