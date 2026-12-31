@@ -39,7 +39,7 @@
 ## 项目规则
 
 - **依赖方向**：`VersoApp → Feeds/Translation/DOM/Books → Storage → Models`。只有 `VersoApp`（Mac）和 `ios/VersoPhone`（iPhone）这两个 App 目标能 `import SwiftUI / AppKit / UIKit / WebKit`；六个核心模块要同时能为 macOS 14 和 iOS 17 编译，只在 macOS 上有的 API 用 `#if os(macOS)` 包起来。
-- **手机端（`ios/`）**：XcodeGen 工程，App 模块名 `VersoPhone`，引用本地 package 的六个 library product（`VersoBooks` 手机端还没用，链上只为保证能编译）。页面之间只经 `ios/VersoPhone/App/Route.swift` 的 `Route` 跳转，目的地映射只在 `RootView.destination`；每个页面在自己的目录里（`Feeds/` `Articles/` `Reader/` `Notes/` `Settings/`）。资源同 Mac 版走 `Bundle.main`：`dom-worker.js` 在 bundle 根目录，阅读页资源在 `reader/` 子目录（`project.yml` 里直接引用 `Sources/` 下的同一份文件，不复制）。库在 App 沙盒 `Application Support/Verso/rss.db`（`PhoneEnvironment`）。
+- **手机端（`ios/`）**：不在这个仓库里，是放在 `ios/` 目录的另一个仓库（已忽略），规则和进度见 `ios/CLAUDE.md`、`ios/PROGRESS.md`；没有它时 `make ios-*` 用不了，其余不受影响。手机端的代码、规则、进度都不要提交到这里。它引用六个核心模块，以及 `ShareImageViews.swift`、`ShelfModels.swift`、`BookImportStore.swift`、`dom-worker.js`、`reader/`，改这些要两端都编译。
 - **单个 View 的 `body` 不超过 50 行**，复杂分支拆子视图；数据映射在 Store 里预先算好（行视图只接收值类型、实现 `Equatable`），避免「编译器无法在合理时间内检查类型」。
 - **不要 `swift run` 启动界面**：没有 `.app` 包裹时焦点、输入法、钥匙串都不正常。界面一律 `make dev`。命令行工具 `verso-tool` 没有界面，可以 `swift run`。
 - **资源走 `Bundle.main`**：`dom-worker.js`、`reader/*` 由 `Scripts/assemble-app.sh` 拷进 `Contents/Resources`。**不要用 SwiftPM 资源 / `Bundle.module`**（target 里用 `exclude: ["Resources"]`）。测试用 `#filePath` 定位文件。
