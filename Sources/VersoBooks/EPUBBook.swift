@@ -51,11 +51,24 @@ struct EPUBBook: Sendable {
     return BookMarkup(d)
   }
 
-  func context(_ file: Int, bookId: Int64) -> BookMarkup.Context {
+  /// 一个文件用到的样式合在一起；读不到的跳过
+  private func style(_ m: BookMarkup, _ file: Int) -> BookStyleSheet {
+    BookStyleSheet(m.sheets.prefix(32).compactMap { s in
+      switch s {
+      case .text(let css): return css
+      case .link(let href):
+        guard let path = BookPath.resolve(href, from: package.spine[file].path)?.path, let d = try? package.zip.read(path, limit: Self.styleLimit) else { return nil }
+        return String(decoding: d, as: UTF8.self)
+      }
+    })
+  }
+  private static let styleLimit = 2 << 20
+
+  func context(_ file: Int, bookId: Int64, style: BookStyleSheet? = nil) -> BookMarkup.Context {
     BookMarkup.Context(
       file: file, path: package.spine[file].path,
       image: { p in package.imagePath(p).map { BookImageURL.make(bookId: bookId, path: $0) } },
-      spine: { package.spineIndex($0) })
+      spine: { package.spineIndex($0) }, style: style)
   }
 
   func html(_ s: EPUBSource, bookId: Int64) throws(VersoError) -> String {
@@ -64,7 +77,7 @@ struct EPUBBook: Sendable {
       let m = try markup(p.f)
       // 指向整个文件的链接要有地方落脚
       if p.from == nil { out += "<a data-verso-anchor=\"\(BookLink.anchor(file: p.f, ""))\"></a>" }
-      out += m.html(m.range(p), context(p.f, bookId: bookId))
+      out += m.html(m.range(p), context(p.f, bookId: bookId, style: style(m, p.f)))
     }
     return out
   }

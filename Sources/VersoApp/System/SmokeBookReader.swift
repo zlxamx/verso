@@ -7,6 +7,8 @@ import WebKit
 
 enum SmokeBookReader {
   static func run(_ app: AppStore, book url: URL) async {
+    // 这里按滚动版式走；双页的在 SmokeBookSpread
+    app.updateSettings { $0.bookLayout = .scroll }
     guard let books = app.env.books, let window = KeyboardShortcuts.shared.mainWindow else { return Smoke.fail("库没打开或没有窗口") }
     let hints = UserDefaults.standard.integer(forKey: FocusStore.hintKey)
     defer { UserDefaults.standard.set(hints, forKey: FocusStore.hintKey) }

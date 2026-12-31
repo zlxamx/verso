@@ -7,6 +7,7 @@ struct BookTopBar: View {
   let app: AppStore
   let book: BookReaderStore
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.bookSurface) private var surface
   @State private var sides: [CGFloat] = [0, 0]
   @State private var width: CGFloat = 0
 
@@ -22,7 +23,7 @@ struct BookTopBar: View {
     // 放在背景里：窗口窄时只截标题，不会把顶栏撑宽
     .background { BookTitleLabel(book: book).padding(.leading, titleInsets.0).padding(.trailing, titleInsets.1) }
     .background(WindowDragArea())
-    .background(VersoPalette.bg(dark))
+    .background(surface)
     .overlay(alignment: .bottom) {
       ZStack(alignment: .bottom) {
         if book.focus.isActive { Rectangle().fill(VersoPalette.line(dark)).frame(height: 1) }
@@ -58,6 +59,7 @@ struct BookTopBar: View {
     HStack(spacing: 2) {
       TranslationToolbarItems(reader: book.translation, showTokenEstimate: app.settings.showTokenEstimate)
         .padding(.trailing, 6)
+      BookStyleButton(app: app, book: book)
       VersoIconButton(
         systemImage: "highlighter", helpText: book.notes.drawerOpen ? "收起本书笔记" : "本书笔记", active: book.notes.drawerOpen
       ) { book.notes.toggleDrawer() }
@@ -148,10 +150,6 @@ private struct BookMoreMenu: View {
     let dark = scheme == .dark
     Menu {
       if book.translation.hasSome { TranslationMenuItems(reader: book.translation) }
-      Section("版式") {
-        layoutItem("滚动", .scroll)
-        layoutItem("双页", .spread)
-      }
       Button("标为读完") {
         book.markFinished()
         app.show("已标为读完")
@@ -171,9 +169,5 @@ private struct BookMoreMenu: View {
     .onHover { hovered = $0 }
     .help("更多操作")
     .accessibilityLabel("更多操作")
-  }
-
-  private func layoutItem(_ title: String, _ layout: BookLayout) -> some View {
-    Toggle(title, isOn: Binding(get: { app.settings.bookLayout == layout }, set: { _ in app.updateSettings { $0.bookLayout = layout } }))
   }
 }

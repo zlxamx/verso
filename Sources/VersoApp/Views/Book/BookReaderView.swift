@@ -13,13 +13,26 @@ enum BookColumn {
   }
 }
 
+extension EnvironmentValues {
+  /// 书页外面的底色：顶栏、底部进度都用它
+  @Entry var bookSurface = Color.clear
+}
+
 struct BookReaderView: View {
   let app: AppStore
   let book: BookReaderStore
-  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorScheme) private var appScheme
 
   var body: some View {
-    let dark = scheme == .dark
+    let theme = app.settings.bookTheme
+    let dark = theme.isDark ?? (appScheme == .dark)
+    let surface = Color(hex: app.settings.bookLayout == .spread ? theme.desk(dark: dark) : theme.page(dark: dark))
+    content(dark, surface)
+      .environment(\.colorScheme, dark ? .dark : .light)
+      .environment(\.bookSurface, surface)
+  }
+
+  private func content(_ dark: Bool, _ surface: Color) -> some View {
     HStack(spacing: 0) {
       VStack(spacing: 0) {
         // 专注时顶栏和横幅浮在正文上；正文在视图树里的位置不变，WKWebView 不重建
@@ -27,7 +40,7 @@ struct BookReaderView: View {
           BookTopBar(app: app, book: book)
           BookBanner(book: book, lineBelow: true)
         }
-        page(dark)
+        page(surface)
       }
       .modifier(BookChrome(app: app, book: book))
       if book.notes.drawerOpen {
@@ -35,14 +48,14 @@ struct BookReaderView: View {
         BookNotesDrawer(app: app, book: book)
       }
     }
-    .background(VersoPalette.bg(dark))
+    .background(surface)
     .modifier(TranslationDialogs(reader: book.translation))
     .modifier(DeleteExcerptAlert(notes: book.notes))
   }
 
-  private func page(_ dark: Bool) -> some View {
+  private func page(_ surface: Color) -> some View {
     ZStack {
-      VersoPalette.bg(dark)
+      surface
       if let bridge = book.bridge {
         ReaderWebView(bridge: bridge)
           .opacity(book.chapter == nil ? 0 : 1)

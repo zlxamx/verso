@@ -52,6 +52,8 @@ final class ReaderBridge: NSObject {
     case openNote(BookLink)
     /// 书：注释都收起了（点别处、滚远、换章）
     case noteClosed
+    /// 点了写在小图标里的注释，网页自己放出来了
+    case noteOpened
     /// 书、双页：现在是第几页；nil = 换回滚动了
     case pages(Pages?)
     /// 书、双页：已经是这一章的头（尾），还往外翻
@@ -272,6 +274,9 @@ final class ReaderBridge: NSObject {
     var reduceMotion: Bool
     /// 书按页显示；文章不传
     var paged: Bool? = nil
+    /// 读书的背景；文章不传（带了就用书的行距）
+    var bookTheme: String? = nil
+    var bookIndent: Bool? = nil
   }
 
   func loadArticle(_ p: LoadPayload) async {
@@ -446,6 +451,8 @@ final class ReaderBridge: NSObject {
       if let link = BookLink(url: msg["url"] as? String ?? "") { onMessage?(.openNote(link)) }
     case "noteClosed":
       onMessage?(.noteClosed)
+    case "noteOpened":
+      onMessage?(.noteOpened)
     case "pages":
       onMessage?(.pages(Self.decodeMessage(msg, as: Pages.self)))
     case "pageEdge":

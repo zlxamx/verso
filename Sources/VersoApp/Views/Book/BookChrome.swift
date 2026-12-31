@@ -50,6 +50,7 @@ private struct BookBottom: View {
   /// 正文栏偏了多少
   let shift: CGFloat
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.bookSurface) private var surface
   @Environment(\.versoAccent) private var accent
 
   var body: some View {
@@ -85,7 +86,7 @@ private struct BookBottom: View {
       Rectangle().fill(color).frame(width: geo.size.width * CGFloat(book.bookPercent) / 100)
     }
     .frame(height: 2)
-    .background(book.progressVisible ? VersoPalette.bg(scheme == .dark) : .clear)
+    .background(book.progressVisible ? surface : .clear)
     .allowsHitTesting(false)
     .accessibilityElement()
     .accessibilityLabel("全书进度")
@@ -136,6 +137,7 @@ private struct BookProgressText: View {
   let book: BookReaderStore
   let shift: CGFloat
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.bookSurface) private var surface
 
   var body: some View {
     let dark = scheme == .dark
@@ -152,8 +154,8 @@ private struct BookProgressText: View {
     .padding(.trailing, book.pages?.right ?? 20)
     .offset(x: shift)
     .frame(maxWidth: .infinity)
-    .frame(height: 38)
-    .background(VersoPalette.bg(dark))
+    .frame(height: 34)
+    .background(surface)
     .allowsHitTesting(false)
     .accessibilityElement(children: .combine)
   }

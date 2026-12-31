@@ -311,3 +311,56 @@ struct EPUBTests {
     #expect(deep.nodes.count == 50_001)
   }
 }
+
+@Suite("书自带的样式")
+struct BookStyleTests {
+  private func html(_ css: String, _ body: String) -> String {
+    let m = BookMarkup(Data("<html><head><style>\(css)</style></head><body>\(body)</body></html>".utf8))
+    let sheet = BookStyleSheet(m.sheets.compactMap { if case .text(let s) = $0 { s } else { nil } })
+    return m.html(0..<m.tokens.count, .init(file: 0, path: "a.xhtml", image: { "verso-reader://app/book/1/" + $0 }, spine: { _ in nil }, style: sheet))
+  }
+  private let filler = "<p>" + String(repeating: "正文", count: 60) + "</p>"
+
+  @Test("对齐、缩进、楷体、字号带过来；CSS 原文、class、style 不带")
+  func basics() {
+    let out = html(
+      "@font-face{font-family:x;src:url(a.ttf)} /* 注 */ p{text-indent:2em} .c, .r{text-indent:0;text-align:center} .r{text-align:right} .kt{font-family:\"楷体\",serif;margin:1em 0 1em 2em} .n{font-size:.8em}",
+      filler + "<p class=\"c\">图注</p><p class=\"r\">署名</p><p class=\"kt\">引文</p><p class=\"n\" style=\"color:#9D6F2F\">小字</p>")
+    #expect(out.contains("<p data-verso-indent=\"1\">正文"))
+    #expect(out.contains("<p data-verso-align=\"center\" data-verso-indent=\"0\">图注"))
+    #expect(out.contains("<p data-verso-align=\"right\" data-verso-indent=\"0\">署名"))
+    #expect(out.contains("<p data-verso-indent=\"1\" data-verso-inset=\"\" data-verso-font=\"kai\">引文"))
+    #expect(out.contains("data-verso-size=\"80\" data-verso-color=\"9d6f2f\">小字"))
+    #expect(!out.contains("class=") && !out.contains("style=") && !out.contains("url("))
+  }
+
+  @Test("正文多数用的字体、字号、颜色当作普通，不会整本变小变色")
+  func usual() {
+    let out = html("body{font-family:楷体;font-size:0.8em;color:#335577} .big{font-size:1.5em}", filler + "<p class=\"big\">大</p>")
+    #expect(out.contains("<p>正文") && out.contains("<p data-verso-size=\"150\">大"))
+  }
+
+  @Test("粗体、斜体写在 span 上也认；隐藏的藏起来；套着的选择器和先后都对")
+  func cascade() {
+    let out = html(
+      ".b{font-weight:bold} .no{display:none} div.q p{text-align:center} div > p.x{text-align:right} p.x{text-align:left} h2{font-size:3em;text-align:center}",
+      filler + "<h2>题</h2><p>一<span class=\"b\">二</span><span>三</span></p><p class=\"no\">藏</p><div class=\"q\"><p>中</p></div><div><p class=\"x\">右</p></div>")
+    #expect(out.contains("<h2 data-verso-align=\"center\">题"))
+    #expect(out.contains("<p>一<span data-verso-bold=\"1\">二</span>三</p>"))
+    #expect(out.contains("<p data-verso-hidden=\"\">藏"))
+    #expect(out.contains("<p data-verso-align=\"center\">中") && out.contains("<p data-verso-align=\"right\">右"))
+  }
+
+  @Test("字里的小图留在行内，单独的图不动；图标里的注释标出来")
+  func images() {
+    let out = html("", "<p>庾<img src=\"a.png\"/>见王室多难</p><p><img src=\"b.png\" width=\"40%\"/></p><p>句末<img class=\"qqreader-footnote\" alt=\"这是一条注释\" src=\"n.png\"/></p><p><img src=\"c.png\"/><br/>图注</p>")
+    #expect(out.contains("a.png\" data-verso-inline=\"2\">") && out.contains("b.png\" data-verso-width=\"40\">"))
+    #expect(out.contains("data-verso-inline=\"1\" data-verso-note=\"\"") && out.contains("c.png\"><br>"))
+  }
+
+  @Test("乱写的 CSS 不会出错，也不会把别的东西带进来")
+  func broken() {
+    let out = html("p{color:red;} } {{ .a{ text-align:center; } @media x { p { display:none } } p::before{content:'x'} .a", filler + "<p style=\"text-indent:expression(alert(1));font-size:9999em\">x</p>")
+    #expect(!out.contains("expression") && !out.contains("hidden") && !out.contains("9999"))
+  }
+}

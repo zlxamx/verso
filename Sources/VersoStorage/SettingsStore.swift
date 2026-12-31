@@ -39,6 +39,9 @@ public enum SettingsCodec {
     if let v = bool("reduceMotion") { s.reduceMotion = v }
     if let v = bool("showThumbnails") { s.showThumbnails = v }
     if let v = en("bookLayout", BookLayout.self) { s.bookLayout = v }
+    if let v = int("bookFontSize"), Settings.bookFontSizes.contains(v) { s.bookFontSize = v }
+    if let v = en("bookTheme", BookTheme.self) { s.bookTheme = v }
+    if let v = bool("bookIndent") { s.bookIndent = v }
     if let v = en("translationEngine", TranslationEngine.self) { s.translationEngine = v }
     if let v = str("aiConsentHost") { s.aiConsentHost = v }
     // 快捷键：不认识的操作、不允许的键忽略；和默认相同的不存
@@ -92,6 +95,9 @@ public enum SettingsCodec {
     put("reduceMotion", old.reduceMotion, new.reduceMotion, new.reduceMotion)
     put("showThumbnails", old.showThumbnails, new.showThumbnails, new.showThumbnails)
     put("bookLayout", old.bookLayout, new.bookLayout, new.bookLayout.rawValue)
+    put("bookFontSize", old.bookFontSize, new.bookFontSize, new.bookFontSize)
+    put("bookTheme", old.bookTheme, new.bookTheme, new.bookTheme.rawValue)
+    put("bookIndent", old.bookIndent, new.bookIndent, new.bookIndent)
     if old.translationEngine != new.translationEngine { o["translationEngine"] = new.translationEngine?.rawValue }
     put("aiConsentHost", old.aiConsentHost, new.aiConsentHost, new.aiConsentHost)
     if old.shortcuts != new.shortcuts {
@@ -116,6 +122,7 @@ public enum SettingsCodec {
     }
     guard s.refreshIntervalMin >= 0 else { throw VersoError(.validation, "刷新间隔需要是不小于 0 的整数。") }
     guard (15...18).contains(s.readerFontSize) else { throw VersoError(.validation, "正文字号需要在 15 到 18 之间。") }
+    guard Settings.bookFontSizes.contains(s.bookFontSize) else { throw VersoError(.validation, "读书的字号需要在 14 到 30 之间。") }
     guard s.shortcuts.values.allSatisfy(ShortcutAction.isAllowedKey) else { throw VersoError(.validation, "快捷键只能是字母、数字或符号单键。") }
     if let key = shortcutConflicts(s).first { throw VersoError(.validation, "快捷键「\(key.uppercased())」被多个操作使用。") }
   }

@@ -391,6 +391,39 @@ public enum Theme: String, Codable, Sendable, CaseIterable { case system, light,
 public enum AccentColor: String, Codable, Sendable, CaseIterable { case blue, orange, teal, purple, pink, amber, slate }
 public enum ReaderFont: String, Codable, Sendable, CaseIterable { case sans, serif }
 public enum BookLayout: String, Codable, CaseIterable, Sendable { case scroll, spread }
+/// 读书的背景。auto = 跟随 App 的浅色 / 深色
+public enum BookTheme: String, Codable, CaseIterable, Sendable {
+  case auto, white, sepia, green, dark
+
+  public var label: String {
+    switch self {
+    case .auto: "跟随外观"
+    case .white: "白色"
+    case .sepia: "米黄"
+    case .green: "浅绿"
+    case .dark: "深色"
+    }
+  }
+  /// 要不要深色；nil = 跟随 App
+  public var isDark: Bool? { self == .auto ? nil : self == .dark }
+
+  /// 书页的底色；和 reader.css 里 .verso-book 的 --color-bg 一致
+  public func page(dark: Bool) -> UInt32 {
+    switch self {
+    case .sepia: 0xF7EFDF
+    case .green: 0xE2EEDD
+    default: isDark ?? dark ? 0x1C1C1D : 0xFFFFFF
+    }
+  }
+  /// 双页时书页外面的底色；和 --book-desk 一致
+  public func desk(dark: Bool) -> UInt32 {
+    switch self {
+    case .sepia: 0xECE2CD
+    case .green: 0xD5E3CF
+    default: isDark ?? dark ? 0x262628 : 0xF4F5F7
+    }
+  }
+}
 public enum ReaderLineHeight: String, Codable, Sendable, CaseIterable { case compact, normal, relaxed }
 /// 侧栏订阅源在各自文件夹内的排序；文件夹本身的顺序不变
 public enum FeedSortOrder: String, Codable, Sendable, CaseIterable {
@@ -475,8 +508,14 @@ public struct Settings: Equatable, Sendable {
   public var reduceMotion = false
   /// 文章列表显示缩略图（只有 Mac 端用）
   public var showThumbnails = true
-  /// 读书的版式（只有 Mac 端用）
-  public var bookLayout: BookLayout = .scroll
+  /// 读书的版式：左右翻页（Mac 上是双页）或上下滚动
+  public var bookLayout: BookLayout = .spread
+  /// 读书的字号，和文章分开
+  public var bookFontSize = 18
+  public static let bookFontSizes = 14...30
+  public var bookTheme: BookTheme = .auto
+  /// 读书时段首缩进（书里写明不缩进的段除外）
+  public var bookIndent = false
   /// 只有手机端用。nil = 没选过：填了 Key 用 DeepSeek，没填用系统翻译
   public var translationEngine: TranslationEngine?
   /// 只有手机端用。同意把要翻译的内容发给哪个地址；换了接口地址要重新同意

@@ -700,6 +700,11 @@ final class BookReaderStore {
   func applyAppearance(_ s: VersoModels.Settings) {
     var a = ReaderBridge.Appearance(s)
     a.paged = s.bookLayout == .spread
+    a.fontSize = s.bookFontSize
+    a.bookTheme = s.bookTheme.rawValue
+    a.bookIndent = s.bookIndent
+    // 网页里的深浅色跟着视图的外观走
+    bridge?.webView.appearance = s.bookTheme.isDark.flatMap { NSAppearance(named: $0 ? .darkAqua : .aqua) }
     Task { await page.setAppearance(a) }
   }
 
@@ -720,6 +725,7 @@ final class BookReaderStore {
     case .openBookLink(let link, _): open(link)
     case .openNote(let link): openNotePage(link)
     case .noteClosed: noteOpen = false
+    case .noteOpened: noteOpen = true
     case .find(let r): find.changed(r)
     case .pages(let p):
       // 很长的一章翻一页不到 1%，不能只靠百分比知道位置变了

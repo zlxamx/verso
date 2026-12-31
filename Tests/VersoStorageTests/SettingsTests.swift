@@ -42,11 +42,18 @@ struct SettingsTests {
   @Test("读书的版式：默认滚动，选了双页能读回；不认识的值当滚动")
   func bookLayout() async throws {
     let (db, s, _) = try make(#"{"theme":"dark"}"#)
-    #expect(try await s.get().0.bookLayout == .scroll)
-    _ = try await s.update { $0.bookLayout = .spread }
     #expect(try await s.get().0.bookLayout == .spread)
-    #expect(try rawApp(db)["bookLayout"] as? String == "spread")
-    #expect(SettingsCodec.decode(["bookLayout": "x"]).bookLayout == .scroll)
+    _ = try await s.update { $0.bookLayout = .scroll }
+    #expect(try await s.get().0.bookLayout == .scroll)
+    #expect(try rawApp(db)["bookLayout"] as? String == "scroll")
+    #expect(SettingsCodec.decode(["bookLayout": "x"]).bookLayout == .spread)
+    #expect(try await s.get().0.bookFontSize == 18)
+    #expect(try await s.get().0.bookIndent == false)
+    _ = try await s.update { $0.bookFontSize = 24; $0.bookTheme = .sepia; $0.bookIndent = true }
+    let v = try await s.get().0
+    #expect(v.bookFontSize == 24 && v.bookTheme == .sepia && v.bookIndent)
+    #expect(SettingsCodec.decode(["bookFontSize": 99, "bookTheme": "x"]).bookFontSize == 18)
+    await #expect(throws: VersoError.self) { try await s.update { $0.bookFontSize = 40 } }
   }
 
   @Test("单价只改一项时另一项保留")

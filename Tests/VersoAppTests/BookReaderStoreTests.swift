@@ -517,11 +517,17 @@ struct BookReaderStoreTests {
     let r = try await opened()
     var s = VersoModels.Settings()
     r.applyAppearance(s)
-    s.bookLayout = .spread
+    s.bookLayout = .scroll
+    s.bookFontSize = 22
+    s.bookTheme = .sepia
+    s.bookIndent = true
     r.applyAppearance(s)
     try await wait { page.looks.count == 2 }
-    #expect(page.looks.map(\.paged) == [false, true])
-    #expect(ReaderBridge.Appearance(s).paged == nil, "文章不带版式")
+    #expect(page.looks.map(\.paged) == [true, false], "默认双页")
+    #expect(page.looks.map(\.fontSize) == [18, 22], "和文章的字号分开")
+    #expect(page.looks.map(\.bookTheme) == ["auto", "sepia"] && page.looks.map(\.bookIndent) == [false, true], "首行缩进默认关")
+    let article = ReaderBridge.Appearance(s)
+    #expect(article.paged == nil && article.bookTheme == nil && article.bookIndent == nil && article.fontSize == 16, "文章不带这些")
   }
 
   // MARK: - 专注、Esc

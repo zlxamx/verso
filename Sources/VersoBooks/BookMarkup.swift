@@ -17,6 +17,11 @@ struct BookMarkup: Sendable {
   private let counts: [TextCount]
   private let images: [Int]
   let title: String
+  /// html、body 的开标签：样式从它们往里传
+  let roots: [MarkupToken]
+  /// 这个文件用的样式，文中先后
+  enum Sheet: Sendable { case link(String), text(String) }
+  let sheets: [Sheet]
 
   /// 连内容一起丢掉
   private static let dropped: Set<String> = [
@@ -32,15 +37,27 @@ struct BookMarkup: Sendable {
   init(_ data: Data) {
     let raw = MarkupScanner.scan(TextDecoding.markup(data))
     var title = "", inTitle = false
+    var roots: [MarkupToken] = [], sheets: [Sheet] = []
     var kept: [MarkupToken] = []
     // 丢掉的子树：名字和还没关上的层数
     var skip: (name: String, depth: Int)?
     let hasBody = raw.contains { $0.kind == .open && $0.local == "body" }
     var inBody = !hasBody
+    var inStyle = false
     for t in raw {
       let name = t.local
       if t.kind == .open, name == "title" { inTitle = !t.selfClosing } else if t.kind == .close, name == "title" { inTitle = false }
       if inTitle, t.kind == .text { title += t.text }
+      if t.kind == .open, name == "html" || name == "body", roots.count < 2 {
+        var root = t
+        root.name = name
+        roots.append(root)
+      }
+      if t.kind == .open, name == "link", t.attrs["rel"]?.lowercased().contains("stylesheet") == true, let href = t.attrs["href"] { sheets.append(.link(href)) }
+      if t.kind == .open, name == "style" { inStyle = true } else if inStyle {
+        if t.kind == .text { sheets.append(.text(t.text)) }
+        inStyle = false
+      }
       if name == "body", t.kind != .text {
         // 不靠 </body> 收尾：有的书后面还有内容
         inBody = true
@@ -129,8 +146,12 @@ struct BookMarkup: Sendable {
     self.cuts = cuts
     self.counts = counts
     self.images = images
+    self.roots = roots
+    self.sheets = sheets
     self.title = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
   }
+
+  static func isBlock(_ name: String) -> Bool { blockTags.contains(name) }
 
   static func id(_ t: MarkupToken) -> String? {
     let id = t.attrs["id"] ?? t.attrs["xml:id"] ?? (t.name == "a" ? t.attrs["name"] : nil)
@@ -286,6 +307,8 @@ struct BookMarkup: Sendable {
     var image: (String) -> String?
     /// 包里的路径 → spine 序号
     var spine: (String) -> Int?
+    /// 书自带的样式；nil = 不看
+    var style: BookStyleSheet?
   }
 
   private static let allowed: Set<String> = [
@@ -303,9 +326,11 @@ struct BookMarkup: Sendable {
 
   /// 写出 [range] 这一段，外面还开着的元素补上，结尾关好
   func html(_ range: Range<Int>, _ ctx: Context) -> String {
+    let looks = ctx.style.map(looks)
+    let writer = LookWriter(usual: looks?.usual ?? BookLook())
     var out = ""
     // out 里开着的元素；name 为空 = 没写出去（不认识的标签、太深）
-    var stack: [(source: String, name: String)] = []
+    var stack: [Written] = []
     var depth = 0
     var i = 0
     var started = range.lowerBound == 0
@@ -314,7 +339,7 @@ struct BookMarkup: Sendable {
       if !started, i == range.lowerBound {
         started = true
         // 上一章留下来还开着的壳
-        for e in stack where !e.name.isEmpty { out += "<\(e.name)>" }
+        for e in stack where !e.name.isEmpty { out += "<\(e.name)\(e.style)>" }
       }
       switch t.kind {
       case .text:
@@ -323,15 +348,18 @@ struct BookMarkup: Sendable {
         if Self.implicitEnd.contains(t.name), let last = stack.last, last.source == t.name { close(&out, &stack, &depth, started) }
         let isVoid = Self.void.contains(t.name)
         if isVoid {
-          if started { out += voidTag(t, ctx) }
+          if started { out += voidTag(t, i, ctx, looks?.of[i]) }
           break
         }
-        let written = depth < Self.maxDepth ? tag(t, i, ctx) : nil
+        let outer = stack.last?.look ?? writer.usual
+        let look = looks?.of[i] ?? outer
+        let style = looks == nil || !Self.allowed.contains(t.name) && t.name != "span" && t.name != "font" && t.name != "center" ? "" : writer.attrs(t.name, look, outer: outer)
+        let written = depth < Self.maxDepth ? tag(t, i, ctx, style) : nil
         if started, let written { out += written.open }
         if t.selfClosing {
           if started, let written { out += "</\(written.name)>" }
         } else {
-          stack.append((t.name, written?.name ?? ""))
+          stack.append(Written(source: t.name, name: written?.name ?? "", style: style, look: written == nil ? outer : look))
           if written != nil { depth += 1 }
         }
       case .close:
@@ -348,7 +376,14 @@ struct BookMarkup: Sendable {
     return out
   }
 
-  private func close(_ out: inout String, _ stack: inout [(source: String, name: String)], _ depth: inout Int, _ started: Bool) {
+  private struct Written {
+    var source: String
+    var name: String
+    var style: String
+    var look: BookLook
+  }
+
+  private func close(_ out: inout String, _ stack: inout [Written], _ depth: inout Int, _ started: Bool) {
     let e = stack.removeLast()
     guard !e.name.isEmpty else { return }
     depth -= 1
@@ -359,21 +394,28 @@ struct BookMarkup: Sendable {
     Self.id(t).map { " data-verso-anchor=\"\(MarkupScanner.escape(BookLink.anchor(file: ctx.file, $0), attribute: true))\"" } ?? ""
   }
 
-  private func voidTag(_ t: MarkupToken, _ ctx: Context) -> String {
+  private func voidTag(_ t: MarkupToken, _ at: Int, _ ctx: Context, _ look: BookLook?) -> String {
+    let hidden = look?.hidden == true ? " data-verso-hidden=\"\"" : ""
     switch t.name {
-    case "br", "hr", "wbr": return "<\(t.name)\(anchor(t, ctx))>"
+    case "br", "hr", "wbr": return "<\(t.name)\(anchor(t, ctx))\(hidden)>"
     case "img":
       guard let src = t.attrs["src"], let (path, _) = BookPath.resolve(src, from: ctx.path), let url = ctx.image(path) else { return "" }
       var out = "<img src=\"\(MarkupScanner.escape(url, attribute: true))\"\(anchor(t, ctx))"
       for k in ["alt", "title"] { if let v = t.attrs[k], !v.isEmpty { out += " \(k)=\"\(MarkupScanner.escape(v, attribute: true))\"" } }
-      return out + ">"
+      let inline = inlineImage(at)
+      if inline > 0 { out += " data-verso-inline=\"\(inline)\"" }
+      // 微信读书、多看的书：注释写在一个小图标的 alt 里
+      if t.attrs["class"]?.lowercased().contains("footnote") == true, (t.attrs["alt"] ?? "").count > 4 { out += " data-verso-note=\"\"" }
+      let width = look?.width ?? t.attrs["width"].flatMap { $0.hasSuffix("%") ? Int($0.dropLast()) : nil }.flatMap { (5...100).contains($0) ? $0 : nil }
+      if inline == 0, let width { out += " data-verso-width=\"\(width)\"" }
+      return out + hidden + ">"
     default: return ""
     }
   }
 
   /// nil = 这个标签不写，里面的内容照写
-  private func tag(_ t: MarkupToken, _ at: Int, _ ctx: Context) -> (name: String, open: String)? {
-    let id = anchor(t, ctx)
+  private func tag(_ t: MarkupToken, _ at: Int, _ ctx: Context, _ style: String) -> (name: String, open: String)? {
+    let id = anchor(t, ctx) + style
     guard Self.allowed.contains(t.name) else { return id.isEmpty ? nil : ("span", "<span\(id)>") }
     var attrs = id
     if t.name == "a", let href = t.attrs["href"], let url = link(href, t, at, ctx) {

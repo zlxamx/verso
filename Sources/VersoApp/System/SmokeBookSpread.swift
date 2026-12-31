@@ -119,67 +119,28 @@ enum SmokeBookSpread {
     await pause(150)
   }
 
-  /// 真的点开「⋯」，拍下弹出的菜单
-  private static func snapMenu(_ app: AppStore) async {
-    guard let out = app.env.smokePath, let window = KeyboardShortcuts.shared.mainWindow, let content = window.contentView else { return }
-    let path = URL(filePath: out).deletingLastPathComponent().appending(path: "menu-light.png").path
-    var titles: [String] = []
-    // 菜单开着时主线程在它自己的循环里，用 common 模式的计时器
-    let timer = Timer(timeInterval: 0.6, repeats: false) { _ in
-      MainActor.assumeIsolated {
-        let own = Int(ProcessInfo.processInfo.processIdentifier)
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        let menu = list.first { $0[kCGWindowOwnerPID as String] as? Int == own && ($0[kCGWindowLayer as String] as? Int ?? 0) >= 101 }
-        if let id = menu?[kCGWindowNumber as String] as? Int {
-          let p = Process()
-          p.executableURL = URL(filePath: "/usr/sbin/screencapture")
-          p.arguments = ["-x", "-o", "-l\(id)", path]
-          try? p.run()
-          p.waitUntilExit()
-        }
-        opened?.cancelTrackingWithoutAnimation()
-      }
-    }
-    let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
-      nonisolated(unsafe) let menu = n.object as? NSMenu
-      MainActor.assumeIsolated { opened = menu }
-    }
-    RunLoop.main.add(timer, forMode: .common)
-    let at = NSPoint(x: content.bounds.width - 29, y: content.bounds.height - 26)
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-        NSApp.postEvent(e, atStart: false)
-      }
-    }
-    await pause(1200)
-    NotificationCenter.default.removeObserver(watch)
-    titles = opened?.items.map { ($0.state == .on ? "✓" : "") + $0.title } ?? []
-    opened = nil
-    Smoke.check(titles.contains("版式") && titles.contains("滚动") && titles.contains("✓双页"), "「⋯」菜单里选版式：\(titles)")
-  }
-  private static var opened: NSMenu?
-
   // MARK: - 中文
 
   private static func layout(_ app: AppStore, _ book: Book, _ o: BookOutline, _ window: NSWindow) async throws {
     app.openBook(book.id)
     await Reader.shown(app, o.chapters[0].id)
-    Smoke.check(app.settings.bookLayout == .scroll && reader(app).pages == nil, "默认是滚动")
+    await Smoke.waitUntil { reader(app).pages != nil }
+    Smoke.check(app.settings.bookLayout == .spread && reader(app).pages != nil, "默认是双页")
+    await setLayout(app, .scroll)
     await Reader.scroll(app, to: 0.3)
     let before = await Reader.spot(app).id
     await setLayout(app, .spread)
     let there = await shows(app, before)
     Smoke.check(there, "换成双页：正在读的那段 \(before) 还在眼前")
     await snap(app, "odd-blocks")
-    await snapMenu(app)
-    // 逐页看完整章：行都在网格上、图不切开、标题不单独留在页底
+    // 逐页看完整章：图不切开、标题不单独留在页底
     let whole = await js(
       app, """
-        var flow = document.getElementById('verso-flow').getBoundingClientRect(), off = 0, n = 0, where = '', T = root.querySelector('table')
+        var flow = document.getElementById('verso-flow').getBoundingClientRect(), off = 0, n = 0, where = ''
         var step = parseFloat(css.getPropertyValue('--pg-page')) + parseFloat(css.getPropertyValue('--pg-gap')), H = page.height
+        // 每一行字都整个在页里
         root.querySelectorAll('p[data-block-id], li[data-block-id]').forEach(function (p) {
-          if (p.closest('table')) return
-          Array.from(p.getClientRects()).forEach(function (r) { n++; var y = (r.top - page.top) / line; if (Math.abs(y - Math.round(y)) > 0.06) { off++; if (!where) where = p.getAttribute('data-block-id') + ' ' + y.toFixed(2) } })
+          rects(p).forEach(function (r) { n++; if (r.top < page.top - 3 || r.bottom > page.bottom + 3) { off++; if (!where) where = p.getAttribute('data-block-id') + ' ' + r.top.toFixed(1) } })
         })
         var imgs = Array.from(root.querySelectorAll('img')).map(function (i) { return { parts: i.getClientRects().length, h: i.getBoundingClientRect().height } })
         var alone = Array.from(root.querySelectorAll('h1, h2')).filter(function (h) {
@@ -187,14 +148,14 @@ enum SmokeBookSpread {
         }).length
         var p = getComputedStyle(root.querySelector('p[data-block-id]')), li = getComputedStyle(root.querySelector('li'))
         var wide = Array.from(root.querySelectorAll('pre, table, blockquote')).filter(function (e) { return e.scrollWidth > parseFloat(css.getPropertyValue('--pg-page')) + 1 }).length
-        return { off: off, where: where + ' 表高 ' + T.getBoundingClientRect().height + ' 补 ' + T.style.getPropertyValue('--pg-rest'), n: n, imgs: imgs.length, cut: imgs.filter(function (i) { return i.parts !== 1 || i.h > H + 1 || i.h < 20 }).length, alone: alone,
-          indent: parseFloat(p.textIndent) / parseFloat(p.fontSize), align: p.textAlign, gap: p.marginTop, li: li.textIndent, wide: wide, line: line, H: H }
+        return { off: off, where: where, n: n, imgs: imgs.length, cut: imgs.filter(function (i) { return i.parts !== 1 || i.h > H + 1 || i.h < 20 }).length, alone: alone,
+          indent: parseFloat(p.textIndent) / parseFloat(p.fontSize), align: p.textAlign, gap: parseFloat(p.marginTop) / line, li: li.textIndent, wide: wide, line: line, H: H }
         """)
     func num(_ d: [String: Any], _ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? .nan }
-    Smoke.check(num(whole, "off") == 0 && num(whole, "n") > 50, "左右行对齐：\(num(whole, "n")) 处都在行格上，差的 \(num(whole, "off"))（\(whole["where"] ?? "")）")
+    Smoke.check(num(whole, "off") == 0 && num(whole, "n") > 50, "\(num(whole, "n")) 行字都整行在页里，被切的 \(num(whole, "off"))（\(whole["where"] ?? "")）")
     Smoke.check(num(whole, "imgs") == 2 && num(whole, "cut") == 0, "图不超过一页、不切开")
     Smoke.check(num(whole, "alone") == 0, "标题不单独留在页底")
-    Smoke.check(num(whole, "indent") == 2 && whole["gap"] as? String == "0px" && whole["li"] as? String == "0px" && whole["align"] as? String == "justify" && num(whole, "wide") == 0, "段首缩进两字、段间不空；列表不缩进；表格和代码不出页：\(whole)")
+    Smoke.check(num(whole, "indent") == 0 && abs(num(whole, "gap") - 0.5) < 0.02 && whole["li"] as? String == "0px" && whole["align"] as? String == "justify" && num(whole, "wide") == 0, "段首默认不缩进、段间空半行；列表不缩进；表格和代码不出页：\(whole)")
     let r = reader(app)
     r.mouseMoved(fromTop: 400, fromBottom: 400, fromSide: 40)
     let text = r.pages?.text ?? "-"
@@ -489,7 +450,7 @@ enum SmokeBookSpread {
     await pause(500)
     let zhMode = await js(app, "return { facing: document.documentElement.classList.contains('verso-facing'), indent: getComputedStyle(root.querySelector('p[data-block-id]')).textIndent }")
     let zhOn = await shows(app, place)
-    Smoke.check(zhMode["facing"] as? Bool == false && zhMode["indent"] as? String == "32px" && zhOn, "只看译文：普通双页，还是那一段")
+    Smoke.check(zhMode["facing"] as? Bool == false && zhMode["indent"] as? String == "0px" && zhOn, "只看译文：普通双页，还是那一段")
     await snap(app, "only-zh")
     t.cycleMode()
     await pause(500)

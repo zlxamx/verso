@@ -69,6 +69,8 @@ enum SmokeRealBooks {
     for (var n = walk.nextNode(); n; n = walk.nextNode()) {
       if (!n.nodeValue.trim() || n.parentElement.closest('.katex, sup, sub, rt')) continue
       g.selectNodeContents(n)
+      // 行首的全角空格会退到页外，看不见，不算
+      g.setStart(n, n.nodeValue.search(/\S/))
       Array.from(g.getClientRects()).forEach(function (r) { look(r, n.nodeValue.trim().slice(0, 12), '字') })
     }
     Array.from(root.querySelectorAll('img')).forEach(function (i) { Array.from(i.getClientRects()).forEach(function (r) { look(r, (i.getAttribute('src') || '').slice(-24), '图') }) })

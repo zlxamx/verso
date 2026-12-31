@@ -687,6 +687,7 @@
       if (prev) prev.node.remove()
       unwrapOriginal(el)
       inserted.delete(id)
+      syncIndent()
       if (prev && touchesDone && zhPlanIds.has(id)) repaintTranslations()
       return
     }
@@ -697,6 +698,7 @@
     var done = b.status === 'done'
     if (!prev || (prev.key.indexOf('done:') === 0) !== done) place(el, node, done)
     inserted.set(id, { node: node, key: key })
+    if (inserted.size === 1) syncIndent()
     // 译文整段重写（流式、重试、重新翻译）会冲掉译文侧的高亮：涉及的段落补画
     if (touchesDone && zhPlanIds.has(id)) repaintTranslations()
   }
@@ -753,13 +755,24 @@
       n.classList.toggle('verso-hide-zh', currentMode === 'original')
       n.classList.toggle('verso-only-zh', currentMode === 'zh')
     })
+    syncIndent()
+  }
+
+  /** 书：对照着看时一段原文一段译文，不缩进；其余像书 */
+  function syncIndent() {
+    var html = document.documentElement
+    html.classList.toggle('verso-indent', !!bookImages && !(currentMode === 'bilingual' && inserted.size > 0))
+    html.classList.toggle('verso-cjk', !!bookImages && (/^zh/.test(root.lang) || currentMode === 'zh'))
   }
 
   function setAppearance(a) {
     var s = document.documentElement.style
     if (a.font) s.setProperty('--reader-font', a.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)')
     if (a.fontSize) s.setProperty('--reader-font-size', a.fontSize + 'px')
-    if (a.lineHeight) s.setProperty('--reader-line-height', { compact: '1.62', normal: '1.72', relaxed: '1.88' }[a.lineHeight] || '1.72')
+    var lines = a.bookTheme ? { compact: '1.6', normal: '1.85', relaxed: '2.1' } : { compact: '1.62', normal: '1.72', relaxed: '1.88' }
+    if (a.lineHeight) s.setProperty('--reader-line-height', lines[a.lineHeight] || lines.normal)
+    document.documentElement.setAttribute('data-book-theme', a.bookTheme || '')
+    document.documentElement.setAttribute('data-book-indent', a.bookIndent ? 'on' : 'off')
     if (a.accent) document.documentElement.setAttribute('data-accent', a.accent)
     document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
     document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
@@ -2487,6 +2500,7 @@
     var body = el('div', 'verso-article verso-note-body')
     body.lang = root.lang
     body.innerHTML = sanitizeArticle(html)
+    dressBook(body)
     node.appendChild(body)
     if (action) {
       var go = el('button', null, action)
@@ -2656,10 +2670,12 @@
 
   var PAGE_TWO_MIN = 1000 // 网页够这么宽才放两页
   var PAGE_SIDE = 72 // 两边至少留这么宽，放翻页按钮
-  var PAGE_TOP = 32
-  var PAGE_BOTTOM = 56
+  var PAGE_TOP = 40
+  var PAGE_BOTTOM = 64
+  // 卡片：正文左右留多宽，离窗口底边多远（那里放页码）
+  var CARD_PAD = 72
+  var CARD_BOTTOM = 36
   var LATER_MS = 400
-  var ODD_BLOCKS = 'img, table, figure, .katex-display'
 
   /** 一个元素从哪到哪。按页显示时是接起来的坐标，和滚动版式一样相对现在的位置算 */
   function boxOf(node) {
@@ -2890,7 +2906,7 @@
     if (!pagedWanted || !bookImages) {
       if (!pg) return
       pg = null
-      ;['verso-paged', 'verso-two', 'verso-facing', 'verso-indent', 'verso-cjk'].forEach(function (c) { html.classList.remove(c) })
+      ;['verso-paged', 'verso-two', 'verso-facing'].forEach(function (c) { html.classList.remove(c) })
       flow.style.transform = ''
       flow.classList.remove('verso-turning')
       clearPins()
@@ -2917,7 +2933,7 @@
     var box = pageBox && !p.two ? pageBox : { side: PAGE_SIDE, top: PAGE_TOP, bottom: PAGE_BOTTOM }
     p.gap = p.two ? Math.round(Math.min(96, width / 15)) : PAGE_SIDE
     // 一行正好排满整数个字，两端对齐才不用拉开字距
-    p.page = Math.max(1, Math.floor(Math.min(p.two ? 540 : 660, p.two ? (width - PAGE_SIDE * 2 - p.gap) / 2 : width - box.side * 2) / font)) * font
+    p.page = Math.max(1, Math.floor(Math.min(p.two ? Math.max(540, font * 28) : Math.max(660, font * 34), p.two ? (width - PAGE_SIDE * 2 - p.gap) / 2 : width - box.side * 2) / font)) * font
     // 手机上一页正好一屏宽，跟着手指拖的时候看得到下一页
     if (box === pageBox) p.gap = width - p.page
     p.width = p.two ? p.page * 2 + p.gap : p.page
@@ -2929,16 +2945,18 @@
     p.per = p.two && !facing ? 2 : 1
     p.step = (facing ? p.width : p.page) + p.gap
     pg = p
-    var set = { 'verso-paged': true, 'verso-two': p.two, 'verso-facing': facing, 'verso-indent': !bilingual, 'verso-cjk': /^zh/.test(root.lang) || currentMode === 'zh' }
+    var set = { 'verso-paged': true, 'verso-two': p.two, 'verso-facing': facing }
     for (var c in set) html.classList.toggle(c, set[c])
-    var vars = { page: p.page, gap: p.gap, view: p.width, left: p.left, top: viewTop() + box.top, height: p.height, line: line }
+    var vars = {
+      page: p.page, gap: p.gap, view: p.width, left: p.left, top: viewTop() + box.top, height: p.height, line: line,
+      'card-top': viewTop() + 2, 'card-left': Math.max(8, p.left - CARD_PAD), 'card-width': Math.min(width - 16, p.width + CARD_PAD * 2),
+      'card-height': (window.innerHeight || 0) - viewTop() - 2 - CARD_BOTTOM
+    }
     for (var v in vars) html.style.setProperty('--pg-' + v, vars[v] + 'px')
     if (turned) placeAll()
     clearPins()
     tidyBlocks()
-    fillLines(!bilingual)
     keepHeadings(null)
-    fillLines(!bilingual)
     p.held = !!hold && holdLine(hold)
     var end = boxOf(root).bottom - viewTop() + scrollTop()
     var all = endNav && !endNav.hidden ? boxOf(endNav).bottom - viewTop() + scrollTop() : end
@@ -2953,25 +2971,34 @@
     for (var i = 0; i < old.length; i++) old[i].hasAttribute('data-verso-gap') ? old[i].remove() : old[i].removeAttribute('data-verso-pin')
   }
 
-  /** 图、表的高度不是行高的整数倍：下面补到整数行，左右两页的行才对得齐 */
-  function fillLines(grid) {
-    var odd = Array.prototype.filter.call(root.querySelectorAll(ODD_BLOCKS), function (n) { return !n.parentElement.closest(ODD_BLOCKS) })
-    // 表格落在页里的位置一变，高度也会变（WebKit 给跨页的行垫空）：量到不再变为止
-    for (var pass = 0, changed = true; changed && pass < 4; pass++) {
-      var rest = odd.map(function (n) {
-        var h = grid ? boxOf(n).height : 0
-        return (Math.ceil(h / pg.line - 0.01) * pg.line - h).toFixed(2) + 'px'
-      })
-      changed = false
-      odd.forEach(function (n, k) {
-        if (n.style.getPropertyValue('--pg-rest') === rest[k]) return
-        changed = true
-        n.style.setProperty('--pg-rest', rest[k])
-      })
+  /** 书：一章刚放进来时收拾一遍。书自带的颜色、图宽（BookStyle.swift 写成属性）在这里落到元素上 */
+  function dressBook(box) {
+    var ps = box.querySelectorAll('p, div')
+    for (var j = 0; j < ps.length; j++) {
+      // 段首自带空格的不再缩进；夹着长网址的不两端对齐，不然字距会被拉得很开
+      var lead = /^\s*/.exec(ps[j].textContent)[0].replace(/[^\u3000\u00a0]/g, '')
+      ps[j].toggleAttribute('data-verso-flush', !!lead)
+      if (lead) ps[j].style.setProperty('--book-lead', lead.replace(/\u00a0/g, '').length)
+      ps[j].toggleAttribute('data-verso-ragged', /[!-~]{25}/.test(ps[j].textContent))
+    }
+    var colored = box.querySelectorAll('[data-verso-color]')
+    for (var c = 0; c < colored.length; c++) {
+      var color = colored[c].getAttribute('data-verso-color')
+      if (/^[0-9a-f]{6}$/.test(color)) colored[c].style.setProperty('--book-color', '#' + color)
+    }
+    var imgs = box.querySelectorAll('img')
+    for (var i = 0; i < imgs.length; i++) {
+      var w = Number(imgs[i].getAttribute('data-verso-width'))
+      if (w >= 5 && w <= 100) imgs[i].style.width = w + '%'
+      // 只有一边是字的：大图是插图，不是字里的小图
+      if (imgs[i].getAttribute('data-verso-inline') === '1' && !imgs[i].hasAttribute('data-verso-note')) {
+        imgs[i].addEventListener('load', function () {
+          if (this.naturalHeight > 80) this.removeAttribute('data-verso-inline')
+        })
+      }
     }
   }
 
-  /** 段首自带空格的不再缩进；夹着长网址的不两端对齐，不然字距会被拉得很开 */
   function tidyBlocks() {
     var imgs = root.querySelectorAll('img[loading="lazy"]')
     // 后面几页的图到眼前才载入的话，页数会一路变
@@ -2983,11 +3010,6 @@
       var cells = tables[k].querySelectorAll('td, th')
       for (var n = 0; n < cells.length; n++) cells[n].toggleAttribute('data-verso-short', cells[n].textContent.trim().length <= 8)
       if (tables[k].offsetWidth > pg.page + 1) tables[k].setAttribute('data-verso-tight', '')
-    }
-    var ps = root.querySelectorAll('p, div')
-    for (var j = 0; j < ps.length; j++) {
-      ps[j].toggleAttribute('data-verso-flush', /^[\u3000\u00a0]/.test(ps[j].textContent))
-      ps[j].toggleAttribute('data-verso-ragged', /[!-~]{25}/.test(ps[j].textContent))
     }
   }
 
@@ -3163,6 +3185,17 @@
         }
       }
       var img = t.tagName === 'IMG' ? t : null
+      // 书：注释写在小图标的 alt 里
+      if (img && bookImages && img.hasAttribute('data-verso-note')) {
+        e.preventDefault()
+        noteLink = img
+        var tip = el('p', null, img.getAttribute('alt') || '')
+        showNote(tip.outerHTML, '', '')
+        post({ type: 'noteOpened' })
+        return
+      }
+      // 字里的小图不用放大看；在链接里的按链接处理
+      if (img && img.hasAttribute('data-verso-inline')) img = null
       // 与 Reader.tsx 相同：普通链接里的图片照旧去浏览器；没有链接或链接指向原图文件时打开预览
       var linkHref = a ? a.getAttribute('href') : null
       if (img && (!a || isImageLink(linkHref))) {
@@ -3245,6 +3278,7 @@
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
+      if (bookImages) dressBook(root)
       setModeClass(a.mode || 'bilingual')
       mermaidItems = collectMermaidItems(root)
       renderMathInContainer(root)

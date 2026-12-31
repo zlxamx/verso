@@ -195,6 +195,8 @@ public actor LiveBookService: BookService {
     func key(_ s: String) -> String { String(s.unicodeScalars.filter(CharacterSet.alphanumerics.contains)).lowercased() }
     let m = BookMarkup(Data(html.utf8.prefix(20_000)))
     let want = key(title)
+    // 开头就是图：多半是写着章名的题图，再画一个章名会单独占掉一页
+    if let i = m.tokens.firstIndex(where: { $0.name == "img" || $0.kind == .text && TextCount($0.text).chars > 0 }), m.tokens[i].name == "img", m.inlineImage(i) == 0 { return true }
     // 「一」「12」这样的章名，正文里碰巧就有：要单独占一段才算
     if want.count <= 2 { return !want.isEmpty && m.blocks.prefix(4).contains { key(m.text(m.element($0), limit: 20)) == want } }
     func head(_ m: BookMarkup) -> String { key(m.text(0..<m.tokens.count, limit: title.count * 2 + 60)) }

@@ -89,11 +89,12 @@ enum MarkupScanner {
         let (token, next) = openTag(b, i)
         out.append(token)
         i = next
-        // 脚本和样式里的 < 不是标签：整段丢掉
+        // 脚本和样式里的 < 不是标签：脚本整段丢掉，样式当作一段文字
         if !token.selfClosing, token.local == "script" || token.local == "style" {
           var j = i
           let close: StaticString = token.local == "script" ? "</script" : "</style"
           while j < n, !starts(close, at: j) { j += 1 }
+          if token.local == "style", j > i { out.append(MarkupToken(kind: .text, text: String(decoding: b[i..<j], as: UTF8.self))) }
           i = j
         }
         textStart = i

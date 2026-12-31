@@ -14,6 +14,8 @@ enum SmokeBooks {
   static func run(_ app: AppStore, mode: String) async {
     KeyboardShortcuts.shared.mainWindow?.setContentSize(NSSize(width: 1280, height: 820))
     await Smoke.waitUntil { app.treeLoaded && app.shelf.loaded }
+    // 这里按滚动版式走；双页的在 SmokeBookSpread
+    app.updateSettings { $0.bookLayout = .scroll }
     do {
       switch mode {
       case "read": try await read(app)

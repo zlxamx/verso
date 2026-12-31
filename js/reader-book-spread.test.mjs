@@ -167,7 +167,7 @@ describe.concurrent('双页版式', () => {
     ctx.look(false)
     expect(Math.abs(ctx.reader.anchorTopOf(id))).toBeLessThan(1)
     expect(ctx.of('pages').at(-1)).toEqual({ type: 'pages', total: 0 })
-    expect(ctx.document.documentElement.className).not.toMatch(/paged|two|facing|indent/)
+    expect(ctx.document.documentElement.className).not.toMatch(/paged|two|facing/)
     expect(ctx.document.querySelector('[data-verso-gap], [data-verso-pin]')).toBe(null)
   })
 

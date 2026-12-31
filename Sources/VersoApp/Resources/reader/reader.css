@@ -1452,27 +1452,267 @@ mark.verso-hl.verso-hl-pulse {
 
 /* ---------- 读书（html 带 .verso-book） ---------- */
 
+/* 背景：白、米黄、浅绿、深色（跟随 App 的外观，或在书里另选）。--book-desk 是双页时卡片外面的底色 */
+:root.verso-book:not(.verso-print) {
+  --color-bg: #ffffff;
+  --color-ink: #0d141e;
+  --color-heading: #0d141e;
+  --book-desk: #f4f5f7;
+  --book-gap: calc(var(--reader-font-size) * var(--reader-line-height) * 0.5);
+}
+
+:root.verso-book[data-book-theme='sepia']:not(.verso-print) {
+  --color-bg: #f7efdf;
+  --color-ink: #3a2f22;
+  --color-heading: #2e2418;
+  --color-muted: #75664f;
+  --color-surface: #eee4cf;
+  --color-line: #e2d6bd;
+  --color-sel: #e9ddc4;
+  --book-desk: #ece2cd;
+}
+
+:root.verso-book[data-book-theme='green']:not(.verso-print) {
+  --color-bg: #e2eedd;
+  --color-ink: #22301f;
+  --color-heading: #192616;
+  --color-muted: #57694f;
+  --color-surface: #d6e4d0;
+  --color-line: #c7d8c0;
+  --color-sel: #d0e0c9;
+  --book-desk: #d5e3cf;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root.verso-book:not(.verso-print) {
+    --color-bg: #1c1c1d;
+    --color-ink: #d0d3d8;
+    --color-heading: #eef0f4;
+    --book-desk: #262628;
+  }
+}
+
+/* 正文：两端对齐，段间空半行，居中、楷体这些跟书走（data-verso-*，由 BookStyle.swift 算好） */
+.verso-book .verso-article {
+  text-align: justify;
+  line-break: strict;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+.verso-book .verso-article [data-verso-ragged] {
+  text-align: start;
+}
+
+.verso-book .verso-article > * + *,
+.verso-book .verso-article * + p {
+  margin-top: 0;
+}
+
+.verso-book .verso-article :is(p, div[data-block-id], ul, ol, dl) {
+  margin: var(--book-gap) 0;
+}
+
+.verso-book .verso-article :is(li, td, th, dt, dd, figure) :is(p, div, ul, ol) {
+  margin: 0;
+}
+
+.verso-book .verso-article li + li {
+  margin-top: 0.3em;
+}
+
+/* 对照：一段原文一段译文成一组，组和组之间空得多一点 */
+.verso-book:not(.verso-indent) .verso-article :is(p, div[data-block-id]) {
+  margin: calc(var(--book-gap) * 1.7) 0 0;
+}
+
+/* 首行缩进默认关，在「字体」里打开。书里用全角空格当缩进的，关着时也退回到行首 */
+.verso-indent .verso-article [data-block-id][data-verso-flush]:not(td *, th *, li *) {
+  text-indent: calc(var(--book-lead, 0) * -1em);
+}
+
+[data-book-indent='on'].verso-cjk.verso-indent .verso-article :is(p, div)[data-block-id] {
+  text-indent: 2em;
+}
+
+[data-book-indent='on'].verso-indent .verso-article :is(p, div)[data-verso-indent='1'] {
+  text-indent: 1.5em;
+}
+
+[data-book-indent='on'].verso-cjk.verso-indent .verso-article :is(p, div)[data-verso-indent='1'] {
+  text-indent: 2em;
+}
+
+[data-book-indent='on'].verso-indent .verso-article :is(p, div):is([data-verso-indent='0'], [data-verso-flush], [data-verso-align='center'], [data-verso-align='right']),
+[data-book-indent='on'].verso-indent .verso-article :is([data-verso-align='center'], [data-verso-align='right'], li, td, th, dt, dd, figure) :is(p, div):not([data-verso-align='start']) {
+  text-indent: 0;
+}
+
+.verso-book .verso-article [data-verso-align='center'] {
+  text-align: center;
+}
+
+.verso-book .verso-article [data-verso-align='right'] {
+  text-align: right;
+}
+
+.verso-book .verso-article [data-verso-align='start'] {
+  text-align: justify;
+}
+
+.verso-book .verso-article [data-verso-inset] {
+  margin-left: 2em;
+}
+
+.verso-book .verso-article [data-verso-hidden] {
+  display: none;
+}
+
+.verso-book .verso-article [data-verso-font='kai'],
+.verso-book .verso-article:lang(zh) blockquote {
+  font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', var(--reader-font);
+}
+
+.verso-book .verso-article [data-verso-font='fang'] {
+  font-family: 'STFangsong', 'FangSong SC', 'FangSong', var(--reader-font);
+}
+
+.verso-book .verso-article [data-verso-font='text'] {
+  font-family: var(--reader-font);
+}
+
+.verso-book .verso-article [data-verso-bold='1'] {
+  font-weight: 600;
+}
+
+.verso-book .verso-article [data-verso-bold='0'] {
+  font-weight: 400;
+}
+
+.verso-book .verso-article [data-verso-italic='1']:not(:lang(zh)) {
+  font-style: italic;
+}
+
+.verso-book .verso-article [data-verso-italic='0'] {
+  font-style: normal;
+}
+
+.verso-book .verso-article :is(em, i, strong, b) {
+  color: inherit;
+}
+
+.verso-book .verso-article [data-verso-color] {
+  color: var(--book-color);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.verso-print).verso-book .verso-article [data-verso-color] {
+    color: color-mix(in oklab, var(--book-color) 50%, #ffffff);
+  }
+}
+
+.verso-book .verso-article [data-verso-size='75'] {
+  font-size: calc(var(--reader-font-size) * 0.75);
+}
+
+.verso-book .verso-article [data-verso-size='80'] {
+  font-size: calc(var(--reader-font-size) * 0.8);
+}
+
+.verso-book .verso-article [data-verso-size='85'] {
+  font-size: calc(var(--reader-font-size) * 0.85);
+}
+
+.verso-book .verso-article [data-verso-size='90'] {
+  font-size: calc(var(--reader-font-size) * 0.9);
+}
+
+.verso-book .verso-article [data-verso-size='100'] {
+  font-size: calc(var(--reader-font-size) * 1);
+}
+
+.verso-book .verso-article [data-verso-size='110'] {
+  font-size: calc(var(--reader-font-size) * 1.1);
+}
+
+.verso-book .verso-article [data-verso-size='120'] {
+  font-size: calc(var(--reader-font-size) * 1.2);
+}
+
+.verso-book .verso-article [data-verso-size='130'] {
+  font-size: calc(var(--reader-font-size) * 1.3);
+}
+
+.verso-book .verso-article [data-verso-size='140'] {
+  font-size: calc(var(--reader-font-size) * 1.4);
+}
+
+.verso-book .verso-article [data-verso-size='150'] {
+  font-size: calc(var(--reader-font-size) * 1.5);
+}
+
+.verso-book .verso-article [data-verso-size='175'] {
+  font-size: calc(var(--reader-font-size) * 1.75);
+}
+
+.verso-book .verso-article [data-verso-size='200'] {
+  font-size: calc(var(--reader-font-size) * 2);
+}
+
 /* 章名：App 画的（正文里没有时）和正文自带的一个样子 */
 .verso-book .verso-header:not(:empty) {
-  padding-bottom: 28px;
+  padding-bottom: 0;
   border-bottom: 0;
+}
+
+.verso-book:not(.verso-print) .verso-header:empty + .verso-article {
+  margin-top: 0;
+}
+
+.verso-book .verso-header:not(:empty) + .verso-article {
+  margin-top: calc(var(--reader-font-size) * 1.9);
+}
+
+.verso-book .verso-title,
+.verso-book .verso-article :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--reader-font);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--color-heading);
+  text-align: start;
+  -webkit-hyphens: none;
+  hyphens: none;
 }
 
 .verso-book .verso-title,
 .verso-book .verso-article h1 {
-  font-size: 34px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+  font-size: calc(var(--reader-font-size) * 1.5);
 }
 
 .verso-book .verso-article h1 {
-  margin-bottom: 0.9em;
+  margin: 1.4em 0 1.27em;
+}
+
+.verso-book .verso-article h2 {
+  margin: 1.6em 0 0.9em;
+  font-size: calc(var(--reader-font-size) * 1.3);
+}
+
+.verso-book .verso-article h3 {
+  margin: 1.5em 0 0.8em;
+  font-size: calc(var(--reader-font-size) * 1.15);
+}
+
+.verso-book .verso-article :is(h4, h5, h6) {
+  margin: 1.4em 0 0.7em;
+  font-size: calc(var(--reader-font-size) * 1.05);
 }
 
 /* 章名前面常有一个空的定位点，它不是第一个元素，但上面不该再空一截 */
-.verso-book .verso-article h1:first-of-type,
-.verso-book .verso-article > a:empty:first-child + * {
+.verso-book .verso-article :is(h1, h2, h3, p, div, figure):first-child,
+.verso-book .verso-article > a:empty:first-child + *,
+.verso-book .verso-article > a:empty:first-child + * > :first-child {
   margin-top: 0;
 }
 
@@ -1488,8 +1728,68 @@ mark.verso-hl.verso-hl-pulse {
 
 .verso-book .verso-article h1 + .verso-zh-heading {
   margin: 8px 0 1.6em;
-  font-size: 20px;
+  font-size: calc(var(--reader-font-size) * 1.15);
   font-weight: 400;
+}
+
+.verso-book .verso-article blockquote {
+  margin: var(--book-gap) 0;
+  padding: 0 0 0 2em;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+/* 图：不加圆角和描边，单独一块的居中 */
+.verso-book .verso-article img {
+  margin: var(--book-gap) auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.verso-book .verso-article figure {
+  margin: calc(var(--book-gap) * 1.5) 0;
+}
+
+.verso-book .verso-article figcaption {
+  font-family: inherit;
+  font-size: calc(var(--reader-font-size) * 0.85);
+  line-height: 1.6;
+}
+
+/* 夹在字里的小图（生僻字、注释号）：和字一样高，不另起一行 */
+.verso-book #verso-article img[data-verso-inline],
+.verso-book .verso-note-body img[data-verso-inline] {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 1.1em;
+  margin: 0 0.08em;
+  vertical-align: -0.16em;
+  outline: 0;
+  cursor: inherit;
+}
+
+.verso-book #verso-article img[data-verso-note] {
+  cursor: pointer;
+}
+
+/* 生僻字的小图多是白底黑字：融进有颜色的背景，深色时反过来 */
+/* 翻页的那一层隔开了页面底色，要给这一段自己的底色才混得进去 */
+.verso-book .verso-article [data-block-id]:has(img[data-verso-inline='2']) {
+  background: var(--color-bg);
+}
+
+.verso-book .verso-article img[data-verso-inline='2'] {
+  mix-blend-mode: multiply;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.verso-print).verso-book .verso-article img[data-verso-inline='2'] {
+    filter: invert(1);
+    mix-blend-mode: screen;
+  }
 }
 
 /* 书内链接不是外链，不带箭头 */
@@ -1707,15 +2007,21 @@ html:not(.verso-margin-on) #verso-margin,
   overflow: hidden;
 }
 
-/* 两页中间的线 */
-.verso-two #verso-page::after {
+/* 正文在一张卡片上，外面是底色（手机上整屏都是书页，不要卡片） */
+.verso-book.verso-paged:not(.verso-phone, .verso-print) body {
+  background: var(--book-desk);
+}
+
+.verso-book.verso-paged:not(.verso-phone, .verso-print) body::before {
   content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  background: color-mix(in srgb, var(--color-line) 70%, transparent);
+  position: fixed;
+  top: var(--pg-card-top);
+  left: var(--pg-card-left);
+  width: var(--pg-card-width);
+  height: var(--pg-card-height);
+  border-radius: 14px;
+  background: var(--color-bg);
+  box-shadow: 0 6px 28px rgb(0 0 0 / 0.05);
 }
 
 .verso-paged #verso-flow {
@@ -1741,20 +2047,6 @@ html:not(.verso-margin-on) #verso-margin,
   margin-top: 0;
 }
 
-.verso-paged .verso-header:not(:empty) {
-  padding-bottom: var(--pg-line);
-}
-
-.verso-paged .verso-header + .verso-article {
-  margin-top: 0;
-}
-
-.verso-paged .verso-title,
-.verso-paged #verso-article h1 {
-  font-size: 30px;
-  line-height: calc(var(--pg-line) * 1.5);
-}
-
 .verso-paged #verso-article :is(sup, sub) {
   line-height: 0;
 }
@@ -1769,13 +2061,9 @@ html:not(.verso-margin-on) #verso-margin,
 }
 
 .verso-paged #verso-article img {
-  max-height: var(--pg-height);
-  margin: var(--pg-line) auto;
+  /* 连上下留白一起不超过一页，不然会多出一张空白页 */
+  max-height: calc(var(--pg-height) - var(--book-gap) * 2 - 1px);
   object-fit: contain;
-  /* 描边画在里面：画在外面的会漏到上一页的底边 */
-  box-shadow: none;
-  outline: 1px solid var(--color-img-border);
-  outline-offset: -1px;
 }
 
 .verso-paged #verso-article figure img {
@@ -1821,88 +2109,6 @@ html:not(.verso-margin-on) #verso-margin,
 /* 注释不出这一页 */
 .verso-paged #verso-note {
   max-width: var(--pg-page);
-}
-
-/* 像书：段首缩进、段间不空行，高度都是整数行，左右两页的行对得齐 */
-.verso-indent #verso-article {
-  orphans: 1;
-  widows: 1;
-}
-
-.verso-indent .verso-title,
-.verso-indent #verso-article h1 {
-  line-height: calc(var(--pg-line) * 2);
-}
-
-.verso-indent #verso-article h1 {
-  margin: 0 0 var(--pg-line);
-}
-
-.verso-indent #verso-article h1:not(:first-of-type) {
-  margin-top: var(--pg-line);
-}
-
-.verso-indent #verso-article :is(h2, h3, h4, h5, h6) {
-  margin: var(--pg-line) 0;
-  line-height: var(--pg-line);
-}
-
-.verso-indent #verso-article :is(p, div, ul, ol, li, dl, dt, dd) {
-  margin-top: 0;
-  margin-bottom: 0;
-}
-
-.verso-indent #verso-article :is(p, div)[data-block-id] {
-  text-indent: 1.5em;
-}
-
-.verso-cjk.verso-indent #verso-article {
-  text-align: justify;
-}
-
-.verso-cjk.verso-indent #verso-article [data-verso-ragged] {
-  text-align: start;
-}
-
-.verso-cjk.verso-indent #verso-article :is(p, div)[data-block-id] {
-  text-indent: 2em;
-}
-
-.verso-indent #verso-article :is(p, div)[data-verso-flush],
-.verso-indent #verso-article :is(li, td, th, dt, dd, figure) :is(p, div),
-.verso-indent #verso-article blockquote > :only-child {
-  text-indent: 0;
-}
-
-.verso-indent #verso-article :is(h1, h2, h3, h4, h5, h6, td, th, pre, figcaption) {
-  text-align: start;
-}
-
-.verso-indent #verso-article figcaption {
-  text-align: center;
-}
-
-.verso-indent #verso-article > :is(ul, ol, dl, pre) {
-  margin: var(--pg-line) 0;
-}
-
-.verso-indent #verso-article blockquote {
-  margin: var(--pg-line) 0;
-  padding: 0 18px;
-  background: none;
-}
-
-.verso-indent #verso-article hr {
-  margin: calc(var(--pg-line) - 1px) auto;
-}
-
-.verso-indent #verso-article :is(img, table, figure, .katex-display) {
-  margin-top: var(--pg-line);
-  margin-bottom: calc(var(--pg-line) + var(--pg-rest, 0px));
-}
-
-.verso-indent #verso-article :is(figure, table) img {
-  margin-block: 0;
 }
 
 /* 对照：左页原文、右页译文。译文是原文里的第一个孩子，浮到正好一页以外，两边顶对齐，下一段从高的那边底下接着排 */
