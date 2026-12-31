@@ -39,6 +39,8 @@ public enum SettingsCodec {
     if let v = bool("reduceMotion") { s.reduceMotion = v }
     if let v = bool("showThumbnails") { s.showThumbnails = v }
     if let v = en("bookLayout", BookLayout.self) { s.bookLayout = v }
+    if let v = en("translationEngine", TranslationEngine.self) { s.translationEngine = v }
+    if let v = str("aiConsentHost") { s.aiConsentHost = v }
     // 快捷键：不认识的操作、不允许的键忽略；和默认相同的不存
     for (k, v) in obj["shortcuts"] as? [String: Any] ?? [:] {
       guard let a = ShortcutAction(rawValue: k), let key = v as? String, ShortcutAction.isAllowedKey(key), key != a.defaultKey else { continue }
@@ -90,6 +92,8 @@ public enum SettingsCodec {
     put("reduceMotion", old.reduceMotion, new.reduceMotion, new.reduceMotion)
     put("showThumbnails", old.showThumbnails, new.showThumbnails, new.showThumbnails)
     put("bookLayout", old.bookLayout, new.bookLayout, new.bookLayout.rawValue)
+    if old.translationEngine != new.translationEngine { o["translationEngine"] = new.translationEngine?.rawValue }
+    put("aiConsentHost", old.aiConsentHost, new.aiConsentHost, new.aiConsentHost)
     if old.shortcuts != new.shortcuts {
       o["shortcuts"] = Dictionary(uniqueKeysWithValues: new.shortcuts.map { ($0.key.rawValue, $0.value) })
     }

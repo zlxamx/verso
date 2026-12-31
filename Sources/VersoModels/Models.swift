@@ -1,5 +1,7 @@
 // 数据模型（契约 §1）。字段与 TS 版 src/shared/api.ts 一一对应：number → Int64 / Int / Double，null → 可选。
 
+import Foundation
+
 public typealias EpochMillis = Int64
 
 public enum TranslationState: String, Codable, Sendable { case none, partial, done }
@@ -320,11 +322,14 @@ public struct Estimate: Equatable, Sendable {
   public var inputTokens: Int
   public var outputTokens: Int
   public var needsConfirm: Bool
-  public init(remainingBlocks: Int, inputTokens: Int, outputTokens: Int, needsConfirm: Bool) {
+  /// 系统翻译不花 token
+  public var usesTokens: Bool
+  public init(remainingBlocks: Int, inputTokens: Int, outputTokens: Int, needsConfirm: Bool, usesTokens: Bool = true) {
     self.remainingBlocks = remainingBlocks
     self.inputTokens = inputTokens
     self.outputTokens = outputTokens
     self.needsConfirm = needsConfirm
+    self.usesTokens = usesTokens
   }
 }
 
@@ -443,6 +448,9 @@ public enum ShortcutAction: String, Codable, Sendable, CaseIterable {
 }
 
 /// 存在 settings 表 'app' 键，JSON 键名与 TS 版相同。编解码规则见 VersoStorage 的 SettingsCodec。
+/// 用什么翻译（只有手机端能选）
+public enum TranslationEngine: String, Codable, Sendable { case system, deepseek }
+
 public struct Settings: Equatable, Sendable {
   public var baseUrl = "https://api.deepseek.com"
   public var model = "deepseek-flash"
@@ -469,10 +477,18 @@ public struct Settings: Equatable, Sendable {
   public var showThumbnails = true
   /// 读书的版式（只有 Mac 端用）
   public var bookLayout: BookLayout = .scroll
+  /// 只有手机端用。nil = 没选过：填了 Key 用 DeepSeek，没填用系统翻译
+  public var translationEngine: TranslationEngine?
+  /// 只有手机端用。同意把要翻译的内容发给哪个地址；换了接口地址要重新同意
+  public var aiConsentHost = ""
   public var price = Price.default
   /// 只存改过的快捷键；没有的用 `ShortcutAction.defaultKey`
   public var shortcuts: [ShortcutAction: String] = [:]
   public init() {}
+
+  /// 要翻译的内容发给谁
+  public var aiHost: String { URL(string: baseUrl)?.host() ?? baseUrl }
+  public var aiConsented: Bool { aiConsentHost == aiHost }
 
   public func shortcutKey(_ action: ShortcutAction) -> String { shortcuts[action] ?? action.defaultKey }
 

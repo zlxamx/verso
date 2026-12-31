@@ -4,6 +4,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case validation = "VALIDATION", network = "NETWORK", timeout = "TIMEOUT"
   case feedNotFound = "FEED_NOT_FOUND", feedParse = "FEED_PARSE", duplicate = "DUPLICATE"
   case noKey = "NO_KEY", auth = "AUTH", balance = "BALANCE", rateLimit = "RATE_LIMIT", upstream = "UPSTREAM"
+  /// 只有手机端：还没同意把内容发给 AI 服务；系统翻译用不了（没下载语言包、不支持这种语言）
+  case needsConsent = "NEEDS_CONSENT", systemTranslation = "SYSTEM_TRANSLATION"
   case fulltextFailed = "FULLTEXT_FAILED", cancelled = "CANCELLED", `internal` = "INTERNAL"
 }
 

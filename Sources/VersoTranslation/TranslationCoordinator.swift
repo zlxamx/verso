@@ -33,7 +33,7 @@ public struct TranslatorOptions: Sendable {
 
 public actor TranslationCoordinator: TranslationService {
   static let retryable: Set<ErrorCode> = [.rateLimit, .upstream, .timeout, .network]
-  static let fatalCodes: Set<ErrorCode> = [.auth, .balance, .noKey]
+  static let fatalCodes: Set<ErrorCode> = [.auth, .balance, .noKey, .needsConsent, .systemTranslation]
   static let backoffMs = [2000, 5000]
   static let confirmWords = 15000
   /// 标题很短，一页 50 条一次带上；更多时（滚动加载）按顺序再发
@@ -48,6 +48,9 @@ public actor TranslationCoordinator: TranslationService {
   let settings: @Sendable () throws(VersoError) -> Settings
   let events: any EventBus
   let clock: any VersoClock
+  /// 只有手机端给：系统翻译（nil = 这台设备用不了），以及发给 AI 服务前要不要先问过用户
+  let system: (any SystemTranslating)?
+  let requiresConsent: Bool
   let opts: TranslatorOptions
 
   /// 一次翻译任务（只在 actor 里访问）
@@ -67,9 +70,7 @@ public actor TranslationCoordinator: TranslationService {
     var token: UUID
     var article: TranslationSource
     var seg: Segmented
-    var key: String
-    var baseUrl: String
-    var model: String
+    var route: TranslationRoute
     var style: TranslationStyle
   }
 
@@ -82,7 +83,8 @@ public actor TranslationCoordinator: TranslationService {
   public init(
     db: LibraryDatabase, worker: DOMWorker, client: DeepSeekClient, secrets: any SecretStoring,
     settings: @escaping @Sendable () throws(VersoError) -> Settings, events: any EventBus, clock: any VersoClock = SystemClock(),
-    options: TranslatorOptions = .init(), chapters: (any ChapterProviding)? = nil
+    options: TranslatorOptions = .init(), chapters: (any ChapterProviding)? = nil,
+    system: (any SystemTranslating)? = nil, requiresConsent: Bool = false
   ) {
     self.repo = TranslationRepository(db)
     self.chapters = chapters
@@ -93,6 +95,8 @@ public actor TranslationCoordinator: TranslationService {
     self.events = events
     self.clock = clock
     self.opts = options
+    self.system = system
+    self.requiresConsent = requiresConsent
   }
 
   // MARK: - 读取
@@ -103,6 +107,53 @@ public actor TranslationCoordinator: TranslationService {
   }
 
   private static let noKey = VersoError(.noKey, "还没有设置 API Key。")
+
+  /// 没选过的：填了 Key 用 DeepSeek，没填用系统翻译
+  private func usableSystem(_ s: Settings) throws(VersoError) -> (any SystemTranslating)? {
+    guard let system else { return nil }
+    if let engine = s.translationEngine { return engine == .system ? system : nil }
+    return try apiKey() == nil ? system : nil
+  }
+
+  /// 所有会把内容发出去的操作都先过这里
+  private func route() throws(VersoError) -> TranslationRoute {
+    // 读不到设置时沿用默认接口（原来的行为）；要问同意的，读不到就等于没同意
+    let s = (try? settings()) ?? Settings()
+    if let system = try usableSystem(s) { return .system(system) }
+    guard let key = try apiKey() else { throw Self.noKey }
+    if requiresConsent, !s.aiConsented { throw VersoError(.needsConsent, "还没有同意把要翻译的内容发给 \(s.aiHost)。", detail: s.aiHost) }
+    return .cloud(key: key, baseUrl: s.baseUrl, model: s.model)
+  }
+
+  /// 发一次请求。两种翻译的事件相同：来一条报一条，最后一个 .done
+  private func events(
+    _ route: TranslationRoute, _ messages: [ChatMessage], plain: [PromptItem], separateLanguages: Bool = false
+  ) -> AsyncThrowingStream<DeepSeekClient.ChatEvent, any Error> {
+    switch route {
+    case .cloud(let key, let baseUrl, let model):
+      return client.events(
+        ChatRequest(baseUrl: baseUrl, apiKey: key, model: model, messages: messages, json: true, stream: true, timeout: opts.requestTimeout))
+    case .system(let system):
+      return AsyncThrowingStream { cont in
+        let task = Task {
+          do throws(VersoError) {
+            try await system.translate(plain, separateLanguages: separateLanguages) { cont.yield(.item(id: $0, text: SystemText.escape($1))) }
+            cont.yield(.done(ChatResponse(content: #"{"translations":[]}"#, usage: ChatUsage())))
+            cont.finish()
+          } catch {
+            cont.finish(throwing: error)
+          }
+        }
+        cont.onTermination = { _ in task.cancel() }
+      }
+    }
+  }
+
+  private func logUsage(_ route: TranslationRoute, articleId: Int64?, _ usage: ChatUsage) throws(VersoError) {
+    guard route.usesTokens else { return }
+    try repo.logUsage(
+      articleId: articleId, model: route.model, promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, at: clock.now())
+  }
 
   private func source(_ content: ContentID) async throws(VersoError) -> TranslationSource {
     switch content {
@@ -180,6 +231,9 @@ public actor TranslationCoordinator: TranslationService {
     let remaining = seg.blocks.filter { !$0.skipped && !done.contains($0.hash) }
     let batches = BatchPlanner.batches(remaining.map { .block($0) }, fastFirst: false, maxChars: opts.batchChars, maxItems: opts.batchMaxItems)
     let textTokens = remaining.reduce(0) { $0 + Prompt.estimateTokens($1.source) }
+    if let s = try? settings(), try usableSystem(s) != nil {
+      return Estimate(remainingBlocks: remaining.count, inputTokens: 0, outputTokens: 0, needsConfirm: false, usesTokens: false)
+    }
     let words = remaining.reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
     return Estimate(
       remainingBlocks: remaining.count,
@@ -191,7 +245,7 @@ public actor TranslationCoordinator: TranslationService {
   // MARK: - 操作
 
   public func start(_ content: ContentID, mode: TranslateMode, priorityBlockIds: [String]) async throws(VersoError) {
-    guard let key = try apiKey() else { throw Self.noKey }
+    let route = try route()
     if current?.content == content { return }
     var a = try await source(content)
     if mode == .retranslate { try await clear(content) }
@@ -218,11 +272,11 @@ public actor TranslationCoordinator: TranslationService {
     var items = targets.map { TranslationItem.block($0) }
     a = try await source(content)
     if case .article = content, a.titleZh == nil { items.insert(.title(a.title), at: 0) }
-    launch(a, seg, items, fastFirst: hasPriority, key: key)
+    launch(a, seg, items, fastFirst: hasPriority, route: route)
   }
 
   public func retryBlock(_ content: ContentID, _ blockId: String) async throws(VersoError) {
-    guard let key = try apiKey() else { throw Self.noKey }
+    let route = try route()
     if current?.content == content { throw VersoError(.validation, "正在翻译这篇文章，请稍后再试。") }
     let a = try await source(content)
     let seg = try await seg(a)
@@ -230,7 +284,7 @@ public actor TranslationCoordinator: TranslationService {
       throw VersoError(.validation, "找不到这一段。")
     }
     failures[content]?[blockId] = nil
-    launch(a, seg, [.block(block)], fastFirst: false, key: key)
+    launch(a, seg, [.block(block)], fastFirst: false, route: route)
   }
 
   /// 单独发一次请求，不占「正在翻译」的位置，也不发事件：注释常在正在读、正在翻的那一章里
@@ -241,21 +295,18 @@ public actor TranslationCoordinator: TranslationService {
     var done = try repo.doneMap(content)
     let missing = blocks.filter { done[$0.hash] == nil }
     if !missing.isEmpty {
-      guard let key = try apiKey() else { throw Self.noKey }
-      let s = (try? settings()) ?? Settings()
+      let route = try route()
+      let style = ((try? settings()) ?? Settings()).translationStyle
       // 和整章一样分批、来一段存一段：很长的注释超时了，下次接着翻剩下的
       for batch in BatchPlanner.batches(missing.map { .block($0) }, fastFirst: false, maxChars: opts.batchChars, maxItems: opts.batchMaxItems) {
-        let req = ChatRequest(
-          baseUrl: s.baseUrl, apiKey: key, model: s.model,
-          messages: Prompt.messages(style: s.translationStyle, title: a.title, prevContext: nil, items: batch.map { PromptItem(id: $0.id, text: $0.text) }),
-          json: true, stream: true, timeout: opts.requestTimeout)
+        let messages = Prompt.messages(style: style, title: a.title, prevContext: nil, items: batch.map { PromptItem(id: $0.id, text: $0.text) })
         var response: ChatResponse?
         do {
-          for try await ev in client.events(req) {
+          for try await ev in events(route, messages, plain: batch.map { PromptItem(id: $0.id, text: $0.plainText) }) {
             switch ev {
             case .item(let id, let text):
               guard let b = missing.first(where: { $0.id == id }), done[b.hash] == nil else { continue }
-              done[b.hash] = try await saveNote(content, b, text, model: s.model)
+              done[b.hash] = try await saveNote(content, b, text, model: route.model)
             case .done(let r): response = r
             }
           }
@@ -263,12 +314,10 @@ public actor TranslationCoordinator: TranslationService {
           throw (error as? VersoError) ?? DeepSeekClient.wrap(error)
         }
         guard let response else { throw VersoError(.cancelled, "已取消。") }
-        try repo.logUsage(
-          articleId: content.articleId, model: s.model, promptTokens: response.usage.promptTokens,
-          completionTokens: response.usage.completionTokens, at: clock.now())
+        try logUsage(route, articleId: content.articleId, response.usage)
         let texts = try parseTranslations(response.content)
         for b in missing where done[b.hash] == nil {
-          if let text = texts[b.id] { done[b.hash] = try await saveNote(content, b, text, model: s.model) }
+          if let text = texts[b.id] { done[b.hash] = try await saveNote(content, b, text, model: route.model) }
         }
       }
     }
@@ -298,7 +347,7 @@ public actor TranslationCoordinator: TranslationService {
 
   // MARK: - 执行
 
-  private func launch(_ a: TranslationSource, _ seg: Segmented, _ items: [TranslationItem], fastFirst: Bool, key: String) {
+  private func launch(_ a: TranslationSource, _ seg: Segmented, _ items: [TranslationItem], fastFirst: Bool, route: TranslationRoute) {
     current?.task?.cancel()
     let s = (try? settings()) ?? Settings()
     let job = Job(a.id)
@@ -306,7 +355,7 @@ public actor TranslationCoordinator: TranslationService {
     job.holdOthers = fastFirst
     current = job
     jobs[job.token] = job
-    let ctx = Context(token: job.token, article: a, seg: seg, key: key, baseUrl: s.baseUrl, model: s.model, style: s.translationStyle)
+    let ctx = Context(token: job.token, article: a, seg: seg, route: route, style: s.translationStyle)
     job.task = Task {
       await self.run(ctx)
       self.finish(ctx)
@@ -374,13 +423,10 @@ public actor TranslationCoordinator: TranslationService {
       {
         prev = BatchPlanner.jsSlice(ctx.seg.blocks[idx - 1].text, 300)
       }
-      let req = ChatRequest(
-        baseUrl: ctx.baseUrl, apiKey: ctx.key, model: ctx.model,
-        messages: Prompt.messages(style: ctx.style, title: ctx.article.title, prevContext: prev, items: prompt),
-        json: true, stream: true, timeout: opts.requestTimeout)
+      let messages = Prompt.messages(style: ctx.style, title: ctx.article.title, prevContext: prev, items: prompt)
       do {
         var response: ChatResponse?
-        for try await ev in client.events(req) {
+        for try await ev in events(ctx.route, messages, plain: remaining.map { PromptItem(id: $0.id, text: $0.plainText) }) {
           switch ev {
           case .item(let id, let text):
             if try await save(ctx, itemById, id, text, &saved), id != TranslationItem.titleId {
@@ -392,9 +438,7 @@ public actor TranslationCoordinator: TranslationService {
           }
         }
         guard let response else { return }  // 迭代被取消
-        try repo.logUsage(
-          articleId: ctx.article.id.articleId, model: ctx.model, promptTokens: response.usage.promptTokens,
-          completionTokens: response.usage.completionTokens, at: clock.now())
+        try logUsage(ctx.route, articleId: ctx.article.id.articleId, response.usage)
         result = try parseTranslations(response.content)
         break
       } catch {
@@ -438,7 +482,7 @@ public actor TranslationCoordinator: TranslationService {
     case .block(let b):
       let html = try await worker.restore(text, source: b.source, links: b.links).html
       do throws(VersoError) {
-        try repo.saveBlock(ctx.article.id, hash: b.hash, html: html, model: ctx.model, at: clock.now())
+        try repo.saveBlock(ctx.article.id, hash: b.hash, html: html, model: ctx.route.model, at: clock.now())
       } catch {
         // 书翻到一半被删了：停下，别再接着发请求花钱
         if error.code == .validation { jobs[ctx.token]?.task?.cancel() }
@@ -476,7 +520,7 @@ public actor TranslationCoordinator: TranslationService {
   /// 一次流式请求带上全部标题（每次最多 titlesPerRequest 条，超出的按顺序再发），模型每吐出一条就存库并发
   /// `.titleTranslated`，列表据此从上往下逐条显示。可重试的错误按退避只重发还没译出的条目；模型漏掉的不写入。
   public func translateTitles(_ articleIds: [Int64]) async throws(VersoError) -> [Int64: String] {
-    guard let key = try apiKey() else { throw Self.noKey }
+    let route = try route()
     var seen = Set<Int64>()
     let ids = articleIds.filter { seen.insert($0).inserted && !titlesInFlight.contains($0) }
     guard !ids.isEmpty else { return [:] }
@@ -490,40 +534,35 @@ public actor TranslationCoordinator: TranslationService {
     for r in todo { titlesInFlight.insert(r.id) }
     defer { for r in todo { titlesInFlight.remove(r.id) } }
 
-    let s = (try? settings()) ?? Settings()
+    let style = ((try? settings()) ?? Settings()).translationStyle
     var out: [Int64: String] = [:]
     for start in stride(from: 0, to: todo.count, by: Self.titlesPerRequest) {
       if Task.isCancelled { break }
       let chunk = Array(todo[start..<min(start + Self.titlesPerRequest, todo.count)])
-      try await streamTitles(chunk, key: key, settings: s, into: &out)
+      try await streamTitles(chunk, route: route, style: style, into: &out)
     }
     return out
   }
 
   private func streamTitles(
-    _ chunk: [(id: Int64, title: String)], key: String, settings s: Settings, into out: inout [Int64: String]
+    _ chunk: [(id: Int64, title: String)], route: TranslationRoute, style: TranslationStyle, into out: inout [Int64: String]
   ) async throws(VersoError) {
     let byId = Dictionary(chunk.map { (String($0.id), $0) }, uniquingKeysWith: { a, _ in a })
     for attempt in 0...Self.backoffMs.count {
       if Task.isCancelled { return }
       let remaining = chunk.filter { out[$0.id] == nil }
       if remaining.isEmpty { return }
-      let req = ChatRequest(
-        baseUrl: s.baseUrl, apiKey: key, model: s.model,
-        messages: Prompt.titleMessages(style: s.translationStyle, items: remaining.map { PromptItem(id: String($0.id), text: $0.title) }),
-        json: true, stream: true, timeout: opts.requestTimeout)
+      let items = remaining.map { PromptItem(id: String($0.id), text: $0.title) }
       do {
         var response: ChatResponse?
-        for try await ev in client.events(req) {
+        for try await ev in events(route, Prompt.titleMessages(style: style, items: items), plain: items, separateLanguages: true) {
           switch ev {
           case .item(let id, let text): await saveTitle(byId[id], text, &out)
           case .done(let r): response = r
           }
         }
         guard let response else { return }  // 迭代被取消
-        try repo.logUsage(
-          articleId: nil, model: s.model, promptTokens: response.usage.promptTokens, completionTokens: response.usage.completionTokens,
-          at: clock.now())
+        try logUsage(route, articleId: nil, response.usage)
         // 非流式回复（或扫描没认出来的条目）：从完整内容补存；坏 JSON → UPSTREAM，可重试
         let map = try parseTranslations(response.content)
         for row in remaining { if let text = map[String(row.id)] { await saveTitle(row, text, &out) } }

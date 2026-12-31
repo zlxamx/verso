@@ -97,6 +97,8 @@ final class BookImportStore {
 
   var parsing: Bool { rows.contains(where: \.busy) }
   var importCount: Int { rows.count(where: \.willImport) }
+  /// 有的进了书架、有的没进时，窗口还留着
+  var hasImported: Bool { !outcome.added.isEmpty }
   var canImport: Bool { importing == nil && !parsing && importCount > 0 }
 
   /// 拖过来的里面有没有书。只要有一本就全收下，别的格式在窗口里说明原因
@@ -104,13 +106,19 @@ final class BookImportStore {
 
   // MARK: - 添加、去掉
 
-  func add(_ urls: [URL]) {
+  func add(_ urls: [URL]) { add(urls, unreadable: [], reason: "") }
+
+  /// unreadable 是连文件都拿不到的（手机上还在 iCloud 里），直接列成失败
+  func add(_ urls: [URL], unreadable: [URL], reason: String) {
     guard service != nil, importing == nil else { return }
     // 没读成的重新添加就是再试一次
-    let again = Set(urls.map(\.standardizedFileURL.path))
+    let all = urls + unreadable
+    let again = Set(all.map(\.standardizedFileURL.path))
     rows.removeAll { $0.failed && again.contains($0.url.standardizedFileURL.path) }
     var known = Set(rows.map { $0.url.standardizedFileURL.path })
-    rows += urls.filter { known.insert($0.standardizedFileURL.path).inserted }.map { BookImportRow(url: $0) }
+    rows += all.filter { known.insert($0.standardizedFileURL.path).inserted }.map {
+      BookImportRow(url: $0, state: unreadable.contains($0) ? .failed(reason) : .waiting)
+    }
     guard !rows.isEmpty else { return }
     isOpen = true
     if parseTask == nil { parseTask = Task { await parseWaiting() } }

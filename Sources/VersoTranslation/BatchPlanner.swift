@@ -26,6 +26,16 @@ public enum TranslationItem: Equatable, Sendable {
   }
 }
 
+extension TranslationItem {
+  /// 不带标签的原文（系统翻译用）
+  var plainText: String {
+    switch self {
+    case .block(let b): SystemText.plain(b.source)
+    case .title(let t): t
+    }
+  }
+}
+
 public enum BatchPlanner {
   public static let fastFirstBatchMax = 3
   public static let fastFirstBatchChars = 800

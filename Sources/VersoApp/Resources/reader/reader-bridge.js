@@ -177,6 +177,9 @@
   var flow = null
   var pagedWanted = false
   var pg = null
+  // 手机读书才有（setAppearance 的 topInset / pageBox）：顶上被状态栏盖住多高；按页显示时四周留多少 { side, top, bottom }
+  var topInset = 0
+  var pageBox = null
 
   // ---------- 数学公式（KaTeX） ----------
 
@@ -712,7 +715,7 @@
   }
   /** 正文从视口的哪里算起：专注时网页往上多伸了 52px（原来顶栏的位置），两种状态下「读到哪」要一致 */
   function viewTop() {
-    return focusPadded ? FOCUS_TOP : 0
+    return focusPadded ? FOCUS_TOP : topInset
   }
   /** 视口顶部第一个可见段落 */
   function topAnchor() {
@@ -761,6 +764,8 @@
     document.documentElement.setAttribute('data-zh-quote', a.quoteStyle === false ? 'off' : 'on')
     document.documentElement.setAttribute('data-reduce-motion', a.reduceMotion ? 'on' : 'off')
     pagedWanted = !!a.paged
+    topInset = a.topInset || 0
+    pageBox = a.pageBox || null
   }
 
   // ---------- 右侧极简目录刻度（TOC Minimap） ----------
@@ -2746,6 +2751,30 @@
     else if (!held) post({ type: 'pageEdge', articleId: articleId, up: !!up })
   }
 
+  /** 手机：版面跟着手指走；松手时 turn 为 -1 / 1 就翻，0 弹回去 */
+  function dragPage(dx) {
+    if (!pg) return
+    dropPopup()
+    // 到头了拖不动那么多
+    if ((dx > 0 && pg.view === 0) || (dx < 0 && pg.view >= pg.last)) dx *= 0.35
+    flow.classList.remove('verso-turning')
+    flow.style.transform = 'translateX(' + (dx - pg.view * pg.step) + 'px)'
+  }
+  function releaseDrag(turn) {
+    if (!pg) return
+    var view = pg.view
+    if (turn) turnPage(turn < 0, false)
+    if (pg.view === view) showView(view, true)
+  }
+
+  /** 手机：点的地方是不是要网页自己处理的（链接、高亮、图、注释、按钮） */
+  function tapsControl(x, y) {
+    var t = document.elementFromPoint(x, y)
+    if (!t) return false
+    if (t.closest('a[href], button, img, summary, #verso-note')) return true
+    return !!highlightTarget(t, x, y)
+  }
+
   /** 跳去看一处（摘录、小节、书内链接）：不算读到那儿 */
   function peek(node) {
     endRestore()
@@ -2885,12 +2914,15 @@
     var bilingual = currentMode === 'bilingual' && inserted.size > 0
     p.two = width >= PAGE_TWO_MIN
     p.line = line
+    var box = pageBox && !p.two ? pageBox : { side: PAGE_SIDE, top: PAGE_TOP, bottom: PAGE_BOTTOM }
     p.gap = p.two ? Math.round(Math.min(96, width / 15)) : PAGE_SIDE
     // 一行正好排满整数个字，两端对齐才不用拉开字距
-    p.page = Math.max(1, Math.floor(Math.min(p.two ? 540 : 660, p.two ? (width - PAGE_SIDE * 2 - p.gap) / 2 : width - PAGE_SIDE * 2) / font)) * font
+    p.page = Math.max(1, Math.floor(Math.min(p.two ? 540 : 660, p.two ? (width - PAGE_SIDE * 2 - p.gap) / 2 : width - box.side * 2) / font)) * font
+    // 手机上一页正好一屏宽，跟着手指拖的时候看得到下一页
+    if (box === pageBox) p.gap = width - p.page
     p.width = p.two ? p.page * 2 + p.gap : p.page
     p.left = Math.round((width - p.width) / 2)
-    p.height = Math.max(3, Math.floor(((window.innerHeight || 0) - viewTop() - PAGE_TOP - PAGE_BOTTOM) / line)) * line
+    p.height = Math.max(3, Math.floor(((window.innerHeight || 0) - viewTop() - box.top - box.bottom) / line)) * line
     var facing = p.two && bilingual
     var turned = facing !== !!p.facing
     p.facing = facing
@@ -2899,7 +2931,7 @@
     pg = p
     var set = { 'verso-paged': true, 'verso-two': p.two, 'verso-facing': facing, 'verso-indent': !bilingual, 'verso-cjk': /^zh/.test(root.lang) || currentMode === 'zh' }
     for (var c in set) html.classList.toggle(c, set[c])
-    var vars = { page: p.page, gap: p.gap, view: p.width, left: p.left, top: viewTop() + PAGE_TOP, height: p.height, line: line }
+    var vars = { page: p.page, gap: p.gap, view: p.width, left: p.left, top: viewTop() + box.top, height: p.height, line: line }
     for (var v in vars) html.style.setProperty('--pg-' + v, vars[v] + 'px')
     if (turned) placeAll()
     clearPins()
@@ -3312,7 +3344,7 @@
       return anchor ? anchor.id : null
     },
 
-    /** paged：书按页显示（双页，窄了是单页）；文章不带 */
+    /** paged：书按页显示（双页，窄了是单页）；文章不带。topInset、pageBox 只有手机读书带 */
     setAppearance: function (a) {
       if (bookImages && articleId != null && (pg || a.paged)) repage(function () { setAppearance(a) })
       else setAppearance(a)
@@ -3395,6 +3427,17 @@
     /** 书、双页：翻一页。到头了发 pageEdge，换不换章由 App 定；held = 按住不放，到头就停 */
     turnPage: function (up, held) {
       turnPage(up, held)
+    },
+
+    /** 手机读书：跟着手指拖、松手，点的地方归不归网页管 */
+    dragPage: function (dx) {
+      dragPage(dx)
+    },
+    releaseDrag: function (turn) {
+      releaseDrag(turn)
+    },
+    tapsControl: function (x, y) {
+      return tapsControl(x, y)
     },
 
     scrollPage: function (dir) {
