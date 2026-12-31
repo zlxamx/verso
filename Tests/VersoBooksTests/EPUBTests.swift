@@ -358,6 +358,28 @@ struct BookStyleTests {
     #expect(out.contains("data-verso-inline=\"1\" data-verso-note=\"\"") && out.contains("c.png\"><br>"))
   }
 
+  @Test("图文环绕：块和图都认，太宽的不环绕，环绕的图不当字里的小图")
+  func floats() {
+    let out = html(
+      ".l{float:left;width:40%;margin:0 1em 0 2em} .r{float:right} .big{float:left;width:90%} .cap{float:left} .c{clear:both}",
+      filler + "<div class=\"l\"><img src=\"a.png\"/><p>图注</p></div><p><img class=\"r\" src=\"b.png\"/>正文</p><div class=\"big\">宽</div><p class=\"c\"><span class=\"cap\">首</span>字</p>")
+    #expect(out.contains("<div data-verso-float=\"left\" data-verso-width=\"40\"><img"))
+    #expect(out.contains("b.png\" data-verso-float=\"right\">正文"))
+    #expect(out.contains("<div>宽") && out.contains("<p data-verso-clear=\"both\">首字"))
+  }
+
+  @Test("边框和底色：几种写法都认，白底、零宽不算，不往里传；整章的壳不画")
+  func boxes() {
+    let out = html(
+      ".a{border:1px solid #FFD109;background:#eee url(x.png)} .b{border-top:.2em solid gray;border-bottom:0} .z{border:0;background:#fff} .n{border:currentColor none medium} .d{background-color:navy} .w{border-style:solid;border-width:0 0 0 3px;border-color:rgb(1,2,3)} .all{background:#fee}",
+      filler + "<div class=\"a\"><p>框</p></div><p class=\"b\">线</p><p class=\"z\">白</p><p class=\"n\">无</p><h2 class=\"d\">深</h2><p class=\"w\">左</p>")
+    #expect(out.contains("<div data-verso-fill=\"eeeeee\" data-verso-border=\"trbl\" data-verso-line=\"ffd109\"><p>框"))
+    #expect(out.contains("<p data-verso-border=\"t\" data-verso-thick=\"\" data-verso-line=\"808080\">线") && out.contains("<p>白") && out.contains("<p>无"))
+    #expect(out.contains("<h2 data-verso-fill=\"1f3a6d\" data-verso-deep=\"\">深") && out.contains("<p data-verso-border=\"l\" data-verso-thick=\"\" data-verso-line=\"010203\">左"))
+    let long = "<p>" + String(repeating: "正文", count: 500) + "</p>"
+    #expect(!html(".all{background:#fee}", "<div class=\"all\">" + long + "</div>").contains("fill"))
+  }
+
   @Test("乱写的 CSS 不会出错，也不会把别的东西带进来")
   func broken() {
     let out = html("p{color:red;} } {{ .a{ text-align:center; } @media x { p { display:none } } p::before{content:'x'} .a", filler + "<p style=\"text-indent:expression(alert(1));font-size:9999em\">x</p>")

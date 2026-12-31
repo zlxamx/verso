@@ -55,7 +55,7 @@
 - **书的内容不可信**：HTML 走 `BookMarkup` 白名单和阅读页净化，图片只取这本书的，解压有上限。删除书把副本移到废纸篓、摘录保留；自查用 `VERSO_TRASH_DIR`，不要往用户的废纸篓里放东西。
 - **书的旁注**：画在网页的 `#verso-margin`（在 `#verso-page` 外面，不影响正文高度和阅读位置），排布只在 `layoutMargin`。会让正文挪动的新操作要跟着调 `scheduleMargin`。开关抽屉先由 `ReaderBridge.setSide` 当场通知网页、再改布局；正文停在哪的算法有两份，`reader.css` 的 `.verso-book #verso-page` 和 `BookColumn.shift`，要一起改。
 - **书的排版对齐微信读书**：和文章分开，样式在 `reader.css`「读书」一节：两端对齐、段间空半行（`--book-gap`）、行距 1.85、首行缩进默认关（`bookIndent`）。字号 `bookFontSize`、背景 `bookTheme` 是书自己的设置，带了 `bookTheme` 的 `setAppearance` 才用书的行距。背景色有两份，`BookTheme.page / desk` 和 `reader.css` 的 `--color-bg / --book-desk`，要一起改。
-- **书自带的样式**：`BookStyle.swift` 只认对齐、缩进、楷体仿宋、字号、粗斜体、颜色、隐藏、图宽，写成 `data-verso-*` 属性，CSS 原文不进网页。只能加属性或套 `span`，不要改段落结构和段内文字，否则译文缓存键和划线位置会变。正文多数用的字体、字号、颜色当作普通。正文是打开时现解析的，改了这里不用重新导入。
+- **书自带的样式**：`BookStyle.swift` 只认对齐、缩进、楷体仿宋、字号、粗斜体、颜色、隐藏、图宽、环绕、边框、底色，写成 `data-verso-*` 属性，CSS 原文不进网页。只能加属性或套 `span`，不要改段落结构和段内文字，否则译文缓存键和划线位置会变。正文多数用的字体、字号、颜色当作普通。正文是打开时现解析的，改了这里不用重新导入。
 - **双页版式**：设置 `bookLayout`（所有书共用，默认双页），经 `Appearance.paged` 传给网页，文章和手机端不带。网页里 `pg` 不为空就是按页显示，算法都在 `reader-bridge.js` 的「书：双页」一节：CSS 多栏，一栏一页；位置用 `boxOf` 换成「接起来的坐标」，不要直接拿 `getBoundingClientRect` 和 `innerHeight` 比。会让正文重排的新操作要套在 `repage(change, hold)` 里，才会停在原处。
 - **双页的尺寸**：网页宽 1000 起放两页，窄了是单页（仍翻页）；行距、边距、外面的卡片都是 `layoutPages` 算好写进 `--pg-*`。左右两页的行不强求对齐（段间是半行）；图连上下留白不能超过一页，不然多出空白页。
 - **双页的翻页**：按键在 `bookKey`，触控板和滚轮在 `ReaderWKWebView.onSwipe` → `PageSwipe`（网页拿不到手势阶段，分不出惯性）；换不换章由 `BookReaderStore` 收到 `pageEdge` 后定。
@@ -149,6 +149,8 @@
 - **WebKit 的多栏不认 `break-after: avoid`**：标题会单独留在页底，由 `keepHeadings` 给它加 `data-verso-pin`（`break-before: column`）。`tr` 的 `break-inside: avoid` 也不认，所以整张表不拆开，比一页还高的才拆。
 - **段首全角空格退回行首**用的是负缩进，那几个空格的矩形会落在页外：量「有没有出页」时要跳过行首空白。
 - **画在盒子外面的描边会漏到上一页的底边**（`box-shadow`）：书里的图不描边。
+- **手机上一页的左右边距不能取整**：栏宽差 1px，每翻一页就偏 1px，越往后越歪（`layoutPages` 的 `p.left`）。
+- **旁白、系统查找自己滚出来的位置**：WebKit 算的可滚宽度少一截，靠 `#verso-page::before` 撑开；目标正好在一页最顶上时它仍会报成前一页，网页分不出来，没有解。
 - **翻页的 `#verso-flow` 自成一层**，里面的 `mix-blend-mode` 混不到页面底色，要给那一段自己的底色。
 - **量发布版要带 `VERSO_DEV_ID=1`**：`Scripts/assemble-app.sh release` 默认是正式的 Bundle ID，跑自查会改到正式版的窗口大小等偏好。
 

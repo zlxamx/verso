@@ -1757,6 +1757,134 @@ mark.verso-hl.verso-hl-pulse {
   line-height: 1.6;
 }
 
+.verso-book .verso-article img[data-verso-width] {
+  width: var(--book-width);
+}
+
+/* 图文环绕。对照时不环绕：译文自己要占右边 */
+.verso-indent:not(.verso-stack) #verso-article [data-verso-float] {
+  float: left;
+  box-sizing: border-box;
+  width: var(--book-width, fit-content);
+  max-width: 45%;
+  margin: 0.4em 1.1em 0.5em 0;
+  break-inside: avoid;
+}
+
+.verso-indent:not(.verso-stack) #verso-article [data-verso-width][data-verso-float] {
+  max-width: 60%;
+}
+
+.verso-indent:not(.verso-stack) #verso-article [data-verso-float='right'] {
+  float: right;
+  margin: 0.4em 0 0.5em 1.1em;
+}
+
+.verso-indent:not(.verso-stack) #verso-article [data-verso-float] :is(img, p, figure) {
+  margin: 0 0 0.3em;
+  text-align: start;
+  text-indent: 0;
+}
+
+.verso-indent:not(.verso-stack) #verso-article [data-verso-float] [data-verso-align='center'] {
+  text-align: center;
+}
+
+.verso-book .verso-article :is([data-verso-clear='both'], h1, h2, pre, table, .katex-display) {
+  clear: both;
+}
+
+.verso-book .verso-article [data-verso-clear='left'] {
+  clear: left;
+}
+
+.verso-book .verso-article [data-verso-clear='right'] {
+  clear: right;
+}
+
+/* 底色块和边框。底色按背景调过：深底调淡（字仍是正文的颜色），深色背景里只留一层淡淡的 */
+.verso-book .verso-article [data-verso-fill] {
+  --book-tint: color-mix(in oklab, var(--book-fill) 85%, var(--color-bg));
+  background: var(--book-tint);
+}
+
+.verso-book .verso-article [data-verso-fill][data-verso-deep] {
+  --book-tint: color-mix(in oklab, var(--book-fill) 20%, var(--color-bg));
+}
+
+.verso-book .verso-article [data-verso-deep] [data-verso-color],
+.verso-book .verso-article [data-verso-deep][data-verso-color] {
+  color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.verso-print).verso-book .verso-article [data-verso-fill] {
+    --book-tint: color-mix(in oklab, var(--book-fill) 12%, var(--color-bg));
+  }
+
+  :root:not(.verso-print).verso-book .verso-article [data-verso-fill][data-verso-deep] {
+    --book-tint: color-mix(in oklab, var(--book-fill) 35%, var(--color-bg));
+  }
+}
+
+.verso-book .verso-article :where([data-verso-fill], [data-verso-border]):not(td, th) {
+  clear: both;
+  border: 0 solid var(--book-line, var(--color-line-strong));
+  padding: 0.5em 0;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.verso-book .verso-article :is([data-verso-fill], [data-verso-border*='l'], [data-verso-border*='r']):not(td, th) {
+  padding-left: 0.8em;
+  padding-right: 0.8em;
+}
+
+.verso-book .verso-article [data-verso-thick] {
+  --book-edge: 3px;
+}
+
+.verso-book .verso-article [data-verso-border*='t'] {
+  border-top-width: var(--book-edge, 1px);
+}
+
+.verso-book .verso-article [data-verso-border*='b'] {
+  border-bottom-width: var(--book-edge, 1px);
+}
+
+.verso-book .verso-article [data-verso-border*='l'] {
+  border-left-width: var(--book-edge, 1px);
+}
+
+.verso-book .verso-article [data-verso-border*='r'] {
+  border-right-width: var(--book-edge, 1px);
+}
+
+
+.verso-book .verso-article div:is([data-verso-fill], [data-verso-border]) > :first-child {
+  margin-top: 0;
+}
+
+.verso-book .verso-article div:is([data-verso-fill], [data-verso-border]) > :last-child {
+  margin-bottom: 0;
+}
+
+.verso-book .verso-article div:is([data-verso-fill], [data-verso-border]):not([data-block-id], [data-verso-float]) {
+  margin-top: var(--book-gap);
+  margin-bottom: var(--book-gap);
+}
+
+/* 挨着的几段同样的框连成一块 */
+.verso-indent .verso-article p[data-verso-more] {
+  margin-bottom: 0;
+  border-bottom-width: 0;
+}
+
+.verso-indent .verso-article p[data-verso-joined] {
+  margin-top: 0;
+  border-top-width: 0;
+}
+
 /* 夹在字里的小图（生僻字、注释号）：和字一样高，不另起一行 */
 .verso-book #verso-article img[data-verso-inline],
 .verso-book .verso-note-body img[data-verso-inline] {
@@ -2022,6 +2150,18 @@ html:not(.verso-margin-on) #verso-margin,
   border-radius: 14px;
   background: var(--color-bg);
   box-shadow: 0 6px 28px rgb(0 0 0 / 0.05);
+}
+
+/* 撑到全部页那么宽：WebKit 自己算的可滚宽度少一截，旁白、系统查找跳去章末附近时会停在半路 */
+.verso-paged #verso-page::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--pg-all);
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .verso-paged #verso-flow {

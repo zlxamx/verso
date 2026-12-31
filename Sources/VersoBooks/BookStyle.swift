@@ -22,8 +22,35 @@ struct BookLook: Equatable, Sendable {
   var hidden = false
   /// 整段往里缩
   var inset = false
-  /// 图片宽度，占正文栏的百分之几
+  /// 图片、环绕块的宽度，占正文栏的百分之几
   var width: Int?
+  enum Side: String, Sendable { case left, right, both }
+  /// 图文环绕：靠哪边
+  var float: Side?
+  var clear: Side?
+  /// 上、右、下、左
+  var border = [Edge](repeating: Edge(), count: 4)
+  /// 底色，六位十六进制；白色和透明不算
+  var fill: String?
+
+  struct Edge: Equatable, Sendable {
+    var drawn = false
+    /// 多少像素；没写是 1
+    var width = 1.0
+    var color: String?
+    var shows: Bool { drawn && width > 0 }
+  }
+  var hasBox: Bool { fill != nil || border.contains(where: \.shows) }
+
+  mutating func dropBox() {
+    fill = nil
+    border = [Edge](repeating: Edge(), count: 4)
+  }
+  /// 只管自己的几样不往里传
+  mutating func dropOwn() {
+    (hidden, inset, width, float, clear, fill) = (false, false, nil, nil, nil, nil)
+    border = [Edge](repeating: Edge(), count: 4)
+  }
 
   fileprivate mutating func apply(_ d: BookStyleSheet.Declaration, parentSize: Double) {
     let v = d.value
@@ -48,7 +75,38 @@ struct BookLook: Equatable, Sendable {
       let parts = v.split(separator: " ").map(String.init)
       if let left = parts.count == 4 ? parts[3] : parts.count >= 2 ? parts[1] : nil, parts.count == 4, let n = Self.em(left) { inset = n >= 1 } else { inset = false }
     case "width": width = v.hasSuffix("%") ? Double(v.dropLast()).flatMap { (5...100).contains($0) ? Int($0) : nil } : nil
-    default: break
+    case "float": float = v == "left" ? .left : v == "right" ? .right : nil
+    case "clear": clear = v == "none" ? nil : Side(rawValue: v)
+    case "background", "background-color":
+      // 一串里认得出的那个颜色；只有图片的不算
+      let colors = v.replacing(/url\([^)]*\)/, with: "").replacing(/\s*,\s*/, with: ",").split(separator: " ").compactMap { Self.rgb(String($0)) }
+      fill = colors.first.flatMap { c in c.allSatisfy { $0 >= 250 } ? nil : Self.hex(c) }
+    default: if d.name.hasPrefix("border") { applyBorder(d.name, v) }
+    }
+  }
+
+  private mutating func applyBorder(_ name: String, _ v: String) {
+    let parts = name.split(separator: "-").dropFirst().map(String.init)
+    let sides = ["top", "right", "bottom", "left"]
+    let at = parts.first.flatMap(sides.firstIndex)
+    let what = at == nil ? parts.first : parts.dropFirst().first
+    let words = v.split(separator: " ").map(String.init)
+    let styles: Set<String> = ["solid", "dashed", "dotted", "double", "groove", "ridge", "inset", "outset"]
+    func pixels(_ w: String) -> Double { w == "thick" ? 4 : Self.em(w).map { $0 * 16 } ?? 1 }
+    for k in at.map({ [$0] }) ?? Array(0..<4) {
+      // 分开写四边的：上、右、下、左，少写的跟对边
+      let word = words.isEmpty ? "" : words.count == 1 || at != nil ? words[0] : words[words.count == 4 ? k : words.count == 3 ? [0, 1, 2, 1][k] : k % 2]
+      switch what {
+      case nil:
+        border[k] = Edge(drawn: words.contains(where: styles.contains))
+        for w in words {
+          if w.first?.isNumber == true || w.first == "." { border[k].width = pixels(w) } else if let c = Self.rgb(w) { border[k].color = Self.hex(c) }
+        }
+      case "style": border[k].drawn = styles.contains(word)
+      case "width": border[k].width = pixels(word)
+      case "color": border[k].color = Self.rgb(word).map(Self.hex)
+      default: break
+      }
     }
   }
 
@@ -80,17 +138,37 @@ struct BookLook: Equatable, Sendable {
     return .text
   }
 
-  /// 认不出来是 nil，黑白灰是空串
-  private static func color(_ v: String) -> String? {
-    var rgb: [Int] = []
+  private static func hex(_ c: [Int]) -> String { c.map { String(format: "%02x", $0) }.joined() }
+
+  /// 边框、底色用：黑白灰也要。认不出来、透明是 nil
+  private static func rgb(_ v: String) -> [Int]? {
+    if v.hasPrefix("rgba"), let a = v.split(whereSeparator: { !$0.isNumber && $0 != "." }).dropFirst(3).first.flatMap({ Double($0) }), a < 0.05 { return nil }
+    let words: [String: String] = [
+      "black": "000000", "white": "ffffff", "gray": "808080", "grey": "808080", "silver": "c0c0c0", "lightgray": "d3d3d3", "lightgrey": "d3d3d3",
+      "darkgray": "a9a9a9", "whitesmoke": "f5f5f5", "red": "c0392b", "blue": "2457a6", "green": "2e7d32", "brown": "8b4a2b", "maroon": "800000",
+      "navy": "1f3a6d", "orange": "c8670a", "purple": "6b2f8a", "yellow": "ffff00", "beige": "f5f5dc", "lightblue": "add8e6", "pink": "ffc0cb",
+    ]
+    return components(words[v].map { "#" + $0 } ?? v)
+  }
+
+  private static func components(_ v: String) -> [Int]? {
     if v.hasPrefix("#") {
       var h = String(v.dropFirst())
       if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
       guard h.count == 6, let n = Int(h, radix: 16) else { return nil }
-      rgb = [n >> 16, n >> 8 & 255, n & 255]
-    } else if v.hasPrefix("rgb") {
-      rgb = v.split { !$0.isNumber && $0 != "." }.prefix(3).compactMap { Double($0).map { min(255, max(0, Int($0))) } }
-      guard rgb.count == 3 else { return nil }
+      return [n >> 16, n >> 8 & 255, n & 255]
+    }
+    guard v.hasPrefix("rgb") else { return nil }
+    let out = v.split { !$0.isNumber && $0 != "." }.prefix(3).compactMap { Double($0).map { Int(min(255, max(0, $0))) } }
+    return out.count == 3 ? out : nil
+  }
+
+  /// 认不出来是 nil，黑白灰是空串
+  private static func color(_ v: String) -> String? {
+    var rgb: [Int] = []
+    if v.hasPrefix("#") || v.hasPrefix("rgb") {
+      guard let c = components(v) else { return nil }
+      rgb = c
     } else {
       let words = ["black": "", "white": "", "gray": "", "grey": "", "inherit": nil, "red": "c0392b", "blue": "2457a6", "green": "2e7d32", "brown": "8b4a2b", "maroon": "800000", "navy": "1f3a6d", "orange": "c8670a", "purple": "6b2f8a"] as [String: String?]
       return words[v] ?? nil
@@ -130,7 +208,8 @@ struct BookStyleSheet: Sendable {
   private var byKey: [String: [Int]] = [:]
 
   private static let known: Set<String> = [
-    "text-align", "text-indent", "font-family", "font-size", "font-weight", "font-style", "color", "display", "margin", "margin-left", "width",
+    "text-align", "text-indent", "font-family", "font-size", "font-weight", "font-style", "color", "display", "margin", "margin-left", "width", "float", "clear",
+    "background", "background-color",
   ]
   /// 一本书的 CSS 再多也只认这么多条
   private static let maxRules = 20_000
@@ -184,7 +263,7 @@ struct BookStyleSheet: Sendable {
       let kv = part.split(separator: ":", maxSplits: 1)
       guard kv.count == 2 else { return nil }
       let name = kv[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-      guard known.contains(name) else { return nil }
+      guard known.contains(name) || name.hasPrefix("border") else { return nil }
       let value = kv[1].lowercased().replacing("!important", with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
       return Declaration(name: name, value: value)
     }
@@ -231,7 +310,7 @@ struct BookStyleSheet: Sendable {
   /// path：从最外层到这个元素
   func look(_ path: [Element], inline: String?, parent: BookLook) -> BookLook {
     var out = parent
-    (out.hidden, out.inset, out.width) = (false, false, nil)
+    out.dropOwn()
     guard let e = path.last else { return out }
     // 浏览器自带的
     switch e.tag {
@@ -348,6 +427,23 @@ struct LookWriter {
   private func font(_ f: BookLook.Font) -> BookLook.Font { f == usual.font ? .text : f }
   private func color(_ c: String?) -> String? { c == usual.color ? nil : c }
 
+  /// 边框和底色。表格的线由阅读页画，单元格只要底色
+  private func box(_ tag: String, _ look: BookLook, _ put: (String, String) -> Void) {
+    guard !["table", "hr"].contains(tag) else { return }
+    if let f = look.fill {
+      put("fill", f)
+      let c = [0, 2, 4].map { k in Int(f.dropFirst(k).prefix(2), radix: 16) ?? 0 }
+      // 深底多半配白字：阅读页会把底色调淡，字仍用正文的颜色
+      if c[0] * 299 + c[1] * 587 + c[2] * 114 < 150_000 { put("deep", "") }
+    }
+    guard tag != "td", tag != "th" else { return }
+    let sides = zip("trbl", look.border).filter(\.1.shows)
+    guard !sides.isEmpty else { return }
+    put("border", String(sides.map(\.0)))
+    if sides.contains(where: { $0.1.width >= 2 }) { put("thick", "") }
+    if let c = sides.lazy.compactMap(\.1.color).first, c != "ffffff" { put("line", c) }
+  }
+
   /// outer：外面写出去的元素的样子
   func attrs(_ tag: String, _ look: BookLook, outer: BookLook) -> String {
     var out = ""
@@ -357,7 +453,13 @@ struct LookWriter {
     if BookMarkup.isBlock(tag) {
       if look.align != outer.align { put("align", look.align.rawValue) }
       if tag == "p" || tag == "div", let n = look.indent { put("indent", n > 0 ? "1" : "0") }
-      if look.inset, tag == "p" || tag == "div" { put("inset", "") }
+      if look.inset, look.float == nil, tag == "p" || tag == "div" { put("inset", "") }
+      if let f = look.float, !heading, !["td", "th", "li", "hr"].contains(tag), look.width ?? 0 <= 60 {
+        put("float", f.rawValue)
+        if let w = look.width { put("width", "\(w)") }
+      }
+      if let c = look.clear { put("clear", c.rawValue) }
+      box(tag, look, put)
     }
     if font(look.font) != font(outer.font) { put("font", font(look.font).rawValue) }
     // 上标有自己的大小；标题的大小、粗细统一由阅读页定

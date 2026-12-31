@@ -117,6 +117,14 @@ describe.concurrent('双页版式', () => {
     expect(ctx.pages()).toEqual([1, 2, 5])
   })
 
+  it('手机：一页加两边正好是屏宽，翻到后面不会越来越歪', () => {
+    const ctx = setup({ width: 402, height: 874 })
+    ctx.reader.setAppearance({ paged: true, fontSize: 27, bookTheme: 'auto', pageBox: { side: 24, top: 36, bottom: 68 } })
+    ctx.load(80)
+    expect(ctx.v('page') + ctx.v('left') * 2).toBe(402)
+    expect(ctx.v('page') + ctx.v('gap')).toBe(402)
+  })
+
   it('窄于 1000 变单页，变宽恢复，都在同一段，来回改不会越挪越远', () => {
     const ctx = setup()
     ctx.load(80)

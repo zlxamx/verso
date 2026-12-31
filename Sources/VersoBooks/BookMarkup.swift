@@ -352,7 +352,9 @@ struct BookMarkup: Sendable {
           break
         }
         let outer = stack.last?.look ?? writer.usual
-        let look = looks?.of[i] ?? outer
+        var look = looks?.of[i] ?? outer
+        // 整章套在一个有底色或边框的壳里的：不画，免得满屏都是
+        if look.hasBox, count(element(i)).chars * 10 > count(0..<tokens.count).chars * 6, count(element(i)).chars > 800 { look.dropBox() }
         let style = looks == nil || !Self.allowed.contains(t.name) && t.name != "span" && t.name != "font" && t.name != "center" ? "" : writer.attrs(t.name, look, outer: outer)
         let written = depth < Self.maxDepth ? tag(t, i, ctx, style) : nil
         if started, let written { out += written.open }
@@ -402,7 +404,9 @@ struct BookMarkup: Sendable {
       guard let src = t.attrs["src"], let (path, _) = BookPath.resolve(src, from: ctx.path), let url = ctx.image(path) else { return "" }
       var out = "<img src=\"\(MarkupScanner.escape(url, attribute: true))\"\(anchor(t, ctx))"
       for k in ["alt", "title"] { if let v = t.attrs[k], !v.isEmpty { out += " \(k)=\"\(MarkupScanner.escape(v, attribute: true))\"" } }
-      let inline = inlineImage(at)
+      let float = look?.width ?? 0 <= 60 ? look?.float : nil
+      let inline = float == nil ? inlineImage(at) : 0
+      if let float { out += " data-verso-float=\"\(float.rawValue)\"" }
       if inline > 0 { out += " data-verso-inline=\"\(inline)\"" }
       // 微信读书、多看的书：注释写在一个小图标的 alt 里
       if t.attrs["class"]?.lowercased().contains("footnote") == true, (t.attrs["alt"] ?? "").count > 4 { out += " data-verso-note=\"\"" }

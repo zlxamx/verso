@@ -779,6 +779,7 @@
     pagedWanted = !!a.paged
     topInset = a.topInset || 0
     pageBox = a.pageBox || null
+    if (!pg) syncFloats()
   }
 
   // ---------- 右侧极简目录刻度（TOC Minimap） ----------
@@ -2660,7 +2661,7 @@
     if ((pg || (pagedWanted && bookImages)) && articleId != null) {
       if (focusPadded !== focusOn) setFocusPad(focusOn)
       repage()
-    }
+    } else syncFloats()
     if (bookImages) layoutMargin()
   })
 
@@ -2937,7 +2938,8 @@
     // 手机上一页正好一屏宽，跟着手指拖的时候看得到下一页
     if (box === pageBox) p.gap = width - p.page
     p.width = p.two ? p.page * 2 + p.gap : p.page
-    p.left = Math.round((width - p.width) / 2)
+    // 手机上不取整：差半个像素栏就窄 1px，每翻一页偏 1px，越往后越歪
+    p.left = box === pageBox ? (width - p.width) / 2 : Math.round((width - p.width) / 2)
     p.height = Math.max(3, Math.floor(((window.innerHeight || 0) - viewTop() - box.top - box.bottom) / line)) * line
     var facing = p.two && bilingual
     var turned = facing !== !!p.facing
@@ -2955,6 +2957,7 @@
     for (var v in vars) html.style.setProperty('--pg-' + v, vars[v] + 'px')
     if (turned) placeAll()
     clearPins()
+    syncFloats()
     tidyBlocks()
     keepHeadings(null)
     p.held = !!hold && holdLine(hold)
@@ -2963,6 +2966,7 @@
     var pages = function (y) { return Math.max(1, Math.ceil((y - 1) / p.height)) }
     p.count = Math.max(pages(all), pages(end))
     p.last = Math.floor((p.count - 1) / p.per) * p.per
+    html.style.setProperty('--pg-all', (p.count + p.per) * p.step + 'px')
     p.endView = Math.floor((pages(end) - 1) / p.per) * p.per
   }
 
@@ -2986,10 +2990,29 @@
       var color = colored[c].getAttribute('data-verso-color')
       if (/^[0-9a-f]{6}$/.test(color)) colored[c].style.setProperty('--book-color', '#' + color)
     }
+    ;[['fill', '--book-fill'], ['line', '--book-line']].forEach(function (k) {
+      var els = box.querySelectorAll('[data-verso-' + k[0] + ']')
+      for (var n = 0; n < els.length; n++) {
+        var v = els[n].getAttribute('data-verso-' + k[0])
+        if (/^[0-9a-f]{6}$/.test(v)) els[n].style.setProperty(k[1], '#' + v)
+      }
+    })
+    // 一段一段各画各的框，挨着又一样的连成一块
+    var boxed = box.querySelectorAll('[data-verso-fill], [data-verso-border]')
+    var look = function (n) { return n && ['tagName', 'fill', 'border', 'line', 'float'].map(function (k) { return k === 'tagName' ? n.tagName : n.getAttribute('data-verso-' + k) }).join() }
+    for (var b = 0; b < boxed.length; b++) {
+      var next = boxed[b].nextElementSibling
+      if (boxed[b].tagName !== 'P' || look(boxed[b]) !== look(next)) continue
+      boxed[b].setAttribute('data-verso-more', '')
+      next.setAttribute('data-verso-joined', '')
+    }
+    var sized = box.querySelectorAll('[data-verso-width]')
+    for (var s = 0; s < sized.length; s++) {
+      var w = Number(sized[s].getAttribute('data-verso-width'))
+      if (w >= 5 && w <= 100) sized[s].style.setProperty('--book-width', w + '%')
+    }
     var imgs = box.querySelectorAll('img')
     for (var i = 0; i < imgs.length; i++) {
-      var w = Number(imgs[i].getAttribute('data-verso-width'))
-      if (w >= 5 && w <= 100) imgs[i].style.width = w + '%'
       // 只有一边是字的：大图是插图，不是字里的小图
       if (imgs[i].getAttribute('data-verso-inline') === '1' && !imgs[i].hasAttribute('data-verso-note')) {
         imgs[i].addEventListener('load', function () {
@@ -2997,6 +3020,13 @@
         })
       }
     }
+  }
+
+  /** 图旁边放不下几个字的（手机、字号大）：不环绕，改成上下排 */
+  function syncFloats() {
+    var width = pg ? pg.page : root ? root.clientWidth : 0
+    var font = root ? parseFloat(window.getComputedStyle(root).fontSize) || 16 : 16
+    document.documentElement.classList.toggle('verso-stack', !!bookImages && width > 0 && width * 0.55 < font * 8)
   }
 
   function tidyBlocks() {
@@ -3279,6 +3309,7 @@
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
       root.lang = a.lang || 'en'
       if (bookImages) dressBook(root)
+      syncFloats()
       setModeClass(a.mode || 'bilingual')
       mermaidItems = collectMermaidItems(root)
       renderMathInContainer(root)
