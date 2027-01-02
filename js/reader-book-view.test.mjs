@@ -66,12 +66,12 @@ describe.concurrent('图书阅读视图', () => {
     }
   })
 
-  it('翻译从一章中间开始：上面的译文插进来，正在读的那段不动，也不算用户滚过；文章和原来一样', async () => {
+  it('翻译从一章中间开始：上面的译文插进来，正在读的那段不动，也不算用户滚过；文章带 steady 才这样', async () => {
     const zh = (t) => ({ status: 'done', html: `<p>${t}</p>`, text: t })
-    for (const book of [7, null]) {
+    for (const [book, steady] of [[7], [null], [null, true]]) {
       const ctx = setup()
       ctx.window.scrollBy = (_, d) => ctx.window.scrollTo(0, ctx.y + d)
-      ctx.load(10, { book })
+      ctx.load(10, { book, steady })
       ctx.window.dispatchEvent(new ctx.window.Event('wheel'))
       ctx.window.scrollTo(0, 2100)
       ctx.reader.takePosition()
@@ -80,8 +80,8 @@ describe.concurrent('图书阅读视图', () => {
       ctx.reader.applyBlock('b1', zh('一'), true)
       ctx.reader.applyBlock('b8', zh('八'), true)
       ctx.reader.applyBlock('b2', zh('二'), true)
-      expect(at() - before).toBe(book ? 0 : 800)
-      if (book) expect(ctx.y).toBe(2900)
+      expect(at() - before).toBe(book || steady ? 0 : 800)
+      if (book || steady) expect(ctx.y).toBe(2900)
     }
   })
 

@@ -142,7 +142,7 @@
   var selScrollTimer = 0
   var selScrolling = false
   var selReported = false
-  // 文末导航和阅读位置：loadArticle 带了 nav / track 才有，手机端不带，行为不变
+  // 文末导航和阅读位置：loadArticle 带了 nav / track 才有
   var nav = null
   var endNav = null // 正文后面的 <nav>，第一次用到时建
   var posOn = false
@@ -732,13 +732,14 @@
     return null
   }
 
-  /** 书：从一章中间开始翻译时，上面的译文插进来不推走正在读的那段。文章不管，和原来一样 */
+  /** 从中间开始翻译时，上面的译文插进来不推走正在读的那段。书一直这样；文章要 loadArticle 带 steady，不带时不管，和原来一样 */
+  var steady = false
   var readingHold = null
   function keepReading(change) {
     if (pg) return repage(change, true)
     var y = scrollTop()
     // 没滚动过就一直对着最初那个位置：滚动只能停在整像素上，每次重新量会越差越多
-    if (!readingHold || Math.abs(readingHold.y - y) > 1) readingHold = bookImages && !posTarget && y > 0 ? topAnchor() : null
+    if (!readingHold || Math.abs(readingHold.y - y) > 1) readingHold = steady && !posTarget && y > 0 ? topAnchor() : null
     change()
     var rep = readingHold && representative(readingHold.id)
     if (!rep) return
@@ -3338,9 +3339,10 @@
 
   window.VersoReader = {
     /**
-     * 可选字段（不带 = 关闭，手机端不带）：
+     * 可选字段（不带 = 关闭）：
      * nav 文末的上一篇 / 下一篇；track 记录阅读位置，配 blockHashes（段落 id → 内容 hash）；restore 上次的位置；
      * reload = 同一篇换了正文（抓到全文、刷新），停在原来读到的地方；
+     * steady = 眼前这段不被上面后到的译文推走（书总是这样）；
      * book = 书的 id：读的是书里的一章，这时 articleId 是章的 id。读到章末不停止上报；nav.unit 换掉「篇」字，nav.finished 是读完
      */
     loadArticle: function (a) {
@@ -3382,6 +3384,7 @@
       }
       readingHold = null
       bookImages = a.book != null ? 'verso-reader://app/book/' + Number(a.book) + '/' : ''
+      steady = !!bookImages || !!a.steady
       document.documentElement.classList.toggle('verso-book', !!bookImages)
       renderHeader(a.header)
       root.innerHTML = sanitizeArticle(a.segmentedHtml || '')
@@ -3437,7 +3440,7 @@
       running = !!isRunning
       blocks[id] = block
       if (pg && applyLater(id)) return
-      var at = bookImages && blockEl(id)
+      var at = steady && blockEl(id)
       // 只有在视口上面的才会推动正文
       if (at && (pg || at.getBoundingClientRect().top < viewTop())) keepReading(function () { apply(id, block) })
       else apply(id, block)
@@ -3462,7 +3465,10 @@
     setTitleZh: function (text) {
       if (!headerData) return
       headerData.titleZh = text || null
-      renderHeader(headerData)
+      // 头部变高，正文自己的高度没变：恢复中的位置不会自动修正，这里补一次
+      if (steady) keepReading(function () { renderHeader(headerData) })
+      else renderHeader(headerData)
+      if (steady && posTarget) applyTarget()
     },
 
     setMode: function (mode) {

@@ -46,7 +46,7 @@
 - **核心服务只抛 `VersoError`**（typed throws），GRDB 等错误包成 `INTERNAL`。
 - **译文缓存键不能动**：切段、还原、Readability 都在 JavaScriptCore 里跑 `js/dom-worker/` 打包出的 `dom-worker.js`。改 `js/dom-worker/segmenter.ts` 或升级 linkedom / readability 后必须 `make dom-worker && make test`。
 - **阅读位置**：表 `article_progress`（v7），只经 `ReadingProgressService` 读写；Mac 上存和清都走 `ReaderStore.setPosition` 排队，别处不要直接写。段落按内容 hash 存，不存「b12」。程序滚动（恢复位置、跳回原文）不算读到那儿，新加的程序滚动要先调 `ignorePositionAt`。
-- **阅读页新行为由 Mac 端开启**：`loadArticle` 的 `track` / `nav` / `restore` / `reload` 手机端不传，表现不变。专注（`setFocus`）也只有 Mac 端用。
+- **阅读页新行为由 Mac 端开启**：`loadArticle` 的 `nav` 手机端读文章时不传，表现不变；`track` / `restore` / `reload` 两端都传。`steady`（上面后到的译文不推走眼前这段）读文章时只有手机端传，书总是这样。专注（`setFocus`）也只有 Mac 端用。
 - **专注模式**：状态只在 `FocusStore`，不改侧栏的收起状态，也不存盘。进出要先由 `ReaderBridge.setFocus` 当场通知网页、再改布局，网页靠 `resize` 对位；布局变化不要加动画（每帧都会重新换行）。浮在正文上的动画只挂在叠加层上。自动冒出来的提示条在专注时不弹（看 `app.focus.isActive`），用户操作的结果照常弹。
 - **电子书和 RSS 分开**：书和章不写进 `feeds` / `articles`，用自己的表（v8，只新增）。文章和章共用的翻译、位置、摘录用 `ContentID`（`.article` / `.chapter`）区分，两种 id 会撞号。没有书时 RSS 界面和行为不能有任何变化；读书时不弹订阅的自动提示（看 `app.bookReader`）。
 - **图书阅读的状态**：都在 `BookReaderStore`（每本书一个，自己有一个网页），`AppStore` 只有 `bookWindow`，不要写成全局单例。读书时原来的界面留在视图树里，由 `ParkedWhileReadingBook` 挪出窗口，所以离开书只要 `leaveBook()` 就回到打开它的地方（`BookOrigin`）。换到别处一律走 `select`，它会先 `closeBook()`；问「现在专注吗」用 `app.isFocused`。
