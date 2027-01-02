@@ -66,6 +66,7 @@ struct AppCommands: Commands {
       Divider()
       Button("导入 OPML…") { app.importOPML() }.disabled(app.importingOPML)
       Button("导出 OPML…") { app.exportOPML() }
+      Button("整理订阅…") { app.showFeedReview = true }.disabled(!app.hasSubscriptions)
       Divider()
       Button("导出 PDF…") { app.exportPDF() }
         .keyboardShortcut("e", modifiers: [.command, .shift])

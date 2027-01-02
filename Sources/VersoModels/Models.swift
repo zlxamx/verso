@@ -141,6 +141,28 @@ extension Feed {
 
 public enum Scope: Hashable, Sendable { case all, unread, starred, folder(Int64), feed(Int64) }
 
+/// 一个源的阅读情况（整理订阅）
+public struct FeedReview: Equatable, Sendable {
+  public var total: Int
+  /// 这段时间里发布的、打开过的
+  public var arrived: Int
+  public var opened: Int
+  public var lastOpenedAt: EpochMillis?
+  public var starred: Int
+  public var excerpts: Int
+  /// 什么时候订阅的
+  public var addedAt: EpochMillis
+  public init(total: Int, arrived: Int, opened: Int, lastOpenedAt: EpochMillis?, starred: Int, excerpts: Int, addedAt: EpochMillis) {
+    self.total = total
+    self.arrived = arrived
+    self.opened = opened
+    self.lastOpenedAt = lastOpenedAt
+    self.starred = starred
+    self.excerpts = excerpts
+    self.addedAt = addedAt
+  }
+}
+
 public struct ListQuery: Sendable {
   public var scope: Scope
   public var unreadOnly: Bool

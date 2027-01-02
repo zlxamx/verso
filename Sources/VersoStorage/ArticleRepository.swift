@@ -229,6 +229,33 @@ public struct ArticleRepository: Sendable {
     }
   }
 
+  /// 整理订阅用：每个源自 since 以来发了几篇、打开过几篇，最近一次打开，加过星标和划过线的（不限时间）。没有文章的源也在
+  public func feedReview(since: EpochMillis) throws(VersoError) -> [Int64: FeedReview] {
+    try wrap("读取订阅的阅读情况") {
+      try db.writer.read { db in
+        let rows = try Row.fetchAll(
+          db,
+          sql: """
+            SELECT f.id, f.created_at,
+              COUNT(a.id) AS total,
+              COALESCE(SUM(a.published_at >= ?), 0) AS arrived,
+              COALESCE(SUM(o.opened_at >= ?), 0) AS opened,
+              MAX(o.opened_at) AS last_opened,
+              COALESCE(SUM(a.is_starred), 0) AS starred,
+              (SELECT COUNT(*) FROM excerpts e JOIN articles x ON x.id = e.article_id WHERE x.feed_id = f.id) AS excerpts
+            FROM feeds f LEFT JOIN articles a ON a.feed_id = f.id LEFT JOIN article_opens o ON o.article_id = a.id
+            GROUP BY f.id
+            """,
+          arguments: [since, since])
+        return Dictionary(uniqueKeysWithValues: rows.map { r in
+          (r["id"], FeedReview(
+            total: r["total"], arrived: r["arrived"], opened: r["opened"], lastOpenedAt: r["last_opened"], starred: r["starred"], excerpts: r["excerpts"],
+            addedAt: r["created_at"]))
+        })
+      }
+    }
+  }
+
   // MARK: - 刷新入库
 
   /// refresh.ts 的入库事务：源已被删就什么也不做；更新源信息、INSERT OR IGNORE 新文章、正文进冷表、清理播客

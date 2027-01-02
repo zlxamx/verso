@@ -84,4 +84,21 @@ struct ReadingScoresTests {
     #expect(merged["feedSortOrder"] as? String == "most-read")
     #expect(merged["x"] as? Int == 1)
   }
+
+  @Test("整理订阅的计数：只数这段时间的，没文章的源也在")
+  func feedReview() throws {
+    let db = try LibraryDatabase.inMemory()
+    let base: EpochMillis = 1_795_000_000_000
+    let a = try seedFeed(db, url: "https://a.test/rss", count: 5)
+    let b = try FeedRepository(db).insert(folderId: nil, title: "B", feedUrl: "https://b.test/rss", alwaysFullText: false, now: 0)
+    let repo = ArticleRepository(db)
+    let ids = try articleIds(db, feed: a)
+    try repo.recordOpen(ids[0], at: base)
+    try repo.recordOpen(ids[1], at: 5)
+    try repo.star(ids[2], true)
+    // 每篇早一分钟：三分钟内有 3 篇
+    let r = try repo.feedReview(since: base - 3 * 60_000)
+    #expect(r[a] == FeedReview(total: 5, arrived: 3, opened: 1, lastOpenedAt: base, starred: 1, excerpts: 0, addedAt: 0))
+    #expect(r[b] == FeedReview(total: 0, arrived: 0, opened: 0, lastOpenedAt: nil, starred: 0, excerpts: 0, addedAt: 0))
+  }
 }

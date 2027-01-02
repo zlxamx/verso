@@ -18,6 +18,7 @@
 // VERSO_SMOKE_REAL_BOOKS=<目录>（make book-spread）：真实的书排成双页有没有毛病，见 SmokeRealBooks。
 // VERSO_SMOKE_BOOKS=read|restart（make smoke-books）：从导入到读完、删除的整条主流程，见 SmokeBooks。
 // VERSO_SMOKE_BOOK_NOTES=<目录>（make smoke-book-notes）：笔记按书、按章整理，见 SmokeBookNotes。
+// VERSO_SMOKE_FEED_REVIEW=1（make smoke-feed-review）：整理订阅的面板，见 SmokeFeedReview。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -43,6 +44,7 @@ enum Smoke {
     if let book = env["VERSO_SMOKE_BOOK"] { await SmokeBook.run(app, book: URL(filePath: book)) }
     if let book = env["VERSO_SMOKE_BOOK_READER"] { await SmokeBookReader.run(app, book: URL(filePath: book)) }
     if let dir = env["VERSO_SMOKE_BOOK_NOTES"] { await SmokeBookNotes.run(app, dir: URL(filePath: dir)) }
+    if env["VERSO_SMOKE_FEED_REVIEW"] != nil { await SmokeFeedReview.run(app) }
     if let book = env["VERSO_SMOKE_SEARCH"] { await SmokeSearch.run(app, book: URL(filePath: book)) }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
     if let ids = env["VERSO_SMOKE_OPEN_IDS"] { await openTranslated(app, ids.split(separator: ",").compactMap { Int64($0) }) }

@@ -17,6 +17,8 @@ final class AppEnvironment {
   /// 笔记与卡片库（N1-01）；界面在 N1-03 / N1-04 接入
   let notes: LiveNoteService?
   let positions: LiveReadingProgressService?
+  /// 整理订阅用的阅读情况
+  let articleRepository: ArticleRepository?
   /// 电子书；原文件副本在数据目录的 books/
   let books: LiveBookService?
   let events = LocalEventBus()
@@ -48,6 +50,7 @@ final class AppEnvironment {
     let db = location.flatMap { Self.openDatabase($0, &problems) }
     notes = db.map { LiveNoteService($0) }
     positions = db.map { LiveReadingProgressService($0) }
+    articleRepository = db.map { ArticleRepository($0) }
     let books = db.flatMap { db in location.map { LiveBookService(db, booksDir: $0.booksDir, backupDir: $0.booksBackupDir, trash: Self.bookTrash) } }
     self.books = books
     backup = db.flatMap { db in location?.backupDir.map { (db, $0) } }

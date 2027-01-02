@@ -156,6 +156,11 @@ private struct FeedSheets: ViewModifier {
             .environment(\.versoReduceMotion, app.settings.reduceMotion)
         }
       }
+      .sheet(isPresented: $app.showFeedReview) {
+        FeedReviewSheet(app: app)
+          .environment(\.versoAccent, app.settings.accentColor)
+          .environment(\.versoReduceMotion, app.settings.reduceMotion)
+      }
       .sheet(isPresented: $app.showSavePage) {
         SavePageSheet(app: app)
           .environment(\.versoAccent, app.settings.accentColor)

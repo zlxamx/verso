@@ -58,6 +58,13 @@ smoke-search: app      ## 文章搜索和正文查找（真实库副本 + 脚本
 	  VERSO_SMOKE_PAGE="$(or $(PAGE),http://127.0.0.1:8771/page.html)" \
 	  VERSO_SMOKE_SEARCH="$(CURDIR)/.local/smoke-search/novel.epub" build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
 
+smoke-feed-review: app ## 整理订阅（真实库副本，不联网）：分组、全选、退订后侧栏和库里都没了；截图在 build/smoke-feed-review/（要录屏权限）
+	@[ -f .local/rss.db ] || Scripts/copy-db.sh
+	@rm -rf .local/smoke-feed-review build/smoke-feed-review && mkdir -p .local/smoke-feed-review build/smoke-feed-review
+	@sqlite3 .local/rss.db ".backup .local/smoke-feed-review/rss.db" && sqlite3 .local/smoke-feed-review/rss.db "select 1" >/dev/null
+	@VERSO_DB="$(CURDIR)/.local/smoke-feed-review/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-feed-review.png" VERSO_NO_KEYCHAIN=1 VERSO_SMOKE_FEED_REVIEW=1 \
+	  build/debug/Verso.app/Contents/MacOS/Verso
+
 smoke-focus: app work-db ## 专注模式：进入、工具栏、切文章、文末、翻译途中进出、窄窗口、退出（改 .local/work.db，不读钥匙串，不联网翻译）
 	@python3 Scripts/mock-deepseek.py 8766 & PID=$$!; sleep 0.5; \
 	VERSO_DB="$(WORK_DB)" VERSO_SMOKE="$(CURDIR)/build/smoke-focus.png" VERSO_SMOKE_FOCUS=1 VERSO_NO_KEYCHAIN=1 \

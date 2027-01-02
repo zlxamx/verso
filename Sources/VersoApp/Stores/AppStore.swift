@@ -55,6 +55,7 @@ final class AppStore {
   var showAddFeed = false
   var editingFeed: Feed?
   var showSavePage = false
+  var showFeedReview = false
   var confirmDeletePage: ArticleRowModel?
   @ObservationIgnored var savingPage = false
   /// 自查换成自己的，不动用户的剪贴板

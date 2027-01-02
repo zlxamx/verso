@@ -15,6 +15,7 @@ struct SidebarAddMenu: View {
     Menu {
       Button("添加订阅…") { app.showAddFeed = true }
       Button("存下网页…") { app.showSavePage = true }
+      if app.hasSubscriptions { Button("整理订阅…") { app.showFeedReview = true } }
       Button("导入书…") { app.importBooks() }
       Divider()
       Button("新建文件夹") { app.creatingFolder = true }
