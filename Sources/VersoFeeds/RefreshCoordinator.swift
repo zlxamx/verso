@@ -116,7 +116,20 @@ public actor RefreshCoordinator {
 
   public static let feedAccept = "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*;q=0.8"
 
-  private nonisolated func fetchAndStoreThrowing(_ feed: FeedRow) async throws(VersoError) -> Int {
+  /// 换订阅地址：新地址抓取、解析都成功才改；失败时原来的地址和 last_error 都不动
+  func changeAddress(_ feed: FeedRow, to url: String) async throws(VersoError) {
+    // 旧地址的刷新还没结束时换，会把旧编号的文章又存一遍
+    guard !inFlight.contains(feed.id) else { throw VersoError(.validation, "这个源正在刷新，请稍后再改地址。") }
+    inFlight.insert(feed.id)
+    defer { inFlight.remove(feed.id) }
+    var moved = feed
+    moved.feedUrl = url
+    moved.etag = nil
+    moved.lastModified = nil
+    _ = try await fetchAndStoreThrowing(moved, changingAddress: true)
+  }
+
+  private nonisolated func fetchAndStoreThrowing(_ feed: FeedRow, changingAddress: Bool = false) async throws(VersoError) -> Int {
     let res = try await fetchWithRetry(feed)
     let now = clock.now()
 
@@ -144,7 +157,7 @@ public actor RefreshCoordinator {
     }
     let inserted = try articles.storeRefresh(
       feedId: feed.id, siteUrl: parsed.siteUrl, iconUrl: parsed.iconUrl, etag: res.header("etag"),
-      lastModified: res.header("last-modified"), now: now, items: items)
+      lastModified: res.header("last-modified"), now: now, items: items, newFeedUrl: changingAddress ? feed.feedUrl : nil)
 
     if feed.iconUrl == nil, parsed.iconUrl == nil {
       await fillSiteIcon(feed, siteUrl: parsed.siteUrl ?? feed.siteUrl ?? URLTools.siteRoot(feed.feedUrl))

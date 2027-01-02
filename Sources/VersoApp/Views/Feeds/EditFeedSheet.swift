@@ -17,6 +17,7 @@ struct EditFeedSheet: View {
   @Environment(\.colorScheme) private var scheme
 
   @State private var title: String
+  @State private var feedUrl: String
   @State private var folderId: Int64?
   @State private var alwaysFullText: Bool
 
@@ -42,6 +43,7 @@ struct EditFeedSheet: View {
     self.onSaved = onSaved
     self.onRemoved = onRemoved
     self._title = State(initialValue: feed.title)
+    self._feedUrl = State(initialValue: feed.feedUrl)
     self._folderId = State(initialValue: feed.folderId)
     self._alwaysFullText = State(initialValue: feed.alwaysFullText)
   }
@@ -71,6 +73,18 @@ struct EditFeedSheet: View {
 
   private var isTitleEmpty: Bool {
     trimmedTitle.isEmpty
+  }
+
+  private var trimmedFeedUrl: String {
+    feedUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private var isFeedUrlChanged: Bool {
+    trimmedFeedUrl != feed.feedUrl
+  }
+
+  private var canSave: Bool {
+    !isBusy && !isTitleEmpty && !trimmedFeedUrl.isEmpty
   }
 
   private var headerBar: some View {
@@ -207,21 +221,21 @@ struct EditFeedSheet: View {
       Text("订阅地址")
         .font(.subheadline.weight(.medium))
 
-      Text(feed.feedUrl)
+      TextField("订阅地址", text: $feedUrl)
+        .textFieldStyle(.roundedBorder)
         .font(.system(.caption, design: .monospaced))
-        .foregroundStyle(.secondary)
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(.quaternary.opacity(0.35))
-        )
-        .overlay(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .strokeBorder(.quaternary, lineWidth: 1)
-        )
+        .disabled(isBusy)
+        .onSubmit {
+          if canSave {
+            Task { await performSave() }
+          }
+        }
+
+      if isFeedUrlChanged {
+        Text("保存时会先抓一次新地址，抓不到就不改。链接相同的文章不会重复，已读、星标和划线都保留。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     }
   }
 
@@ -355,7 +369,7 @@ struct EditFeedSheet: View {
       }
       .buttonStyle(.verso(.primary, size: .md))
       .keyboardShortcut(.defaultAction)
-      .disabled(isBusy || isTitleEmpty)
+      .disabled(!canSave)
     }
     .padding(.horizontal, 20)
     .padding(.vertical, 14)
@@ -363,6 +377,7 @@ struct EditFeedSheet: View {
 
   private func resetFromFeed() {
     title = feed.title
+    feedUrl = feed.feedUrl
     folderId = feed.folderId
     alwaysFullText = feed.alwaysFullText
     isSaving = false
@@ -372,15 +387,16 @@ struct EditFeedSheet: View {
   }
 
   private func performSave() async {
-    guard !isBusy else { return }
+    guard canSave else { return }
     let nextTitle = trimmedTitle
-    guard !nextTitle.isEmpty else { return }
 
     let titlePatch: String? = (nextTitle != feed.title) ? nextTitle : nil
     let folderPatch: Int64?? = (folderId != feed.folderId) ? .some(folderId) : .none
     let fullTextPatch: Bool? = (alwaysFullText != feed.alwaysFullText) ? alwaysFullText : nil
 
-    if titlePatch == nil && folderPatch == nil && fullTextPatch == nil {
+    let urlPatch: String? = isFeedUrlChanged ? trimmedFeedUrl : nil
+
+    if titlePatch == nil && folderPatch == nil && fullTextPatch == nil && urlPatch == nil {
       dismiss()
       return
     }
@@ -390,7 +406,8 @@ struct EditFeedSheet: View {
     let patch = FeedPatch(
       title: titlePatch,
       folderId: folderPatch,
-      alwaysFullText: fullTextPatch
+      alwaysFullText: fullTextPatch,
+      feedUrl: urlPatch
     )
 
     do {

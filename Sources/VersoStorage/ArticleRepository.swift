@@ -259,8 +259,10 @@ public struct ArticleRepository: Sendable {
   // MARK: - 刷新入库
 
   /// refresh.ts 的入库事务：源已被删就什么也不做；更新源信息、INSERT OR IGNORE 新文章、正文进冷表、清理播客
+  /// newFeedUrl：同时换订阅地址，并让链接相同的旧文章改用新地址里的 guid
   public func storeRefresh(
-    feedId: Int64, siteUrl: String?, iconUrl: String?, etag: String?, lastModified: String?, now: EpochMillis, items: [NewArticle]
+    feedId: Int64, siteUrl: String?, iconUrl: String?, etag: String?, lastModified: String?, now: EpochMillis, items: [NewArticle],
+    newFeedUrl: String? = nil
   ) throws(VersoError) -> [InsertedArticle] {
     try wrap("保存文章") {
       try db.writer.write { db -> [InsertedArticle] in
@@ -277,6 +279,10 @@ public struct ArticleRepository: Sendable {
             WHERE id = ?
             """,
           arguments: [siteUrl, iconUrl, etag, lastModified, now, feedId])
+        if let newFeedUrl {
+          try db.execute(sql: "UPDATE feeds SET feed_url = ? WHERE id = ?", arguments: [newFeedUrl, feedId])
+          try Self.adoptGuids(db, feedId: feedId, items: items)
+        }
         var added: [InsertedArticle] = []
         for item in items {
           try db.execute(
@@ -306,6 +312,33 @@ public struct ArticleRepository: Sendable {
         return added
       }
     }
+  }
+
+  /// 同一篇文章在两个地址里的 guid 往往不同：按链接认出旧文章，只改它的 guid，已读、星标、划线、译文都跟着这一行。
+  /// 一个链接对着好几篇（比如都指向首页）时分不清，不认
+  private static func adoptGuids(_ db: Database, feedId: Int64, items: [NewArticle]) throws {
+    let rows = try Row.fetchAll(db, sql: "SELECT id, guid, url FROM articles WHERE feed_id = ?", arguments: [feedId])
+    var taken = Set(rows.map { $0["guid"] as String })
+    let incoming = Set(items.map(\.guid))
+    let old = Dictionary(grouping: rows, by: { linkKey($0["url"]) })
+    let new = Dictionary(grouping: items, by: { linkKey($0.url) })
+    for (key, found) in new {
+      guard let key, found.count == 1, let match = old[key], match.count == 1 else { continue }
+      let guid = found[0].guid
+      guard !incoming.contains(match[0]["guid"]), taken.insert(guid).inserted else { continue }
+      try db.execute(sql: "UPDATE articles SET guid = ? WHERE id = ?", arguments: [guid, match[0]["id"] as Int64])
+    }
+  }
+
+  /// 比较链接时不计 http / https、www.、末尾的斜杠和 utm_ 跟踪参数
+  static func linkKey(_ url: String?) -> String? {
+    guard let url, var c = URLComponents(string: url), let host = c.host?.lowercased(), !host.isEmpty else { return nil }
+    c.scheme = nil
+    c.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    while c.percentEncodedPath.hasSuffix("/") { c.percentEncodedPath.removeLast() }
+    let query = c.percentEncodedQueryItems?.filter { !$0.name.lowercased().hasPrefix("utm_") } ?? []
+    c.percentEncodedQueryItems = query.isEmpty ? nil : query
+    return c.string
   }
 
   /// 已有文章（未抓过全文、未翻译）在 RSS 正文明显变长时刷新正文、摘要、词数与缺省封面，保留已读/星标等状态

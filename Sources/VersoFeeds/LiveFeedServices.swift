@@ -69,18 +69,24 @@ public struct LiveFeedService: FeedService {
 
   public func update(_ id: Int64, _ patch: FeedPatch) async throws(VersoError) -> Feed {
     guard let existing = try repo.row(id) else { throw VersoError(.validation, "找不到这个订阅源。", detail: "feed id=\(id)") }
-    var title = existing.title
-    if let t = patch.title {
-      let trimmed = t.jsTrimmed
-      guard !trimmed.isEmpty else { throw VersoError(.validation, "订阅名称不能为空。") }
-      title = trimmed
+    let title = patch.title?.jsTrimmed
+    if let title, title.isEmpty { throw VersoError(.validation, "订阅名称不能为空。") }
+    if let f = patch.folderId, let f, !(try repo.folderExists(f)) {
+      throw VersoError(.validation, "所选文件夹不存在。", detail: "folderId=\(f)")
     }
-    var folderId = existing.folderId
-    if let f = patch.folderId {
-      if let f, !(try repo.folderExists(f)) { throw VersoError(.validation, "所选文件夹不存在。", detail: "folderId=\(f)") }
-      folderId = f
+    var current = existing
+    if let raw = patch.feedUrl {
+      let url = try URLTools.normalizeHttpUrl(raw)
+      if url != existing.feedUrl {
+        if let other = try repo.id(forFeedUrl: url) { throw VersoError(.duplicate, "你已经订阅了这个源。", detail: "feedId=\(other)") }
+        try await coordinator.changeAddress(existing, to: url)
+        // 抓取要几秒，这期间可能被拖进了别的文件夹
+        current = try repo.row(id) ?? existing
+      }
     }
-    try repo.update(id, title: title, folderId: folderId, alwaysFullText: patch.alwaysFullText ?? existing.alwaysFullText)
+    try repo.update(
+      id, title: title ?? current.title, folderId: patch.folderId ?? current.folderId,
+      alwaysFullText: patch.alwaysFullText ?? current.alwaysFullText)
     return try repo.feed(id)
   }
 

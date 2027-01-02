@@ -244,7 +244,10 @@ public struct FeedPatch: Sendable {
   public var title: String?
   public var folderId: Int64??
   public var alwaysFullText: Bool?
-  public init(title: String? = nil, folderId: Int64?? = nil, alwaysFullText: Bool? = nil) {
+  /// 换订阅地址：先抓一次新地址，抓不到就整个不改；链接相同的旧文章留在原来那一行
+  public var feedUrl: String?
+  public init(title: String? = nil, folderId: Int64?? = nil, alwaysFullText: Bool? = nil, feedUrl: String? = nil) {
+    self.feedUrl = feedUrl
     self.title = title
     self.folderId = folderId
     self.alwaysFullText = alwaysFullText
