@@ -65,6 +65,7 @@
 - **双页的翻页**：按键在 `bookKey`，触控板和滚轮在 `ReaderWKWebView.onSwipe` → `PageSwipe`（网页拿不到手势阶段，分不出惯性）；换不换章由 `BookReaderStore` 收到 `pageEdge` 后定。
 - **书文件的备份**：只在 `BookBackup.swift`，`backups/books/<uid>/` 一本一份、不重复备份。库里没有的先做标记、过 7 天才删，不要改成马上清理：库被换成旧的或空的时会把备份清光。重新选文件按 sha256 核对，不能放宽（章的位置都按原文件记）。
 - **整理订阅**：`FeedReviewStore` + `ArticleRepository.feedReview`，文件菜单和「+」菜单进。只看这台机器上打开过的文章；加过星标、划过线的算读过；订阅不到两周或没有新文章的单独放，不劝退。
+- **同步**（`VersoStorage/Sync/`，还没接到界面和 iCloud）：合并规则只在 `SyncMerge`（纯计算），读写库在 `SyncEngine`，传输是 `SyncTransport`。本机改了什么靠和上次一致时的样子比出来，写数据的地方不用管；`sync_*` 两张表第一次同步时才建，不进 `Migrations`。行号会被重用，认行要同时看 `local_mark`。改规则后跑 `SyncTests`（含三台设备随机操作）。
 - **文章搜索**：`ListQuery.search`，在 `ArticleSearch` 里用 SQLite 函数 `verso_has` 只比看得见的文字，不建索引、不改表。新开数据库连接的地方要注册这个函数。搜索时列表里是搜到的文章，管整个范围的按钮（全部已读等）都不显示。
 - **正文查找**：在 `reader-bridge.js`「正文查找」，用 CSS 自定义高亮画，不改正文结构；会换掉正文节点的新操作要跟着调 `refindSoon`。大小写、弯引号的规则和 `ArticleSearch.bytes` 要一致。
 - **存下的网页**：存在 `feed_url = verso://saved` 的特殊源里，第一次存时才建；凡是遍历源去联网、导出、编辑的新代码都要排除它（`Feed.isSavedPages`）。抓取和解析在 `LivePageService` 和 `js/dom-worker/page.ts`（公众号单独处理）。只有用户自己粘贴的链接才用浏览器身份请求；遇到验证页就停下，不绕过。
