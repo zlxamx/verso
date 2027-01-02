@@ -229,6 +229,21 @@ public struct ArticleRepository: Sendable {
     }
   }
 
+  /// 打开记录从什么时候开始有：这张表是后来加的，建表时按翻译、星标回填的（时间和译文、入库时间一样）不算。一条都没有返回 nil
+  public func firstRecordedOpen() throws(VersoError) -> EpochMillis? {
+    try wrap("读取阅读记录") {
+      try db.writer.read { db in
+        try EpochMillis.fetchOne(
+          db,
+          sql: """
+            SELECT MIN(o.opened_at) FROM article_opens o JOIN articles a ON a.id = o.article_id
+            WHERE o.opened_at != a.fetched_at
+              AND NOT EXISTS (SELECT 1 FROM translations t WHERE t.article_id = o.article_id AND t.created_at = o.opened_at)
+            """)
+      }
+    }
+  }
+
   /// 整理订阅用：每个源自 since 以来发了几篇、打开过几篇，最近一次打开，加过星标和划过线的（不限时间）。没有文章的源也在
   public func feedReview(since: EpochMillis) throws(VersoError) -> [Int64: FeedReview] {
     try wrap("读取订阅的阅读情况") {

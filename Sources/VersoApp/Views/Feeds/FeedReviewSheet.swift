@@ -18,7 +18,7 @@ struct FeedReviewSheet: View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 4) {
         Text("整理订阅").font(.headline)
-        Text("最近 \(FeedReviewStore.days) 天，每个订阅来了多少、在这台 Mac 上读了多少。").font(.caption).foregroundStyle(.secondary)
+        Text(period).font(.caption).foregroundStyle(.secondary)
       }
       .padding(.horizontal, 20)
       .padding(.vertical, 14)
@@ -36,6 +36,12 @@ struct FeedReviewSheet: View {
     } message: {
       Text("这些源的文章、星标和译文会一并删除，不能撤销；划线和想法会留在笔记里。想留个底，可以先在文件菜单里导出 OPML。")
     }
+  }
+
+  private var period: String {
+    guard store.recordsShort else { return "最近 \(FeedReviewStore.days) 天，每个订阅来了多少、在这台 Mac 上读了多少。" }
+    let day = Date(timeIntervalSince1970: Double(store.since) / 1000).formatted(.dateTime.month().day().locale(Locale(identifier: "zh_CN")))
+    return "从 \(day) 算起，每个订阅来了多少、在这台 Mac 上读了多少。更早没有阅读记录，那时读过的看不出来。"
   }
 
   private var list: some View {

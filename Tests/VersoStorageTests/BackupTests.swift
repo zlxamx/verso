@@ -180,4 +180,31 @@ struct BackupTests {
       Issue.record("应该拒绝")
     } catch { #expect((error as? VersoError)?.message.contains("更新") == true) }
   }
+
+  @Test("恢复时沿用现在的几项设置：改过的照现在的，现在没有的去掉，别的跟着备份")
+  func keepSettings() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "keep-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let db = try LibraryDatabase.open(path: dir.appending(path: "rss.db").path)
+    func set(_ host: String?, _ size: Int) async throws {
+      let value = host.map { #"{"aiConsentHost":"\#($0)","readerFontSize":\#(size)}"# } ?? #"{"readerFontSize":\#(size)}"#
+      try await db.writer.write { try $0.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES ('app', ?)", arguments: [value]) }
+    }
+    try await set("api.example.com", 15)
+    let copy = try #require(try db.backupDaily(to: dir.path))
+    func restored() throws -> Settings {
+      let value = try DatabaseQueue(path: copy).read { try String.fetchOne($0, sql: "SELECT value FROM settings WHERE key = 'app'") }
+      return SettingsCodec.decode(SettingsCodec.parse(value))
+    }
+    try await set("declined", 18)
+    try db.keepSettings(["aiConsentHost"], in: copy)
+    #expect(try restored().aiConsentHost == "declined")
+    #expect(try restored().readerFontSize == 15)
+    try await set(nil, 18)
+    try db.keepSettings(["aiConsentHost"], in: copy)
+    #expect(try restored().aiConsentHost.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: copy + "-wal"))
+    try LibraryDatabase.checkRestorable(path: copy)
+  }
 }

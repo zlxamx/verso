@@ -85,6 +85,20 @@ struct ReadingScoresTests {
     #expect(merged["x"] as? Int == 1)
   }
 
+  @Test("打开记录从哪天开始：回填的不算，没有记录时是空的")
+  func firstRecordedOpen() throws {
+    let db = try LibraryDatabase.inMemory()
+    let ids = try articleIds(db, feed: try seedFeed(db, url: "https://a.test/rss", count: 4))
+    let repo = ArticleRepository(db)
+    #expect(try repo.firstRecordedOpen() == nil)
+    let fetched = try #require(try db.writer.read { try Int64.fetchOne($0, sql: "SELECT fetched_at FROM articles WHERE id = ?", arguments: [ids[0]]) })
+    try repo.recordOpen(ids[0], at: fetched)  // 按星标回填的样子
+    #expect(try repo.firstRecordedOpen() == nil)
+    try repo.recordOpen(ids[1], at: fetched + 9_000)
+    try repo.recordOpen(ids[2], at: fetched + 5_000)
+    #expect(try repo.firstRecordedOpen() == fetched + 5_000)
+  }
+
   @Test("整理订阅的计数：只数这段时间的，没文章的源也在")
   func feedReview() throws {
     let db = try LibraryDatabase.inMemory()

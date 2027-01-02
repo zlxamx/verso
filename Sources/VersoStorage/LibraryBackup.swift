@@ -47,6 +47,25 @@ extension LibraryDatabase {
     }
   }
 
+  /// 恢复备份时，有几项设置要照现在的、不跟着备份回去：写进还没换上的那份文件（现在没有的就从里面去掉）
+  public func keepSettings(_ keys: [String], in path: String) throws(VersoError) {
+    try wrap("沿用现在的设置") {
+      let sql = "SELECT value FROM settings WHERE key = 'app'"
+      let current = SettingsCodec.parse(try writer.read { try String.fetchOne($0, sql: sql) })
+      let file = try DatabaseQueue(path: path)
+      try file.write { db in
+        var obj = SettingsCodec.parse(try String.fetchOne(db, sql: sql))
+        for key in keys { obj[key] = current[key] }
+        try db.execute(
+          sql: "INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          arguments: [try SettingsCodec.serialize(obj)])
+      }
+      // 只剩一个文件，改名就能用
+      try file.writeWithoutTransaction { try $0.execute(sql: "PRAGMA journal_mode = DELETE") }
+      try file.close()
+    }
+  }
+
   /// 先写 .partial，检查完整再改名：中途失败或库已损坏时，不会留下坏备份，也不会挤掉旧的好备份
   private static func backup(_ source: any DatabaseReader, to path: String) throws(VersoError) {
     let fm = FileManager.default
