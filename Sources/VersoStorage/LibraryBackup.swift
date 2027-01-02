@@ -25,6 +25,28 @@ extension LibraryDatabase {
     prune(dir, prefix: migratePrefix, keep: 3)
   }
 
+  /// 这份文件能不能当成库用：是 Verso 的库、没有损坏、不是更新的版本做的。只读打开，不升级
+  public static func checkRestorable(path: String) throws(VersoError) {
+    var config = Configuration()
+    config.readonly = true
+    config.label = "verso.restore.check"
+    let version: Int
+    do {
+      let queue = try DatabaseQueue(path: path, configuration: config)
+      defer { try? queue.close() }
+      version = try queue.read { db in
+        guard try String.fetchOne(db, sql: "PRAGMA quick_check(1)") == "ok", try db.tableExists("feeds"), try db.tableExists("articles") else { return 0 }
+        return try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0
+      }
+    } catch {
+      throw VersoError(.validation, "这不是 Verso 的备份，或者文件已经损坏。", detail: "\(error)")
+    }
+    guard version >= 2 else { throw VersoError(.validation, "这不是 Verso 的备份，或者文件已经损坏。", detail: "user_version \(version)") }
+    guard version <= Migrations.all.count else {
+      throw VersoError(.validation, "这份备份是更新版本的 Verso 做的，请先更新 Verso 再恢复。", detail: "user_version \(version)")
+    }
+  }
+
   /// 先写 .partial，检查完整再改名：中途失败或库已损坏时，不会留下坏备份，也不会挤掉旧的好备份
   private static func backup(_ source: any DatabaseReader, to path: String) throws(VersoError) {
     let fm = FileManager.default

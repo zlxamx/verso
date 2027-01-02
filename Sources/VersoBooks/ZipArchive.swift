@@ -66,12 +66,8 @@ struct ZipArchive: Sendable {
 
   func read(_ e: Entry, limit: Int) throws(VersoError) -> Data {
     let bad = VersoError(.validation, Self.damaged, detail: "zip: \(e.path)")
-    guard !e.encrypted else { throw EPUBPackage.drm("zip encrypted entry") }
-    guard e.offset + 30 <= data.count, data.u32(e.offset) == 0x0403_4b50 else { throw bad }
-    let body = e.offset + 30 + Int(data.u16(e.offset + 26)) + Int(data.u16(e.offset + 28))
-    guard body + e.compressedSize <= data.count else { throw bad }
+    let input = try body(e)
     guard e.size <= limit else { throw VersoError(.validation, "书里有个文件太大，无法导入。", detail: "zip: \(e.path) \(e.size)") }
-    let input = data.slice(body, e.compressedSize)
     let out: Data
     switch e.method {
     case 0: out = input
@@ -82,6 +78,16 @@ struct ZipArchive: Sendable {
     }
     guard out.count == e.size, CRC32.of(out) == e.crc else { throw bad }
     return out
+  }
+
+  /// 一个条目在包里的那一段，还没解压
+  func body(_ e: Entry) throws(VersoError) -> Data {
+    let bad = VersoError(.validation, Self.damaged, detail: "zip: \(e.path)")
+    guard !e.encrypted else { throw EPUBPackage.drm("zip encrypted entry") }
+    guard e.offset + 30 <= data.count, data.u32(e.offset) == 0x0403_4b50 else { throw bad }
+    let body = e.offset + 30 + Int(data.u16(e.offset + 26)) + Int(data.u16(e.offset + 28))
+    guard body + e.compressedSize <= data.count else { throw bad }
+    return data.slice(body, e.compressedSize)
   }
 
   /// 最多解出 limit 字节；多出来或出错都返回 nil
@@ -122,12 +128,17 @@ enum CRC32 {
   private static let table: [UInt32] = (0..<256).map { i in
     (0..<8).reduce(UInt32(i)) { c, _ in c & 1 != 0 ? 0xedb8_8320 ^ (c >> 1) : c >> 1 }
   }
-  static func of(_ data: Data) -> UInt32 {
-    var c: UInt32 = 0xffff_ffff
+  static func of(_ data: Data) -> UInt32 { finish(update(start, data)) }
+
+  /// 分段算：start → update 若干次 → finish
+  static let start: UInt32 = 0xffff_ffff
+  static func finish(_ c: UInt32) -> UInt32 { c ^ 0xffff_ffff }
+  static func update(_ crc: UInt32, _ data: Data) -> UInt32 {
+    var c = crc
     table.withUnsafeBufferPointer { t in
       data.withUnsafeBytes { for b in $0 { c = t[Int((c ^ UInt32(b)) & 0xff)] ^ (c >> 8) } }
     }
-    return c ^ 0xffff_ffff
+    return c
   }
 }
 

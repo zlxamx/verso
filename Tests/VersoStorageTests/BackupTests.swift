@@ -157,4 +157,27 @@ struct BackupTests {
     let copy = try DatabaseQueue(path: "\(backups)/rss.db.daily-2027-01-05.bak")
     #expect(try copy.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM folders") } == 9)
   }
+
+  @Test("恢复前的检查：自己的备份可以；别的库、坏文件、更新的版本做的不行")
+  func restorable() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "restorable-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let db = try LibraryDatabase.open(path: dir.appending(path: "rss.db").path)
+    let copy = try #require(try db.backupDaily(to: dir.path))
+    try LibraryDatabase.checkRestorable(path: copy)
+
+    let other = dir.appending(path: "other.db").path
+    try DatabaseQueue(path: other).write { try $0.execute(sql: "CREATE TABLE t (a); PRAGMA user_version = 5") }
+    #expect(throws: VersoError.self) { try LibraryDatabase.checkRestorable(path: other) }
+    let text = dir.appending(path: "text.db")
+    try Data(repeating: 65, count: 5000).write(to: text)
+    #expect(throws: VersoError.self) { try LibraryDatabase.checkRestorable(path: text.path) }
+
+    try DatabaseQueue(path: copy).writeWithoutTransaction { try $0.execute(sql: "PRAGMA user_version = 999") }
+    do {
+      try LibraryDatabase.checkRestorable(path: copy)
+      Issue.record("应该拒绝")
+    } catch { #expect((error as? VersoError)?.message.contains("更新") == true) }
+  }
 }
