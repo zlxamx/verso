@@ -395,6 +395,8 @@ nonisolated private final class UpdateDownloadSession: NSObject, URLSessionDownl
 
 nonisolated enum UpdateCache {
   static var rootDir: URL {
+    // 自查用单独的一处，不清掉装好的 Verso 下载的包
+    if let dir = ProcessInfo.processInfo.environment["VERSO_UPDATE_CACHE"] { return URL(filePath: dir, directoryHint: .isDirectory) }
     let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return base.appending(path: "Verso/Updates", directoryHint: .isDirectory)

@@ -7,7 +7,7 @@ DEV_DB ?= $(WORK_DB)
 # make smoke-book-notes 量 release 的速度时换成 build/release/Verso.app
 SMOKE_APP ?= build/debug/Verso.app
 
-.PHONY: setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-search smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-spread book-spread smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
+.PHONY: smoke-update smoke-feed-review setup-cert build test test-js app dev dev-release smoke smoke-translate smoke-fulltext smoke-reading smoke-search smoke-focus smoke-book smoke-shelf smoke-book-reader smoke-book-spread book-spread smoke-book-notes smoke-books book-ui-perf smoke-notes smoke-cards smoke-quit smoke-p3 smoke-chain smoke-share smoke-pdf smoke-system verify ios-project ios-build ios-test ios-run dom-worker copy-db work-db reconcile bump dmg clean
 
 setup-cert:            ## 生成并信任「Verso Local Dev」签名证书（需要输入系统密码，只跑一次）
 	@Scripts/setup-cert.sh
@@ -57,6 +57,9 @@ smoke-search: app      ## 文章搜索和正文查找（真实库副本 + 脚本
 	VERSO_DB="$(CURDIR)/.local/smoke-search/rss.db" VERSO_SMOKE="$(CURDIR)/build/smoke-search.png" VERSO_NO_KEYCHAIN=1 \
 	  VERSO_SMOKE_PAGE="$(or $(PAGE),http://127.0.0.1:8771/page.html)" \
 	  VERSO_SMOKE_SEARCH="$(CURDIR)/.local/smoke-search/novel.epub" build/debug/Verso.app/Contents/MacOS/Verso; RC=$$?; kill $$PID; exit $$RC
+
+smoke-update: app     ## 应用内更新（临时目录里的两个开发版，本地服务器）：检查、下载、校验、替换、重启、清理；别的证书签的要拒绝；ONLINE=1 再去 GitHub 检查下载一次。截图在 build/smoke-update/
+	@ONLINE="$(ONLINE)" Scripts/smoke-update.sh
 
 smoke-feed-review: app ## 整理订阅（真实库副本，不联网）：分组、全选、退订后侧栏和库里都没了；截图在 build/smoke-feed-review/（要录屏权限）
 	@[ -f .local/rss.db ] || Scripts/copy-db.sh

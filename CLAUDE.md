@@ -15,6 +15,7 @@
 | `make smoke-reading` | 文末上一篇 / 下一篇；阅读位置在切走、去笔记、进速览、杀网页进程、退出前都不丢，读完和手动标已读后清掉；缩略图开关（改 `.local/work.db`，不读钥匙串） |
 | `make smoke-search [PAGE=<网址>]` | 文章搜索、正文查找（文章和书，滚动和双页）、⌘V 存网页；改的是真实库的临时副本，默认不联网，带 `PAGE` 时存那个真实网页；截图在 `build/smoke-search/`（要录屏权限） |
 | `make smoke-feed-review` | 整理订阅的面板：分组、全选、退订后侧栏里没有了（改的是真实库的临时副本）；截图在 `build/smoke-feed-review/`（要录屏权限） |
+| `make smoke-update [ONLINE=1]` | 应用内更新：检查、下载、校验、替换、重启、清理，别的证书签的要拒绝；都在 `.local/smoke-update/` 里，不碰装好的 Verso。`ONLINE=1` 再去 GitHub 检查下载一次、核对证书。**发版前、改更新相关代码后跑** |
 | `make smoke-focus` | 专注模式：平时 / 窄窗口 / 系统全屏 / 翻译途中进出时正在读的那段不动、不误存位置，工具栏、文末、自动取下一页、最后一篇（改 `.local/work.db`，本地模拟翻译，不读钥匙串；会短暂切到系统全屏） |
 | `make smoke-book` | 真的 WebKit 里核对书内图片通道、CSP、书内链接、章内定位、按章翻译 |
 | `make smoke-shelf` | 书架、侧栏、导入（EPUB / TXT / 重复 / 损坏）、首次打开、拖放、重启回到书架；截图在 `build/smoke-shelf/`（要录屏权限） |

@@ -19,6 +19,7 @@
 // VERSO_SMOKE_BOOKS=read|restart（make smoke-books）：从导入到读完、删除的整条主流程，见 SmokeBooks。
 // VERSO_SMOKE_BOOK_NOTES=<目录>（make smoke-book-notes）：笔记按书、按章整理，见 SmokeBookNotes。
 // VERSO_SMOKE_FEED_REVIEW=1（make smoke-feed-review）：整理订阅的面板，见 SmokeFeedReview。
+// VERSO_SMOKE_UPDATE=<结果文件>（make smoke-update）：应用内更新从检查到重启，见 SmokeUpdate。
 // VERSO_SMOKE_QUIT=1（make smoke-quit）：卡片正文输入后立即退出，Makefile 查库确认退出前存掉了。
 
 import AppKit
@@ -44,6 +45,7 @@ enum Smoke {
     if let book = env["VERSO_SMOKE_BOOK"] { await SmokeBook.run(app, book: URL(filePath: book)) }
     if let book = env["VERSO_SMOKE_BOOK_READER"] { await SmokeBookReader.run(app, book: URL(filePath: book)) }
     if let dir = env["VERSO_SMOKE_BOOK_NOTES"] { await SmokeBookNotes.run(app, dir: URL(filePath: dir)) }
+    if let file = env["VERSO_SMOKE_UPDATE"] { return await SmokeUpdate.run(app, result: URL(filePath: file)) }
     if env["VERSO_SMOKE_FEED_REVIEW"] != nil { await SmokeFeedReview.run(app) }
     if let book = env["VERSO_SMOKE_SEARCH"] { await SmokeSearch.run(app, book: URL(filePath: book)) }
     if env["VERSO_SMOKE_SWITCH"] != nil { await switchAround(app) }
